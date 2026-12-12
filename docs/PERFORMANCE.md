@@ -212,3 +212,28 @@ because the host Metal presenter is not in the app's swapchain path.
 Consequence: the only headroom number this stack can produce is the
 resolution-scaling curve above; a true uncapped frame rate would need a
 guest-side change (WSI/frame-rate vote), not a host presenter change.
+
+## Commercial Vulkan game: Brown Dust 2 (2026-12-13)
+
+First commercial game on the guest Vulkan path.
+
+- Installed from Play Store after signing in: `com.neowizgames.game.browndust2`
+  v2.40.15 (Unity), arm64, ~264 MB.
+- Unity itself reports the API: `I Unity: Graphics API: Vulkan`.
+- Engine log confirms the host side:
+  `Created VkInstance ... for application:BrownDust II engine:Unity` and
+  `Created VkDevice ... ASTC emulation:off CPU decoding:off.`
+- Title screen renders (3D character art, animated background), no
+  `mvk-error` or gfxstream Vulkan error after launch (the only mvk lines in
+  the log are older Godot 4.7 shader failures).
+- Gameplay could not be reached: the client's `https://global.neowizplay.com/ping`
+  request times out (10 s), so Start Game does not advance. Graphics init and
+  rendering are unaffected; this is a server/network gate, not a renderer problem.
+- No FPS number: SurfaceFlinger's per-layer latency query returns only the
+  refresh period on this image, and the idle screen is frame-rate capped
+  (`renderFrameRate 20.0`).
+
+Also tried: Beach Buggy Racing 2 (`com.vectorunit.cobalt.googleplay`) is
+OpenGL ES only on Android - its engine classes are `VuOgles*` and the session
+logs gfxstream `GL2Encoder` calls - so it is not a Vulkan title. Sky: Children
+of the Light is marked incompatible by Play for this device.
