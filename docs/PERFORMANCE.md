@@ -157,3 +157,32 @@ Caveat: an open-source demo game, not a commercial title, and the 60 FPS
 vsync cap hides headroom. The 4.7 result means a current Vulkan game that
 keeps more than 16 samplers per stage will fail on MoltenVK regardless of the
 emulator.
+
+## Vulkan game headroom (2026-12-12)
+
+Vsync cannot be disabled on this stack, so headroom was measured by pushing the
+same run through larger display sizes with `adb shell wm size` and reading the
+demo's FPS logger. Test instance (settled), Godot 4.3 demo, draw calls constant
+at 179-181.
+
+| Display | MPix | x baseline | FPS |
+|---|---|---|---|
+| 1024x576 | 0.59 | 0.51 | 60 |
+| 1600x720 (baseline) | 1.15 | 1.00 | 60 |
+| 1920x1080 | 2.07 | 1.80 | 60 |
+| 2240x1260 | 2.82 | 2.45 | 60 |
+| 2560x1440 | 3.69 | 3.20 | 60 |
+| 3840x2160 | 8.29 | 7.20 | 60 |
+| 4096x2304 | 9.44 | 8.20 | 50-57 |
+| 4480x2520 | 11.29 | 9.80 | 53-55 |
+| 5120x2880 | 14.75 | 12.80 | 51-52 |
+
+- Pixel headroom: 60 FPS holds up to 3840x2160 (7.2x the baseline pixels); the
+  break sits between 8.3 and 9.4 MPix. Beyond that the scene sits at ~52 FPS.
+- No uncapped FPS exists to measure: the presenter offers FIFO only. Godot logs
+  `V-Sync mode Disabled is not available. Falling back to V-Sync mode Enabled`
+  (IMMEDIATE) and the same for Adaptive (MAILBOX); the host pins FIFO in
+  gfxstream `SwapChainStateVk.cpp`. Resolution scaling is therefore the proxy
+  for headroom, not a max-frame-rate number.
+- A freshly created AVD measured 13 FPS at 1440p while first-boot Play services
+  were still working; only settled instances give comparable numbers.
