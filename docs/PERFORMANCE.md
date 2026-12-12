@@ -186,3 +186,29 @@ at 179-181.
   for headroom, not a max-frame-rate number.
 - A freshly created AVD measured 13 FPS at 1440p while first-boot Play services
   were still working; only settled instances give comparable numbers.
+
+## Why uncapped FPS is not reachable (2026-12-12)
+
+Attempted to open a non-FIFO present mode end to end. Result: no effect,
+because the host Metal presenter is not in the app's swapchain path.
+
+- Patch: gfxstream host `VkDecoder` (the `vkCreateSwapchainKHR` case) overrode
+  `presentMode` to IMMEDIATE behind `NEMU_VK_PRESENT_MODE`, with a FIFO retry
+  when the driver rejected it. Built into `libgfxstream_backend.dylib`; the
+  marker string was present in the binary.
+- It never fired: `hardware/google/gfxstream/guest/vulkan_enc/func_table.cpp`
+  has no `vkCreateSwapchainKHR` or `vkQueuePresentKHR` entry, so the guest
+  implements swapchain/present itself in the guest WSI. Nothing reaches the
+  host decoder, and FPS stayed at 60.
+- Emulated display raised to 120 Hz (`hw.lcd.vsync=120`; SurfaceFlinger then
+  reported `supportedRefreshRates [120]` and a 120 Hz active mode, and
+  `settings put system peak_refresh_rate/min_refresh_rate 120` moved the
+  display mode specs to 120/120) - the app still logged 60 FPS. The cap is
+  Android frame pacing for the app, not the Metal layer.
+- `hw.lcd.vsync=0` makes the guest never finish booting.
+- The patch was reverted and the engine rebuilt; nothing from this experiment
+  remains.
+
+Consequence: the only headroom number this stack can produce is the
+resolution-scaling curve above; a true uncapped frame rate would need a
+guest-side change (WSI/frame-rate vote), not a host presenter change.
