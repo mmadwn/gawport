@@ -55,5 +55,5 @@ harness and ceilings).
 | Path | What |
 |---|---|
 | `docs/PERFORMANCE.md` | stream/GPU ceiling measurements, offscreen harness, tuning knobs |
-| `tools/engine-patches/` | source patches applied to the AOSP engine (+ exported qemu commits) |
+| `tools/engine-patches/` | source patches applied to the AOSP engine (+ exported qemu commits); published fork: `mmadwn/nemu-qemu` |
 | `tools/gpu-offbench/` | offscreen GPU benchmark used for the ceiling numbers |
