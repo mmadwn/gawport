@@ -29,6 +29,9 @@ jobs:
       - name: Toolchain
         run: swift --version
 
+      - name: Unit checks
+        run: swift run NemuTests
+
       - name: Build (release)
         run: swift build -c release
 

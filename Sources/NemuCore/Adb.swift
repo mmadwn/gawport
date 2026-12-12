@@ -56,9 +56,15 @@ public struct Adb {
     }
 
     public func thirdPartyPackages() throws -> [String] {
-        let out = try shell("pm list packages -3")
-        return out.split(separator: "\n")
-            .map { $0.replacingOccurrences(of: "package:", with: "") }
+        try Self.packageNames(from: shell("pm list packages -3"))
+    }
+
+    /// Parses `pm list packages` output: one `package:<name>` per line, LF or
+    /// CRLF, blank lines ignored, sorted.
+    public static func packageNames(from output: String) -> [String] {
+        output.split(whereSeparator: { $0.isNewline })
+            .map { $0.replacingOccurrences(of: "package:", with: "")
+                      .trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
             .sorted()
     }

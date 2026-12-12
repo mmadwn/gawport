@@ -568,6 +568,12 @@ public enum Engine {
         public let bytes: UInt64
         public let modified: Date?
 
+        public init(name: String, bytes: UInt64, modified: Date?) {
+            self.name = name
+            self.bytes = bytes
+            self.modified = modified
+        }
+
         public var sizeLabel: String {
             let gb = Double(bytes) / 1_000_000_000
             if gb >= 1 { return String(format: "%.1f GB", gb) }

@@ -36,5 +36,10 @@ let package = Package(
             dependencies: ["NemuCore", "NemuGRPC"],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
+        .executableTarget(
+            name: "NemuTests",
+            dependencies: ["NemuCore"],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
     ]
 )

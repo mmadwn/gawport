@@ -1,0 +1,91 @@
+import Foundation
+import NemuCore
+
+/// Minimal dependency-free test runner: CLT-only machines have no XCTest or
+/// Testing module, so the checks live in an executable and CI runs it.
+var failures = 0
+var checks = 0
+
+func expect(_ condition: @autoclosure () -> Bool, _ message: String,
+            file: StaticString = #filePath, line: UInt = #line) {
+    checks += 1
+    if !condition() {
+        failures += 1
+        FileHandle.standardError.write("FAIL \(file):\(line): \(message)\n".data(using: .utf8)!)
+    }
+}
+
+func testConfigFile() {
+    var cfg = ConfigFile(contents: "a=1\nb=2\n")
+    cfg["b"] = "20"
+    expect(cfg.text() == "a=1\nb=20\n", "set existing key keeps position")
+
+    cfg["c"] = "3"
+    expect(cfg.text() == "a=1\nb=20\nc=3\n", "new key inserts before trailing newline")
+
+    var noTail = ConfigFile(contents: "a=1")
+    noTail["b"] = "2"
+    expect(noTail.text() == "a=1\nb=2", "new key appends without trailing newline")
+
+    expect(ConfigFile(contents: "a=1\na=2\n")["a"] == "1", "first duplicate wins")
+
+    var removed = ConfigFile(contents: "a=1\nb=2\nc=3\n")
+    removed.remove { $0.hasPrefix("b=") }
+    expect(removed.text() == "a=1\nc=3\n", "remove drops matching lines")
+
+    let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent("nemu-test-\(UUID().uuidString).ini")
+    defer { try? FileManager.default.removeItem(at: url) }
+    var round = ConfigFile(contents: "hw.lcd.width=720\n")
+    round["hw.lcd.height"] = "1600"
+    try? round.write(to: url)
+    let loaded = (try? ConfigFile(url: url)) ?? ConfigFile(contents: "")
+    expect(loaded["hw.lcd.width"] == "720" && loaded["hw.lcd.height"] == "1600",
+           "write/read round trip")
+}
+
+func testPresets() {
+    expect(ResolutionPreset.named("720p")?.name == "720p", "exact preset name")
+    expect(ResolutionPreset.named("720P")?.name == "720p", "case-insensitive name")
+    expect(ResolutionPreset.named("1080p-land")?.name == "1080p-land", "landscape name")
+    expect(ResolutionPreset.named("1080p (1080x1920 @ 440)")?.name == "1080p", "label match")
+    expect(ResolutionPreset.named("nope") == nil, "unknown preset is nil")
+
+    let names = ResolutionPreset.all.map(\.name)
+    expect(Set(names).count == names.count, "preset names unique")
+    for preset in ResolutionPreset.all {
+        expect(preset.width > 0 && preset.height > 0 && preset.dpi > 0,
+               "positive dimensions: \(preset.name)")
+        if preset.name.contains("-land") {
+            expect(preset.width > preset.height, "landscape orientation: \(preset.name)")
+        } else {
+            expect(preset.width < preset.height, "portrait orientation: \(preset.name)")
+        }
+    }
+}
+
+func testSnapshotInfo() {
+    expect(Engine.SnapshotInfo(name: "a", bytes: 0, modified: nil).sizeLabel == "0 MB",
+           "zero size")
+    expect(Engine.SnapshotInfo(name: "a", bytes: 500_000_000, modified: nil).sizeLabel == "500 MB",
+           "MB formatting")
+    expect(Engine.SnapshotInfo(name: "a", bytes: 1_500_000_000, modified: nil).sizeLabel == "1.5 GB",
+           "GB formatting")
+    expect(Engine.SnapshotInfo(name: "default", bytes: 2_000_000, modified: nil).label
+           == "default — 2 MB", "label without date")
+}
+
+func testAdbParsing() {
+    let out = "package:com.z\r\npackage:com.a\n\n package:com.b \n"
+    expect(Adb.packageNames(from: out) == ["com.a", "com.b", "com.z"],
+           "pm output: CRLF, blanks, whitespace, sorted")
+    expect(Adb.packageNames(from: "\n\n").isEmpty, "empty pm output")
+}
+
+testConfigFile()
+testPresets()
+testSnapshotInfo()
+testAdbParsing()
+
+print("\(checks) checks, \(failures) failure(s)")
+if failures > 0 { exit(1) }
