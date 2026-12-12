@@ -209,6 +209,8 @@ public enum Engine {
 
         var childEnv = ProcessInfo.processInfo.environment
         if childEnv["GFXSTREAM_CAPTURE_LAYER"] == nil { childEnv["GFXSTREAM_CAPTURE_LAYER"] = "1" }
+        // Frames already in display orientation; the player aspect-fits them.
+        if childEnv["GFXSTREAM_DISPLAY_ORIENTED"] == nil { childEnv["GFXSTREAM_DISPLAY_ORIENTED"] = "1" }
         if let sdk = Sdk.root { childEnv["ANDROID_SDK_ROOT"] = sdk.path }
         if let dyld = childEnv["NEMU_ENGINE_DYLD_LIBRARY_PATH"] { childEnv["DYLD_LIBRARY_PATH"] = dyld }
         if childEnv["NEMU_ENGINE_BIN"] != nil, childEnv["ANDROID_EMULATOR_LAUNCHER_DIR"] == nil {
