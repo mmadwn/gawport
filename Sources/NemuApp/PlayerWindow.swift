@@ -3,6 +3,7 @@ import Metal
 import QuartzCore
 import NemuCore
 import NemuGRPC
+import NemuInput
 
 /// Renders the emulator's gRPC frame stream and forwards mouse input as touch events.
 final class PlayerWindowController: NSWindowController, NSWindowDelegate {

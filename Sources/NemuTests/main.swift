@@ -1,5 +1,6 @@
 import Foundation
 import NemuCore
+import NemuInput
 
 /// Minimal dependency-free test runner: CLT-only machines have no XCTest or
 /// Testing module, so the checks live in an executable and CI runs it.
@@ -82,6 +83,39 @@ func testAdbParsing() {
     expect(Adb.packageNames(from: "\n\n").isEmpty, "empty pm output")
 }
 
+func testKeymap() {
+    let base = Keymap()
+    expect(base.stick?.up == "w" && base.stick?.down == "s"
+           && base.stick?.left == "a" && base.stick?.right == "d", "default stick keys")
+    expect(base.buttons.count == 2 && base.buttons[0].key == "j"
+           && base.buttons[1].key == "space", "default buttons")
+    expect(base.mouse.isEmpty, "default mouse map is empty")
+
+    let empty = (try? JSONDecoder().decode(Keymap.self, from: Data("{}".utf8))) ?? Keymap(stick: nil)
+    expect(empty.stick == nil, "missing stick decodes to nil")
+    expect(empty.buttons == Keymap().buttons, "missing buttons fall back to defaults")
+    expect(empty.mouse.isEmpty, "missing mouse decodes empty")
+
+    let partial = """
+    {"stick":{"x":0.3,"up":"i"},"buttons":[{"label":"Fire"}],"mouse":{"right":"j"}}
+    """
+    let decoded = (try? JSONDecoder().decode(Keymap.self, from: Data(partial.utf8))) ?? Keymap(stick: nil)
+    expect(decoded.stick?.x == 0.3 && decoded.stick?.up == "i", "stick keeps explicit fields")
+    expect(decoded.stick?.down == "s" && decoded.stick?.radius == 0.075, "stick missing fields default")
+    expect(decoded.buttons.count == 1 && decoded.buttons[0].key == "fire"
+           && decoded.buttons[0].x == 0.5 && decoded.buttons[0].radius == 0.05,
+           "button missing fields default (key from label)")
+    expect(decoded.mouse["right"] == "j", "mouse mapping decodes")
+
+    var custom = Keymap()
+    custom.mouse["middle"] = "j"
+    custom.buttons[0].x = 0.4
+    let data = (try? JSONEncoder().encode(custom)) ?? Data()
+    let round = (try? JSONDecoder().decode(Keymap.self, from: data)) ?? Keymap(stick: nil)
+    expect(round == custom, "keymap round trip")
+}
+
+testKeymap()
 testConfigFile()
 testPresets()
 testSnapshotInfo()

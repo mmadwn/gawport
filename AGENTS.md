@@ -9,6 +9,7 @@ AOSP emulator engine (qemu + gfxstream) over gRPC. Public repo.
   log viewer, logcat, APK install with progress/cancel, multi-instance.
 - `nemuctl` — CLI over the same core: list/create/boot/stop, snapshots, `shot`, install/apps/launch.
 - `NemuCore` — instances, AVD/AVD config, engine spawn/stop, paths.
+- `NemuInput` — keymap model + persistence; the app layer owns the AppKit overlay.
 - `NemuGRPC` — emulator-controller client: screenshot stream (mmap zero-copy), unary frames,
   touch/key/wheel, audio.
 

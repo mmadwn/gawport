@@ -19,6 +19,11 @@ let package = Package(
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         .target(
+            name: "NemuInput",
+            dependencies: ["NemuCore"],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        .target(
             name: "NemuGRPC",
             dependencies: [
                 .product(name: "GRPC", package: "grpc-swift"),
@@ -33,12 +38,12 @@ let package = Package(
         ),
         .executableTarget(
             name: "NemuApp",
-            dependencies: ["NemuCore", "NemuGRPC"],
+            dependencies: ["NemuCore", "NemuGRPC", "NemuInput"],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         .executableTarget(
             name: "NemuTests",
-            dependencies: ["NemuCore"],
+            dependencies: ["NemuCore", "NemuInput"],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
     ]
