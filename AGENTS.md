@@ -1,44 +1,66 @@
-# Nemu (nemu-mac)
+# nemu-mac
 
-macOS client for Android emulator instances on Apple Silicon. `nemuctl` manages instances (AVDs): create, configure, boot, snapshot, install, launch. `NemuApp` is an AppKit player: it streams the emulator display over the emulator's gRPC controller into a Metal layer through a shared memory-mapped frame buffer, and forwards input (keymap, mouse, hardware buttons).
+Android emulator for macOS: a Swift + Metal client that streams frames from a locally built
+AOSP emulator engine (qemu + gfxstream) over gRPC. Public repo.
 
-## Stack (majors)
+## What
 
-- SwiftPM (tools-version 6.0; targets compile in Swift 5 language mode), macOS 13+, no Xcode project
-- AppKit + Metal (`CAMetalLayer`); grpc-swift 1 + swift-protobuf, both pinned `exact:` in `Package.swift`
-- Targets: `NemuCore` (instances, AVD creation via `avdmanager`, engine boot, adb, config files), `NemuGRPC` (emulator-controller client, `MappedFrameBuffer`), `nemuctl` (CLI), `NemuApp` (player)
+- `NemuApp` — AppKit GUI: instance list, create/delete (Trash + undo), boot/cold boot, snapshots,
+  log viewer, logcat, APK install with progress/cancel, multi-instance.
+- `nemuctl` — CLI over the same core: list/create/boot/stop, snapshots, `shot`, install/apps/launch.
+- `NemuCore` — instances, AVD/AVD config, engine spawn/stop, paths.
+- `NemuGRPC` — emulator-controller client: screenshot stream (mmap zero-copy), unary frames,
+  touch/key/wheel, audio.
+
+## Stack
+
+Swift 6 (language mode 5) · SwiftPM · AppKit · Metal (CAMetalLayer, no-copy MTLBuffer view over the
+emulator's mmap region) · grpc-swift 1.24.2 · swift-protobuf 1.28.2 · macOS 13+.
+
+The engine is a separate local AOSP checkout (default `../nemu-engine`, override with
+`NEMU_ENGINE_DIR`); it is not vendored here.
 
 ## Commands
 
 ```bash
-swift build                              # debug build of every target
-swift build -c release --product nemuctl
-scripts/make-app.sh [release|debug]      # → build/Nemu.app (ad-hoc signed, bundles nemuctl)
-.build/debug/nemuctl                     # prints usage: list, create, config, boot, stop, snapshots, shot, install, launch, ...
-build/Nemu.app/Contents/MacOS/NemuApp --player <name>
+./scripts/build-engine.sh   # apply engine patches, ninja install_prep/all, validate staged files
+./scripts/make-app.sh       # swift build release + assemble build/Nemu.app (ad-hoc signed)
+swift build                 # compile only
+swift build -c release --product NemuApp
 ```
 
-**Host requirements:** an Android SDK (`ANDROID_SDK_ROOT`, `ANDROID_HOME`, or the default `~/Library/Android/sdk`) with `emulator`, `platform-tools` and `cmdline-tools/latest`; Java (`JAVA_HOME` or Android Studio's bundled JBR); the system image named in `Engine.create`, installed with `sdkmanager`.
-
-**State on disk:** `~/Library/Application Support/Nemu/` (`instances.json`, `keymaps/`), logs in `~/Library/Logs/Nemu/<avd>.log`, AVDs as `~/.android/avd/nemu_<id>`.
-
-## The engine
-
-- By default `NemuCore` boots the SDK's `emulator`. `NEMU_ENGINE_BIN` switches to a locally built engine (AOSP emulator + gfxstream), with `NEMU_ENGINE_DYLD_LIBRARY_PATH` for its libraries.
-- The engine source is **not in this repo**. It is a separate AOSP checkout expected next to this repo as `nemu-engine/` (see `tools/engine-patches/display-oriented.sh`). That checkout tracks upstream read-only, so Nemu's engine changes are kept here as patch mails in `tools/engine-patches/` plus the idempotent `display-oriented.sh`.
-- Debug and tuning env vars: `NEMU_STREAM_STATS`, `NEMU_STREAM_WIDTH` (default 576), `NEMU_INPUT_DEBUG`, `NEMU_UI_DEBUG`, `NEMU_NO_MMAP`, `NEMU_NO_SNAPSHOT=1`, `NEMU_NO_AUDIO=1`, `NEMU_UNDO_SECONDS`; `GFXSTREAM_CAPTURE_LAYER` defaults to `1`.
+No test target: verify by building and driving the app/stream (`docs/PERFORMANCE.md` records the
+harness and ceilings).
 
 ## Rules that cost
 
-1. **Public repo.** No personal data, hostnames, IP addresses, emails, tokens or absolute home paths in code, docs, logs you commit, or commit messages.
-2. **Don't hand-edit `Sources/NemuGRPC/Generated/`.** Regenerate from `emulator_controller.proto` with protoc plugins that match the pinned grpc-swift / swift-protobuf, and bump the pins and the generated code together.
-3. **Keep the AVD `target=` rewrite in `Engine.create`.** `avdmanager` writes `target=android-0`, which makes the emulator silently fall back to TCG (software CPU) instead of HVF.
-4. **Engine changes go in as patches** in `tools/engine-patches/`, never as edits only in the local engine checkout.
+- **Build the engine through `build-engine.sh`**, not the bare qemu target. `install_prep/all` is
+  what stages `lib64/*.dylib`, Qt, Vulkan and `lib/advancedFeatures.ini`; without it the launcher
+  fails in dyld, crashes in the GL translator, or panics in Android init (no bootconfig).
+- **Engine env:** `GFXSTREAM_CAPTURE_LAYER=1` streams the app's HWC layer instead of the composed
+  panel; `GFXSTREAM_DISPLAY_ORIENTED=1` keeps that layer's aspect/rotation (the client then only
+  aspect-fits and applies no rotation).
+- **Snapshots:** the engine patch `snapshot-skip-keep` stops Quickboot from deleting the stored
+  snapshot when a save is skipped (any non-allowlisted Vulkan instance). Keep it; quick boot is
+  feature-specific — a snapshot saved with guest Vulkan off will not load with Vulkan on.
+- **Landscape preset** is `wm size <h>x<w>` on the guest, not host rotation. The client reshapes
+  from `wm size` and crops composed panel frames to the logical display.
+- **Mmap stream:** frame width must keep the row stride 16-byte aligned (the client caps width to a
+  multiple of 36); a frame whose size equals the requested panel box is the composed panel, not a
+  captured layer.
+- **Keep the AVD `target=` rewrite in `Engine.create`.** `avdmanager` writes `target=android-0`,
+  which makes the emulator silently fall back to TCG (software CPU) instead of HVF.
+- **Don't hand-edit `Sources/NemuGRPC/Generated/`.** Regenerate from `emulator_controller.proto` with
+  protoc plugins that match the pinned grpc-swift / swift-protobuf versions.
+- Public repo: no personal paths, emails, hosts, or credentials.
+
+State on disk: `~/Library/Application Support/Nemu/` (`instances.json`, keymaps), logs in
+`~/Library/Logs/Nemu/`.
 
 ## Docs map
 
-- `docs/PERFORMANCE.md`: streaming pipeline, composition modes, guest tuning, how to reproduce a measurement
-- `tools/engine-patches/`: engine patches and how they apply
-- `tools/gpu-offbench/`: offscreen GLES3 benchmark APK, built without Gradle (`build.sh`)
-
-**Status:** tracked outside this repo, in the maintainer's workspace `STATUS.md`.
+| Path | What |
+|---|---|
+| `docs/PERFORMANCE.md` | stream/GPU ceiling measurements, offscreen harness, tuning knobs |
+| `tools/engine-patches/` | source patches applied to the AOSP engine (+ exported qemu commits); published fork: `mmadwn/nemu-qemu` |
+| `tools/gpu-offbench/` | offscreen GPU benchmark used for the ceiling numbers |
