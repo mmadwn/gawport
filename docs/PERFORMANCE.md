@@ -237,3 +237,27 @@ Also tried: Beach Buggy Racing 2 (`com.vectorunit.cobalt.googleplay`) is
 OpenGL ES only on Android - its engine classes are `VuOgles*` and the session
 logs gfxstream `GL2Encoder` calls - so it is not a Vulkan title. Sky: Children
 of the Light is marked incompatible by Play for this device.
+
+## Brown Dust 2: why gameplay does not start (2026-12-13)
+
+The Vulkan path is fine; the client's intro gate is not.
+
+- In-app ping succeeds: `GET https://global.neowizplay.com/ping` -> `Code: 200`,
+  `Elapsed: 255 ms`. The other three ping hosts are then cancelled by the client.
+- Host-side: `global.neowizplay.com`, `global.neonapi.com`, `acf.neonapi.com`
+  and `www.neonapi.com` all answer `/ping` with 200. Guest TCP 443 to each
+  connects (`nc` rc 0) and DNS resolves.
+- Captured the client's traffic with the engine's `-tcpdump` (wifi disabled so
+  the app used the captured cellular netdev). TLS SNI shows
+  `bd2.pmang.cloud`, `loki.bd2.pmang.cloud`, `mt.bd2.pmang.cloud`,
+  `browndust2.com/.kr/.net`, the `neonapi` hosts and normal OCSP/CRL traffic.
+  Every IPv4 flow gets server packets back; no SYN blackhole.
+- The client still logs `서버 정보 요청 타임아웃` (server-info request timeout)
+  after 10.5 s and leaves Start Game disabled. No Vulkan or gfxstream error.
+- Conclusion: the guest network path is not the problem; TCP/TLS to all game
+  hosts works. The timeout happens after the HTTP exchange, which points at a
+  server-side gate (region / device attestation) or an app-level wait that is
+  not visible without TLS interception. Bypassing attestation was not attempted.
+
+Side note: the guest has only `fec0::` IPv6, so a few Google IPv6 SYNs fail;
+all game endpoints are IPv4.
