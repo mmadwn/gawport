@@ -48,7 +48,14 @@ harness and ceilings).
 - **Mmap stream:** frame width must keep the row stride 16-byte aligned (the client caps width to a
   multiple of 36); a frame whose size equals the requested panel box is the composed panel, not a
   captured layer.
+- **Keep the AVD `target=` rewrite in `Engine.create`.** `avdmanager` writes `target=android-0`,
+  which makes the emulator silently fall back to TCG (software CPU) instead of HVF.
+- **Don't hand-edit `Sources/NemuGRPC/Generated/`.** Regenerate from `emulator_controller.proto` with
+  protoc plugins that match the pinned grpc-swift / swift-protobuf versions.
 - Public repo: no personal paths, emails, hosts, or credentials.
+
+State on disk: `~/Library/Application Support/Nemu/` (`instances.json`, keymaps), logs in
+`~/Library/Logs/Nemu/`.
 
 ## Docs map
 
