@@ -221,6 +221,11 @@ public enum Engine {
         }
 
         try NemuPaths.ensure()
+        if !avdProcessRunning(instance.avdName), portIsOpen(instance.grpcPort) {
+            let message = "gRPC port \(instance.grpcPort) is already in use"
+            LifecycleStore.shared.fail(instance.avdName, .portInUse, message)
+            throw NemuError.failed(message)
+        }
         let log = instance.logFile
         LifecycleStore.shared.begin(instance.avdName)
         let pid: Int32
@@ -228,7 +233,7 @@ public enum Engine {
             pid = try spawnDetached(executable: emulator, arguments: args,
                                     environment: childEnv, log: log)
         } catch {
-            LifecycleStore.shared.fail(instance.avdName, "spawn failed: \(error.localizedDescription)")
+            LifecycleStore.shared.fail(instance.avdName, .spawn, "spawn failed: \(error.localizedDescription)")
             throw error
         }
         monitorBoot(instance)
@@ -447,7 +452,7 @@ public enum Engine {
             var adb: Adb?
             while Date() < deadline {
                 if !avdProcessRunning(avd) {
-                    LifecycleStore.shared.fail(avd, "engine exited")
+                    LifecycleStore.shared.fail(avd, .engineExited, "engine exited during boot")
                     return
                 }
                 if !grpcSeen, portIsOpen(instance.grpcPort) {
@@ -459,9 +464,13 @@ public enum Engine {
                     LifecycleStore.shared.bootCompleted(avd)
                     return
                 }
+                if grpcSeen, adb == nil {
+                    LifecycleStore.shared.fail(avd, .adbUnavailable, "adb is unavailable")
+                    return
+                }
                 Thread.sleep(forTimeInterval: 1)
             }
-            LifecycleStore.shared.fail(avd, "boot timed out")
+            LifecycleStore.shared.fail(avd, .bootTimeout, "boot timed out after 240s")
     }
 
     /// True when the gRPC endpoint is accepting connections.

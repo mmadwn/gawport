@@ -30,19 +30,68 @@ public struct BootMilestones: Codable, Sendable {
     }
 }
 
+public struct LaunchFailure: Codable, Sendable, Equatable {
+    public enum Kind: String, Codable, Sendable {
+        case spawn
+        case portInUse
+        case engineExited
+        case bootTimeout
+        case adbUnavailable
+        case unknown
+    }
+
+    public enum Recovery: String, Codable, Sendable {
+        case retry
+        case coldBoot
+        case openLog
+    }
+
+    public var kind: Kind
+    public var message: String
+    public var occurredAt: Date
+    public var recovery: [Recovery]
+
+    public init(kind: Kind, message: String, occurredAt: Date = Date()) {
+        self.kind = kind
+        self.message = message
+        self.occurredAt = occurredAt
+        switch kind {
+        case .spawn, .portInUse:
+            recovery = [.retry, .openLog]
+        case .engineExited, .bootTimeout:
+            recovery = [.retry, .coldBoot, .openLog]
+        case .adbUnavailable:
+            recovery = [.retry, .openLog]
+        case .unknown:
+            recovery = [.retry, .openLog]
+        }
+    }
+
+    public var title: String {
+        switch kind {
+        case .spawn: return "Engine failed to start"
+        case .portInUse: return "gRPC port is busy"
+        case .engineExited: return "Engine exited during boot"
+        case .bootTimeout: return "Boot timed out"
+        case .adbUnavailable: return "adb is unavailable"
+        case .unknown: return "Launch failed"
+        }
+    }
+}
+
 public struct LifecycleSnapshot: Codable, Sendable {
     public var avd: String
     public var phase: InstancePhase
     public var milestones: BootMilestones
-    public var errorMessage: String?
+    public var failure: LaunchFailure?
     public var updatedAt: Date
 
     public init(avd: String, phase: InstancePhase, milestones: BootMilestones,
-                errorMessage: String? = nil, updatedAt: Date = Date()) {
+                failure: LaunchFailure? = nil, updatedAt: Date = Date()) {
         self.avd = avd
         self.phase = phase
         self.milestones = milestones
-        self.errorMessage = errorMessage
+        self.failure = failure
         self.updatedAt = updatedAt
     }
 
@@ -66,7 +115,7 @@ public struct LifecycleSnapshot: Codable, Sendable {
         case .stopping:
             return "stopping…"
         case .failed:
-            return errorMessage.map { "failed: \($0)" } ?? "failed"
+            return failure.map { "failed · \($0.title) · \($0.message)" } ?? "failed"
         case .stopped:
             return "stopped"
         }
@@ -100,7 +149,7 @@ public final class LifecycleStore: @unchecked Sendable {
     public func begin(_ avd: String) {
         mutate(avd) { snap in
             snap.phase = .spawning
-            snap.errorMessage = nil
+            snap.failure = nil
             snap.milestones = BootMilestones(spawnedAt: Date())
         }
     }
@@ -128,14 +177,14 @@ public final class LifecycleStore: @unchecked Sendable {
     public func stopping(_ avd: String) {
         mutate(avd) { snap in
             snap.phase = .stopping
-            snap.errorMessage = nil
+            snap.failure = nil
         }
     }
 
     public func stopped(_ avd: String) {
         mutate(avd) { snap in
             snap.phase = .stopped
-            snap.errorMessage = nil
+            snap.failure = nil
         }
     }
 
@@ -151,6 +200,7 @@ public final class LifecycleStore: @unchecked Sendable {
             }
             if booted {
                 snap.phase = .ready
+                snap.failure = nil
                 if snap.milestones.bootCompletedAt == nil { snap.milestones.bootCompletedAt = Date() }
                 if grpcOpen && snap.milestones.grpcReadyAt == nil {
                     snap.milestones.grpcReadyAt = Date()
@@ -162,10 +212,10 @@ public final class LifecycleStore: @unchecked Sendable {
         }
     }
 
-    public func fail(_ avd: String, _ message: String) {
+    public func fail(_ avd: String, _ kind: LaunchFailure.Kind = .unknown, _ message: String) {
         mutate(avd) { snap in
             snap.phase = .failed
-            snap.errorMessage = message
+            snap.failure = LaunchFailure(kind: kind, message: message)
         }
     }
 

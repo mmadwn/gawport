@@ -229,19 +229,21 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
             takeScreenshot()
         case -2:
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                _ = try? self?.adb?.shell("input keyevent 26")
+                _ = try? Actions.keyEvent(self!.instance, 26)
             }
         case -3:
             landscapeOverride.toggle()
             let width = landscapeOverride ? instance.height : instance.width
             let height = landscapeOverride ? instance.width : instance.height
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                _ = try? self?.adb?.shell("wm size \(width)x\(height)")
+                guard let self else { return }
+                _ = try? Actions.setDisplaySize(self.instance, width: width, height: height)
             }
         case 114, 115:
             let android = tag == 114 ? 25 : 24
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                _ = try? self?.adb?.shell("input keyevent \(android)")
+                guard let self else { return }
+                _ = try? Actions.keyEvent(self.instance, android)
             }
         default:
             link?.key(keyCode: Int32(tag))
@@ -249,24 +251,10 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func takeScreenshot() {
-        guard let adbPath = Sdk.adb?.path else { return }
-        let serial = instance.serial
         let name = instance.name
+        let inst = instance
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: adbPath)
-            process.arguments = ["-s", serial, "exec-out", "screencap", "-p"]
-            let output = Pipe()
-            process.standardOutput = output
-            process.standardError = Pipe()
-            do {
-                try process.run()
-            } catch {
-                return
-            }
-            let data = output.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            guard process.terminationStatus == 0, !data.isEmpty else { return }
+            guard let data = try? Actions.screenshotPNG(inst) else { return }
             let fm = FileManager.default
             let dir = fm.homeDirectoryForCurrentUser
                 .appendingPathComponent("Pictures/Nemu Screenshots")

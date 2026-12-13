@@ -175,6 +175,10 @@ case "status":
     print("booted:  \(adb?.isBooted() ?? false)")
     print("phase:   \(life.phase.rawValue)")
     print("progress: \(life.statusLine())")
+    if let failure = life.failure {
+        print("failure: \(failure.kind.rawValue) — \(failure.message)")
+        print("recovery: \(failure.recovery.map(\.rawValue).joined(separator: ","))")
+    }
     if let s = life.milestones.seconds(from: life.milestones.spawnedAt, to: life.milestones.grpcReadyAt) {
         print(String(format: "grpc:    %.2fs", s))
     }
@@ -190,9 +194,9 @@ case "status":
     }
 
 case "shot":
-    guard args.count >= 2, let inst = find(args[0]), let adb = Engine.adb(inst) else { exit(1) }
+    guard args.count >= 2, let inst = find(args[0]) else { exit(1) }
     do {
-        let png = try adb.screenshotPNG()
+        let png = try Actions.screenshotPNG(inst)
         try png.write(to: URL(fileURLWithPath: args[1]))
         print("wrote \(args[1]) (\(png.count) bytes)")
     } catch {
@@ -201,10 +205,10 @@ case "shot":
     }
 
 case "install":
-    guard args.count >= 2, let inst = find(args[0]), let adb = Engine.adb(inst) else { exit(1) }
+    guard args.count >= 2, let inst = find(args[0]) else { exit(1) }
     let apk = URL(fileURLWithPath: args[1])
     do {
-        let result = try adb.install(apk: apk)
+        let result = try Actions.install(inst, apk: apk)
         print(result.combined)
         exit(result.ok ? 0 : 1)
     } catch {
@@ -217,8 +221,8 @@ case "apps":
     print((try? adb.thirdPartyPackages().joined(separator: "\n")) ?? "")
 
 case "launch":
-    guard args.count >= 2, let inst = find(args[0]), let adb = Engine.adb(inst) else { exit(1) }
-    let result = try? adb.launch(package: args[1])
+    guard args.count >= 2, let inst = find(args[0]) else { exit(1) }
+    let result = try? Actions.launch(inst, packageID: args[1])
     print(result?.combined ?? "launch failed")
 
 default:

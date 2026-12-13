@@ -144,11 +144,18 @@ func testLifecycle() {
            "state persists across store instances")
     expect(reloaded.statusLine().contains("ready"), "ready status line")
 
-    store.fail("avd", "boom")
+    store.fail("avd", .bootTimeout, "boom")
     expect(store.snapshot("avd").phase == .failed, "fail → failed")
-    expect(store.snapshot("avd").errorMessage == "boom", "failure keeps its reason")
+    let failure = store.snapshot("avd").failure
+    expect(failure?.message == "boom", "failure keeps its reason")
+    expect(failure?.kind == .bootTimeout, "failure keeps its kind")
+    expect(failure?.recovery.contains(.coldBoot) == true, "timeouts offer a cold boot")
+
+    let busy = LaunchFailure(kind: .portInUse, message: "port 6574 busy")
+    expect(busy.recovery == [.retry, .openLog], "port conflicts retry or open the log")
+    expect(busy.title == "gRPC port is busy", "port conflicts have their own title")
     store.stopped("avd")
-    expect(store.snapshot("avd").phase == .stopped && store.snapshot("avd").errorMessage == nil,
+    expect(store.snapshot("avd").phase == .stopped && store.snapshot("avd").failure == nil,
            "stop clears the failure")
 }
 

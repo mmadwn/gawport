@@ -1059,7 +1059,7 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
     }
 
     private func install(_ url: URL) {
-        guard let inst = selected, let adb = Engine.adb(inst) else {
+        guard let inst = selected else {
             alert("No instance", "Select an instance first.")
             return
         }
@@ -1071,7 +1071,7 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
         uiDebug("install \(url.lastPathComponent)")
         startOperation("installing \(url.lastPathComponent)")
         queue.async {
-            let result = (try? adb.install(apk: url))?.combined ?? "install failed"
+            let result = (try? Actions.install(inst, apk: url))?.combined ?? "install failed"
             DispatchQueue.main.async {
                 self.finishOperation()
                 let text = result.contains("Success")
@@ -1084,12 +1084,12 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
     }
 
     @objc private func launchSelectedApp() {
-        guard let inst = selected, let adb = Engine.adb(inst) else { return }
+        guard let inst = selected else { return }
         let row = appsTable.clickedRow
         guard apps.indices.contains(row) else { return }
         let pkg = apps[row]
         queue.async {
-            _ = try? adb.launch(package: pkg)
+            _ = try? Actions.launch(inst, packageID: pkg)
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.refreshPreview(inst) }
         }
     }
