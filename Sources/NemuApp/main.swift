@@ -43,12 +43,16 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
     private let split = NSSplitView()
     private let instanceTable = NSTableView()
     private let appsTable = NSTableView()
-    private let nameLabel = label("No instance", size: 20, weight: .semibold)
-    private let statusLabel = label("—", size: 11, color: .secondaryLabelColor)
+    private let nameLabel = label("No instance", size: 22, weight: .semibold)
+    private let statusLabel = label("—", size: 12, color: .secondaryLabelColor)
+    private let metaLabel = label("", size: 10.5, color: .tertiaryLabelColor)
     private let previewBox = NSView()
     private let preview = NSImageView()
     private var previewAspect: NSLayoutConstraint?
     private let hintLabel = label("Drag an APK here to install", size: 11, color: .tertiaryLabelColor)
+    private let appsTitle = label("Apps", size: 11, weight: .semibold, color: .secondaryLabelColor)
+    private let appsEmpty = label("No third-party apps", size: 11, color: .tertiaryLabelColor)
+    private let previewPlaceholder = label("Stopped", size: 12, color: .white.withAlphaComponent(0.4))
     private lazy var bootButton = button("Boot", target: self, action: #selector(toggleBoot))
     private lazy var installButton = button("Install APK…", target: self, action: #selector(installAPK))
     private lazy var playerButton = button("Player", target: self, action: #selector(showPlayer))
@@ -149,10 +153,14 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
         let scroll = NSScrollView()
         scroll.translatesAutoresizingMaskIntoConstraints = false
         scroll.hasVerticalScroller = true
+        scroll.drawsBackground = false
         scroll.borderType = .noBorder
         instanceTable.headerView = nil
         instanceTable.addTableColumn(NSTableColumn(identifier: .init("name")))
-        instanceTable.rowHeight = 44
+        instanceTable.rowHeight = 52
+        instanceTable.style = .sourceList
+        instanceTable.selectionHighlightStyle = .sourceList
+        instanceTable.backgroundColor = .clear
         instanceTable.dataSource = self
         instanceTable.delegate = self
         instanceTable.doubleAction = #selector(toggleBoot)
@@ -160,23 +168,35 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
         scroll.documentView = instanceTable
         left.addSubview(scroll)
 
+        let sidebarTitle = label("Instances", size: 11, weight: .semibold,
+                                 color: .secondaryLabelColor)
         let addButton = button("+", target: self, action: #selector(createInstance))
-        addButton.widthAnchor.constraint(equalToConstant: 34).isActive = true
+        addButton.controlSize = .small
+        addButton.widthAnchor.constraint(equalToConstant: 28).isActive = true
+        addButton.setAccessibilityLabel("New instance")
         let settingsButton = button("Settings…", target: self, action: #selector(editSettings))
+        settingsButton.controlSize = .small
         settingsButton.toolTip = "Hardware settings"
         settingsButton.setAccessibilityLabel("Hardware settings")
-        addButton.setAccessibilityLabel("New instance")
-        let leftButtons = NSStackView(views: [addButton, settingsButton, spinner, bootButton, deleteButton, undoButton])
+        let sidebarHeader = NSStackView(views: [sidebarTitle, NSView(), addButton, settingsButton])
+        sidebarHeader.spacing = 6
+        sidebarHeader.translatesAutoresizingMaskIntoConstraints = false
+        left.addSubview(sidebarHeader)
+
+        let leftButtons = NSStackView(views: [spinner, deleteButton, undoButton])
         leftButtons.spacing = 6
         leftButtons.translatesAutoresizingMaskIntoConstraints = false
         left.addSubview(leftButtons)
 
         NSLayoutConstraint.activate([
-            scroll.topAnchor.constraint(equalTo: left.topAnchor),
+            sidebarHeader.topAnchor.constraint(equalTo: left.topAnchor, constant: 10),
+            sidebarHeader.leadingAnchor.constraint(equalTo: left.leadingAnchor, constant: 12),
+            sidebarHeader.trailingAnchor.constraint(equalTo: left.trailingAnchor, constant: -10),
+            scroll.topAnchor.constraint(equalTo: sidebarHeader.bottomAnchor, constant: 6),
             scroll.leadingAnchor.constraint(equalTo: left.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: left.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: leftButtons.topAnchor, constant: -8),
-            leftButtons.leadingAnchor.constraint(equalTo: left.leadingAnchor, constant: 10),
+            leftButtons.leadingAnchor.constraint(equalTo: left.leadingAnchor, constant: 12),
             leftButtons.trailingAnchor.constraint(lessThanOrEqualTo: left.trailingAnchor, constant: -10),
             leftButtons.bottomAnchor.constraint(equalTo: left.bottomAnchor, constant: -10),
         ])
@@ -187,32 +207,54 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
         // Right: header, preview, actions, apps
         preview.translatesAutoresizingMaskIntoConstraints = false
         preview.imageScaling = .scaleProportionallyUpOrDown
+        previewPlaceholder.translatesAutoresizingMaskIntoConstraints = false
         preview.setContentHuggingPriority(.init(1), for: .horizontal)
         preview.setContentHuggingPriority(.init(1), for: .vertical)
         preview.setContentCompressionResistancePriority(.init(1), for: .horizontal)
         preview.setContentCompressionResistancePriority(.init(1), for: .vertical)
         preview.wantsLayer = true
         preview.layer?.backgroundColor = NSColor.black.cgColor
-        preview.layer?.cornerRadius = 8
+        preview.layer?.cornerRadius = 12
         preview.layer?.masksToBounds = true
         previewBox.translatesAutoresizingMaskIntoConstraints = false
         previewBox.wantsLayer = true
         previewBox.layer?.backgroundColor = NSColor(calibratedWhite: 0.08, alpha: 1).cgColor
-        previewBox.layer?.cornerRadius = 8
-        previewBox.layer?.masksToBounds = true
+        previewBox.layer?.cornerRadius = 12
+        previewBox.layer?.masksToBounds = false
+        previewBox.layer?.shadowColor = NSColor.black.cgColor
+        previewBox.layer?.shadowOpacity = 0.28
+        previewBox.layer?.shadowRadius = 14
+        previewBox.layer?.shadowOffset = CGSize(width: 0, height: -6)
         previewBox.addSubview(preview)
 
-        let rightButtons = NSStackView(views: [installButton, playerButton, coldBootButton, forceStopButton, logsButton, trashButton, emptyTrashButton])
-        rightButtons.spacing = 8
-        rightButtons.translatesAutoresizingMaskIntoConstraints = false
+        metaLabel.font = .monospacedDigitSystemFont(ofSize: 10.5, weight: .regular)
+        for b in [coldBootButton, forceStopButton, logsButton, trashButton, emptyTrashButton,
+                  deleteButton, undoButton] {
+            b.controlSize = .small
+        }
+        bootButton.bezelColor = .controlAccentColor
+        bootButton.contentTintColor = .white
+        let primaryActions = NSStackView(views: [bootButton, playerButton, installButton])
+        primaryActions.spacing = 8
+        primaryActions.translatesAutoresizingMaskIntoConstraints = false
+        let secondaryActions = NSStackView(views: [coldBootButton, forceStopButton, logsButton,
+                                                   trashButton, emptyTrashButton])
+        secondaryActions.spacing = 6
+        secondaryActions.translatesAutoresizingMaskIntoConstraints = false
 
         let appsScroll = NSScrollView()
         appsScroll.translatesAutoresizingMaskIntoConstraints = false
         appsScroll.hasVerticalScroller = true
-        appsScroll.borderType = .bezelBorder
+        appsScroll.borderType = .noBorder
+        appsScroll.drawsBackground = false
+        appsScroll.wantsLayer = true
+        appsScroll.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.04).cgColor
+        appsScroll.layer?.cornerRadius = 8
+        appsScroll.layer?.borderWidth = 0.5
+        appsScroll.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.55).cgColor
         appsTable.headerView = nil
         appsTable.addTableColumn(NSTableColumn(identifier: .init("app")))
-        appsTable.rowHeight = 22
+        appsTable.rowHeight = 26
         appsTable.dataSource = self
         appsTable.delegate = self
         appsTable.doubleAction = #selector(launchSelectedApp)
@@ -221,9 +263,19 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
 
         right.addSubview(nameLabel)
         right.addSubview(statusLabel)
+        right.addSubview(metaLabel)
         right.addSubview(previewBox)
-        right.addSubview(rightButtons)
+        right.addSubview(primaryActions)
+        right.addSubview(secondaryActions)
+        let appsRule = NSView()
+        appsRule.wantsLayer = true
+        appsRule.layer?.backgroundColor = NSColor.separatorColor.withAlphaComponent(0.5).cgColor
+        appsRule.translatesAutoresizingMaskIntoConstraints = false
+        right.addSubview(appsRule)
+        right.addSubview(appsTitle)
         right.addSubview(appsScroll)
+        right.addSubview(appsEmpty)
+        previewBox.addSubview(previewPlaceholder)
         right.addSubview(hintLabel)
 
         NSLayoutConstraint.activate([
@@ -235,24 +287,42 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
             statusLabel.leadingAnchor.constraint(equalTo: nameLabel.leadingAnchor),
             statusLabel.trailingAnchor.constraint(equalTo: nameLabel.trailingAnchor),
 
-            previewBox.topAnchor.constraint(equalTo: statusLabel.bottomAnchor, constant: 10),
+            metaLabel.topAnchor.constraint(equalTo: statusLabel.bottomAnchor, constant: 2),
+            metaLabel.leadingAnchor.constraint(equalTo: nameLabel.leadingAnchor),
+            metaLabel.trailingAnchor.constraint(equalTo: nameLabel.trailingAnchor),
+
+            previewBox.topAnchor.constraint(equalTo: metaLabel.bottomAnchor, constant: 12),
             previewBox.centerXAnchor.constraint(equalTo: right.centerXAnchor),
             previewBox.leadingAnchor.constraint(greaterThanOrEqualTo: right.leadingAnchor, constant: 16),
             previewBox.trailingAnchor.constraint(lessThanOrEqualTo: right.trailingAnchor, constant: -16),
-            previewBox.bottomAnchor.constraint(equalTo: rightButtons.topAnchor, constant: -10),
+            previewBox.bottomAnchor.constraint(equalTo: primaryActions.topAnchor, constant: -12),
 
             preview.topAnchor.constraint(equalTo: previewBox.topAnchor),
             preview.leadingAnchor.constraint(equalTo: previewBox.leadingAnchor),
             preview.trailingAnchor.constraint(equalTo: previewBox.trailingAnchor),
             preview.bottomAnchor.constraint(equalTo: previewBox.bottomAnchor),
 
-            rightButtons.leadingAnchor.constraint(equalTo: previewBox.leadingAnchor),
-            rightButtons.bottomAnchor.constraint(equalTo: appsScroll.topAnchor, constant: -8),
+            primaryActions.leadingAnchor.constraint(equalTo: previewBox.leadingAnchor),
+            secondaryActions.leadingAnchor.constraint(equalTo: previewBox.leadingAnchor),
+            secondaryActions.topAnchor.constraint(equalTo: primaryActions.bottomAnchor, constant: 8),
+            appsRule.leadingAnchor.constraint(equalTo: previewBox.leadingAnchor),
+            appsRule.trailingAnchor.constraint(equalTo: previewBox.trailingAnchor),
+            appsRule.topAnchor.constraint(equalTo: secondaryActions.bottomAnchor, constant: 14),
+            appsRule.heightAnchor.constraint(equalToConstant: 1),
+            appsTitle.leadingAnchor.constraint(equalTo: previewBox.leadingAnchor),
+            appsTitle.topAnchor.constraint(equalTo: appsRule.bottomAnchor, constant: 8),
 
             appsScroll.leadingAnchor.constraint(equalTo: previewBox.leadingAnchor),
             appsScroll.trailingAnchor.constraint(equalTo: previewBox.trailingAnchor),
+            appsScroll.topAnchor.constraint(equalTo: appsTitle.bottomAnchor, constant: 6),
             appsScroll.heightAnchor.constraint(equalToConstant: 150),
             appsScroll.bottomAnchor.constraint(equalTo: hintLabel.topAnchor, constant: -6),
+
+            appsEmpty.centerXAnchor.constraint(equalTo: appsScroll.centerXAnchor),
+            appsEmpty.centerYAnchor.constraint(equalTo: appsScroll.centerYAnchor),
+
+            previewPlaceholder.centerXAnchor.constraint(equalTo: previewBox.centerXAnchor),
+            previewPlaceholder.centerYAnchor.constraint(equalTo: previewBox.centerYAnchor),
 
             hintLabel.leadingAnchor.constraint(equalTo: previewBox.leadingAnchor),
             hintLabel.bottomAnchor.constraint(equalTo: right.bottomAnchor, constant: -8),
@@ -288,13 +358,22 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        let id = NSUserInterfaceItemIdentifier("cell")
+        if tableView === instanceTable {
+            let view = (tableView.makeView(withIdentifier: .init("instanceCell"), owner: self)
+                        as? InstanceCellView) ?? InstanceCellView()
+            let inst = instances[row]
+            let meta = "\(inst.width)×\(inst.height) · \(inst.cores)c · \(inst.memoryMB) MB"
+            view.configure(name: inst.name, running: inst.isRunning, meta: meta)
+            return view
+        }
+        let id = NSUserInterfaceItemIdentifier("appCell")
         let cell = tableView.makeView(withIdentifier: id, owner: self) as? NSTableCellView ?? {
             let c = NSTableCellView()
             c.identifier = id
             let t = NSTextField(labelWithString: "")
             t.translatesAutoresizingMaskIntoConstraints = false
             t.lineBreakMode = .byTruncatingTail
+            t.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
             c.addSubview(t)
             c.textField = t
             NSLayoutConstraint.activate([
@@ -304,17 +383,7 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
             ])
             return c
         }()
-
-        if tableView === instanceTable {
-            let inst = instances[row]
-            let state = inst.isRunning ? "●" : "○"
-            cell.textField?.stringValue = "\(state)  \(inst.name)\n     \(inst.width)×\(inst.height) · \(inst.cores)c"
-            cell.textField?.maximumNumberOfLines = 2
-            cell.textField?.font = .systemFont(ofSize: 12)
-        } else {
-            cell.textField?.stringValue = apps[row]
-            cell.textField?.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        }
+        cell.textField?.stringValue = apps[row]
         return cell
     }
 
@@ -337,6 +406,7 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
     private func select(_ inst: Instance) {
         selected = inst
         nameLabel.stringValue = inst.name
+        metaLabel.stringValue = "\(inst.width)×\(inst.height) · \(inst.cores) cores · \(inst.memoryMB) MB · \(inst.serial)"
         previewAspect?.isActive = false
         let aspect = previewBox.widthAnchor.constraint(
             equalTo: previewBox.heightAnchor,
@@ -351,7 +421,11 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
         updateColdButton()
         apps = []
         appsTable.reloadData()
+        appsTitle.stringValue = "Apps"
+        appsEmpty.isHidden = false
         preview.image = nil
+        previewPlaceholder.stringValue = inst.isRunning ? "No preview yet" : "Stopped"
+        previewPlaceholder.isHidden = false
         if !inst.isRunning {
             statusLabel.stringValue = "stopped"
             return
@@ -1079,6 +1153,8 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
             DispatchQueue.main.async {
                 self.apps = pkgs
                 self.appsTable.reloadData()
+                self.appsTitle.stringValue = pkgs.isEmpty ? "Apps" : "Apps · \(pkgs.count)"
+                self.appsEmpty.isHidden = !pkgs.isEmpty
                 if self.statusHoldUntil.map({ Date() < $0 }) != true {
                     self.statusLabel.stringValue = "running · \(inst.serial) · \(pkgs.count) apps"
                 }
@@ -1094,9 +1170,13 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
             DispatchQueue.main.async {
                 if let data, let image = NSImage(data: data) {
                     self.preview.image = image
+                    self.previewPlaceholder.isHidden = true
                     if self.statusHoldUntil.map({ Date() < $0 }) != true {
                         self.statusLabel.stringValue = "running · \(inst.serial) · \(inst.width)×\(inst.height)"
                     }
+                } else {
+                    self.previewPlaceholder.stringValue = "No preview yet"
+                    self.previewPlaceholder.isHidden = false
                 }
                 self.previewBusy = false
             }
