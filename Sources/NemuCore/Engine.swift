@@ -222,8 +222,16 @@ public enum Engine {
 
         try NemuPaths.ensure()
         let log = instance.logFile
-        let pid = try spawnDetached(executable: emulator, arguments: args,
+        LifecycleStore.shared.begin(instance.avdName)
+        let pid: Int32
+        do {
+            pid = try spawnDetached(executable: emulator, arguments: args,
                                     environment: childEnv, log: log)
+        } catch {
+            LifecycleStore.shared.fail(instance.avdName, "spawn failed: \(error.localizedDescription)")
+            throw error
+        }
+        monitorBoot(instance)
 
         var updated = instance
         updated.lastPid = pid
@@ -303,6 +311,7 @@ public enum Engine {
     public static func stop(_ instance: Instance, progress: ((String) -> Void)? = nil,
                             discardState: Bool = false,
                             shouldCancel: (() -> Bool)? = nil) -> Bool {
+        LifecycleStore.shared.stopping(instance.avdName)
         let logPath = instance.logFile.path
         let startSize = (try? FileManager.default.attributesOfItem(atPath: logPath)[.size] as? Int) ?? 0
         var logOffset = startSize
@@ -417,7 +426,65 @@ public enum Engine {
         updated.lastPid = 0
         InstanceStore.shared.upsert(updated)
         report("stopped")
+        if cancelled {
+            if pidAlive(pid) { LifecycleStore.shared.bootCompleted(instance.avdName) }
+        } else {
+            LifecycleStore.shared.stopped(instance.avdName)
+        }
         return cancelled
+    }
+
+    /// Non-blocking boot milestones: gRPC listening, then adb boot completed.
+    private static func monitorBoot(_ instance: Instance) {
+        DispatchQueue.global(qos: .utility).async { runBootMonitor(instance) }
+    }
+
+    /// Blocking form used by `nemuctl monitor` and `boot --wait`.
+    public static func runBootMonitor(_ instance: Instance) {
+            let avd = instance.avdName
+            let deadline = Date().addingTimeInterval(240)
+            var grpcSeen = false
+            var adb: Adb?
+            while Date() < deadline {
+                if !avdProcessRunning(avd) {
+                    LifecycleStore.shared.fail(avd, "engine exited")
+                    return
+                }
+                if !grpcSeen, portIsOpen(instance.grpcPort) {
+                    grpcSeen = true
+                    LifecycleStore.shared.grpcReady(avd)
+                    adb = Adb(serial: instance.serial)
+                }
+                if grpcSeen, let adb, adb.isBooted() {
+                    LifecycleStore.shared.bootCompleted(avd)
+                    return
+                }
+                Thread.sleep(forTimeInterval: 1)
+            }
+            LifecycleStore.shared.fail(avd, "boot timed out")
+    }
+
+    /// True when the gRPC endpoint is accepting connections.
+    public static func grpcReady(_ instance: Instance) -> Bool {
+        portIsOpen(instance.grpcPort)
+    }
+
+    static func portIsOpen(_ port: Int) -> Bool {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        var addr = sockaddr_in()
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = in_port_t(UInt16(port).bigEndian)
+        addr.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var tv = timeval(tv_sec: 0, tv_usec: 250_000)
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+        let result = withUnsafePointer(to: &addr) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
+                connect(fd, sa, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        return result == 0
     }
 
     public struct TrashRecord {

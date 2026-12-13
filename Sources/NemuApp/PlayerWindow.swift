@@ -29,6 +29,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     private var inFullscreen = false
     private var landscapeOverride = false
     private var lastDisplaySize = (0, 0)
+    private var recordedFirstFrame = false
 
     init(instance: Instance) {
         self.instance = instance
@@ -98,6 +99,10 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
                 FileHandle.standardError.write("stream frame=\(frame.width)x\(frame.height) rot=\(frame.rotation)\n".data(using: .utf8)!)
             }
             self.surface.submit(frame: frame)
+            if !self.recordedFirstFrame {
+                self.recordedFirstFrame = true
+                LifecycleStore.shared.firstFrame(self.instance.avdName)
+            }
             let now = DispatchTime.now().uptimeNanoseconds
             self.statsLock.lock()
             self.frames += 1

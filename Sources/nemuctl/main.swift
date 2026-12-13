@@ -105,13 +105,20 @@ case "boot":
                                   cold: args.contains("--cold"),
                                   snapshot: option("--snapshot"))
         print("booted pid \(pid) on \(inst.serial)")
-        if args.contains("--wait"), let adb = Engine.adb(inst) {
-            print(adb.waitForBootBlocking() ? "ready" : "timeout")
+        if args.contains("--wait") {
+            Engine.runBootMonitor(inst)
+            print(LifecycleStore.shared.snapshot(inst.avdName).phase == .ready ? "ready" : "timeout")
+        } else {
+            spawnMonitor(named: inst.name)
         }
     } catch {
         FileHandle.standardError.write(Data("\(error.localizedDescription)\n".utf8))
         exit(1)
     }
+
+case "monitor":
+    guard let inst = find(args[0]) else { exit(1) }
+    Engine.runBootMonitor(inst)
 
 case "stop":
     guard let inst = find(args[0]) else { exit(1) }
@@ -160,8 +167,23 @@ case "rename":
 case "status":
     guard let inst = find(args[0]) else { exit(1) }
     let adb = Engine.adb(inst)
+    let booted = adb?.isBooted() ?? false
+    LifecycleStore.shared.observe(inst.avdName, running: inst.isRunning,
+                                   grpcOpen: Engine.grpcReady(inst), booted: booted)
+    let life = LifecycleStore.shared.snapshot(inst.avdName)
     print("running: \(inst.isRunning)")
     print("booted:  \(adb?.isBooted() ?? false)")
+    print("phase:   \(life.phase.rawValue)")
+    print("progress: \(life.statusLine())")
+    if let s = life.milestones.seconds(from: life.milestones.spawnedAt, to: life.milestones.grpcReadyAt) {
+        print(String(format: "grpc:    %.2fs", s))
+    }
+    if let b = life.milestones.seconds(from: life.milestones.spawnedAt, to: life.milestones.bootCompletedAt) {
+        print(String(format: "booted:  %.2fs", b))
+    }
+    if let f = life.milestones.seconds(from: life.milestones.spawnedAt, to: life.milestones.firstFrameAt) {
+        print(String(format: "frame:   %.2fs", f))
+    }
     if let adb, adb.isBooted() {
         print("model:   \((try? adb.shell("getprop ro.product.model")) ?? "")")
         print("android: \((try? adb.shell("getprop ro.build.version.release")) ?? "")")
@@ -202,4 +224,15 @@ case "launch":
 default:
     printUsage()
     exit(1)
+}
+
+private func spawnMonitor(named name: String) {
+    let exe = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL
+    guard exe.lastPathComponent == "nemuctl" else { return }
+    let process = Process()
+    process.executableURL = exe
+    process.arguments = ["monitor", name]
+    process.standardOutput = FileHandle.nullDevice
+    process.standardError = FileHandle.nullDevice
+    try? process.run()
 }

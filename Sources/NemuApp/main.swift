@@ -427,7 +427,7 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
         previewPlaceholder.stringValue = inst.isRunning ? "No preview yet" : "Stopped"
         previewPlaceholder.isHidden = false
         if !inst.isRunning {
-            statusLabel.stringValue = "stopped"
+            statusLabel.stringValue = LifecycleStore.shared.snapshot(inst.avdName).statusLine()
             return
         }
         refreshAppsIfBooted(inst)
@@ -1139,6 +1139,19 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
             statusLabel.stringValue = "\(stopPhase) · \(elapsed)s"
             return
         }
+        if inst.isRunning {
+            let booted = tick % 3 == 0 ? (Engine.adb(inst)?.isBooted() ?? false) : false
+            LifecycleStore.shared.observe(inst.avdName, running: true,
+                                           grpcOpen: Engine.grpcReady(inst),
+                                           booted: booted)
+        }
+        let life = LifecycleStore.shared.snapshot(inst.avdName)
+        switch life.phase {
+        case .spawning, .booting, .failed:
+            statusLabel.stringValue = life.statusLine()
+        default:
+            break
+        }
         var live = Engine.refresh(InstanceStore.shared.get(inst.id) ?? inst)
         if live.isRunning != inst.isRunning { bootButton.title = live.isRunning ? "Stop" : "Boot" }
         if live.isRunning && tick % 3 == 0 { refreshPreview(live) }
@@ -1156,7 +1169,11 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
                 self.appsTitle.stringValue = pkgs.isEmpty ? "Apps" : "Apps · \(pkgs.count)"
                 self.appsEmpty.isHidden = !pkgs.isEmpty
                 if self.statusHoldUntil.map({ Date() < $0 }) != true {
-                    self.statusLabel.stringValue = "running · \(inst.serial) · \(pkgs.count) apps"
+                    let life = LifecycleStore.shared.snapshot(inst.avdName)
+                    let boot = life.milestones.seconds(from: life.milestones.spawnedAt,
+                                                        to: life.milestones.bootCompletedAt)
+                        .map { String(format: "booted in %.1fs", $0) } ?? "running"
+                    self.statusLabel.stringValue = "\(boot) · \(inst.serial) · \(pkgs.count) apps"
                 }
             }
         }

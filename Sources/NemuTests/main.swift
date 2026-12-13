@@ -116,6 +116,43 @@ func testKeymap() {
 }
 
 testKeymap()
+func testLifecycle() {
+    let dir = FileManager.default.temporaryDirectory
+        .appendingPathComponent("nemu-life-\(UUID().uuidString)")
+    let store = LifecycleStore(root: dir)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    store.begin("avd")
+    var snap = store.snapshot("avd")
+    expect(snap.phase == .spawning && snap.milestones.spawnedAt != nil, "begin → spawning")
+    Thread.sleep(forTimeInterval: 0.02)
+    store.grpcReady("avd")
+    snap = store.snapshot("avd")
+    expect(snap.phase == .booting && snap.milestones.grpcReadyAt != nil, "grpcReady → booting")
+    store.bootCompleted("avd")
+    snap = store.snapshot("avd")
+    expect(snap.phase == .ready && snap.milestones.bootCompletedAt != nil, "bootCompleted → ready")
+
+    store.firstFrame("avd")
+    let first = store.snapshot("avd").milestones.firstFrameAt
+    store.firstFrame("avd")
+    let second = store.snapshot("avd").milestones.firstFrameAt
+    expect(first != nil && first == second, "first frame recorded once")
+
+    let reloaded = LifecycleStore(root: dir).snapshot("avd")
+    expect(reloaded.phase == .ready && reloaded.milestones.firstFrameAt != nil,
+           "state persists across store instances")
+    expect(reloaded.statusLine().contains("ready"), "ready status line")
+
+    store.fail("avd", "boom")
+    expect(store.snapshot("avd").phase == .failed, "fail → failed")
+    expect(store.snapshot("avd").errorMessage == "boom", "failure keeps its reason")
+    store.stopped("avd")
+    expect(store.snapshot("avd").phase == .stopped && store.snapshot("avd").errorMessage == nil,
+           "stop clears the failure")
+}
+
+testLifecycle()
 testConfigFile()
 testPresets()
 testSnapshotInfo()

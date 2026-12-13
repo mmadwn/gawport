@@ -1,0 +1,201 @@
+import Foundation
+
+/// Lifecycle of one instance as observed by whichever process launched it.
+public enum InstancePhase: String, Codable, Sendable {
+    case stopped
+    case spawning
+    case booting
+    case ready
+    case stopping
+    case failed
+}
+
+public struct BootMilestones: Codable, Sendable {
+    public var spawnedAt: Date?
+    public var grpcReadyAt: Date?
+    public var bootCompletedAt: Date?
+    public var firstFrameAt: Date?
+
+    public init(spawnedAt: Date? = nil, grpcReadyAt: Date? = nil,
+                bootCompletedAt: Date? = nil, firstFrameAt: Date? = nil) {
+        self.spawnedAt = spawnedAt
+        self.grpcReadyAt = grpcReadyAt
+        self.bootCompletedAt = bootCompletedAt
+        self.firstFrameAt = firstFrameAt
+    }
+
+    public func seconds(from start: Date?, to end: Date?) -> Double? {
+        guard let start, let end else { return nil }
+        return end.timeIntervalSince(start)
+    }
+}
+
+public struct LifecycleSnapshot: Codable, Sendable {
+    public var avd: String
+    public var phase: InstancePhase
+    public var milestones: BootMilestones
+    public var errorMessage: String?
+    public var updatedAt: Date
+
+    public init(avd: String, phase: InstancePhase, milestones: BootMilestones,
+                errorMessage: String? = nil, updatedAt: Date = Date()) {
+        self.avd = avd
+        self.phase = phase
+        self.milestones = milestones
+        self.errorMessage = errorMessage
+        self.updatedAt = updatedAt
+    }
+
+    /// Short progress line for the UI: "spawning… 0.4s", "booting · grpc 1.2s".
+    public func statusLine(now: Date = Date()) -> String {
+        let base = milestones.spawnedAt ?? updatedAt
+        let elapsed = now.timeIntervalSince(base)
+        switch phase {
+        case .spawning:
+            return String(format: "spawning… %.1fs", elapsed)
+        case .booting:
+            if let g = milestones.seconds(from: milestones.spawnedAt, to: milestones.grpcReadyAt) {
+                return String(format: "booting · gRPC ready at %.1fs", g)
+            }
+            return String(format: "booting… %.1fs", elapsed)
+        case .ready:
+            if let b = milestones.seconds(from: milestones.spawnedAt, to: milestones.bootCompletedAt) {
+                return String(format: "ready · booted in %.1fs", b)
+            }
+            return "ready"
+        case .stopping:
+            return "stopping…"
+        case .failed:
+            return errorMessage.map { "failed: \($0)" } ?? "failed"
+        case .stopped:
+            return "stopped"
+        }
+    }
+}
+
+/// File-backed so the CLI and the GUI observe the same state.
+public final class LifecycleStore: @unchecked Sendable {
+    public static let shared = LifecycleStore()
+    public static let changed = Notification.Name("NemuLifecycleChanged")
+
+    private let root: URL
+    private let lock = NSLock()
+
+    public init(root: URL? = nil) {
+        self.root = root ?? NemuPaths.support.appendingPathComponent("lifecycle")
+        try? FileManager.default.createDirectory(at: self.root, withIntermediateDirectories: true)
+    }
+
+    private func url(_ avd: String) -> URL {
+        let safe = avd.replacingOccurrences(of: "/", with: "-")
+        return root.appendingPathComponent("\(safe).json")
+    }
+
+    public func snapshot(_ avd: String) -> LifecycleSnapshot {
+        lock.lock()
+        defer { lock.unlock() }
+        return loadLocked(avd)
+    }
+
+    public func begin(_ avd: String) {
+        mutate(avd) { snap in
+            snap.phase = .spawning
+            snap.errorMessage = nil
+            snap.milestones = BootMilestones(spawnedAt: Date())
+        }
+    }
+
+    public func grpcReady(_ avd: String) {
+        mutate(avd) { snap in
+            snap.phase = .booting
+            if snap.milestones.grpcReadyAt == nil { snap.milestones.grpcReadyAt = Date() }
+        }
+    }
+
+    public func bootCompleted(_ avd: String) {
+        mutate(avd) { snap in
+            snap.phase = .ready
+            if snap.milestones.bootCompletedAt == nil { snap.milestones.bootCompletedAt = Date() }
+        }
+    }
+
+    public func firstFrame(_ avd: String) {
+        mutate(avd) { snap in
+            if snap.milestones.firstFrameAt == nil { snap.milestones.firstFrameAt = Date() }
+        }
+    }
+
+    public func stopping(_ avd: String) {
+        mutate(avd) { snap in
+            snap.phase = .stopping
+            snap.errorMessage = nil
+        }
+    }
+
+    public func stopped(_ avd: String) {
+        mutate(avd) { snap in
+            snap.phase = .stopped
+            snap.errorMessage = nil
+        }
+    }
+
+    /// Reconciles the stored phase with a live probe. Safe to call from any
+    /// process; fills milestones the first time each step is observed.
+    public func observe(_ avd: String, running: Bool, grpcOpen: Bool, booted: Bool) {
+        mutate(avd) { snap in
+            if !running {
+                if snap.phase != .stopped && snap.phase != .failed && snap.phase != .stopping {
+                    snap.phase = .stopped
+                }
+                return
+            }
+            if booted {
+                snap.phase = .ready
+                if snap.milestones.bootCompletedAt == nil { snap.milestones.bootCompletedAt = Date() }
+                if grpcOpen && snap.milestones.grpcReadyAt == nil {
+                    snap.milestones.grpcReadyAt = Date()
+                }
+            } else if grpcOpen && snap.phase == .spawning {
+                snap.phase = .booting
+                if snap.milestones.grpcReadyAt == nil { snap.milestones.grpcReadyAt = Date() }
+            }
+        }
+    }
+
+    public func fail(_ avd: String, _ message: String) {
+        mutate(avd) { snap in
+            snap.phase = .failed
+            snap.errorMessage = message
+        }
+    }
+
+    private func mutate(_ avd: String, _ body: (inout LifecycleSnapshot) -> Void) {
+        lock.lock()
+        var snap = loadLocked(avd)
+        body(&snap)
+        snap.avd = avd
+        snap.updatedAt = Date()
+        saveLocked(snap)
+        lock.unlock()
+        NotificationCenter.default.post(name: Self.changed, object: nil, userInfo: ["avd": avd])
+    }
+
+    private func loadLocked(_ avd: String) -> LifecycleSnapshot {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        if let data = try? Data(contentsOf: url(avd)),
+           let snap = try? decoder.decode(LifecycleSnapshot.self, from: data) {
+            return snap
+        }
+        return LifecycleSnapshot(avd: avd, phase: .stopped, milestones: BootMilestones())
+    }
+
+    private func saveLocked(_ snap: LifecycleSnapshot) {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        if let data = try? encoder.encode(snap) {
+            try? data.write(to: url(snap.avd), options: .atomic)
+        }
+    }
+}
