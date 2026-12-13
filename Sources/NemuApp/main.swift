@@ -97,7 +97,8 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
         return indicator
     }()
 
-    private var selected: Instance?
+    private let listModel = InstanceListModel()
+    private var selected: Instance? { listModel.selected }
     private var apps: [String] = []
     private let queue = DispatchQueue(label: "com.mmadwn.nemu.adb")
     private var previewBusy = false
@@ -120,6 +121,8 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
     private var deleteCancelRequested = false
     private var timer: Timer?
     private var tick = 0
+    private var renderedID: String?
+    private var renderedRunning = false
 
     override init() {
         window = NSWindow(
@@ -343,6 +346,7 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
             self?.split.setPosition(270, ofDividerAt: 0)
         }
 
+        listModel.onChange = { [weak self] in self?.applySelection() }
         timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             self?.refresh()
         }
@@ -351,7 +355,7 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
 
     // MARK: Table data
 
-    private var instances: [Instance] { InstanceStore.shared.all }
+    private var instances: [Instance] { listModel.instances }
 
     func numberOfRows(in tableView: NSTableView) -> Int {
         tableView === instanceTable ? instances.count : apps.count
@@ -361,9 +365,8 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
         if tableView === instanceTable {
             let view = (tableView.makeView(withIdentifier: .init("instanceCell"), owner: self)
                         as? InstanceCellView) ?? InstanceCellView()
-            let inst = instances[row]
-            let meta = "\(inst.width)×\(inst.height) · \(inst.cores)c · \(inst.memoryMB) MB"
-            view.configure(name: inst.name, running: inst.isRunning, meta: meta)
+            let rowModel = listModel.rows[row]
+            view.configure(name: rowModel.name, running: rowModel.running, meta: rowModel.meta)
             return view
         }
         let id = NSUserInterfaceItemIdentifier("appCell")
@@ -391,7 +394,7 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
         guard let tv = notification.object as? NSTableView, tv === instanceTable else { return }
         let row = instanceTable.selectedRow
         guard instances.indices.contains(row) else { return }
-        select(instances[row])
+        listModel.select(instances[row].id)
     }
 
     // MARK: Actions
@@ -404,7 +407,40 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
     }
 
     private func select(_ inst: Instance) {
-        selected = inst
+        if listModel.selectedID == inst.id {
+            renderDetail(inst)
+        } else {
+            listModel.select(inst.id)
+        }
+    }
+
+    private func applySelection() {
+        instanceTable.reloadData()
+        if let id = listModel.selectedID, let row = listModel.rowIndex(of: id) {
+            if instanceTable.selectedRow != row {
+                instanceTable.selectRowIndexes([row], byExtendingSelection: false)
+            }
+            if let inst = listModel.selected { renderDetail(inst) }
+        } else {
+            renderEmpty()
+        }
+    }
+
+    private func renderEmpty() {
+        nameLabel.stringValue = "No instance"
+        metaLabel.stringValue = ""
+        statusLabel.stringValue = "—"
+        preview.image = nil
+        previewPlaceholder.stringValue = "Stopped"
+        previewPlaceholder.isHidden = false
+        appsTable.reloadData()
+        appsTitle.stringValue = "Apps"
+        appsEmpty.isHidden = false
+    }
+
+    private func renderDetail(_ inst: Instance) {
+        renderedID = inst.id
+        renderedRunning = inst.isRunning
         nameLabel.stringValue = inst.name
         metaLabel.stringValue = "\(inst.width)×\(inst.height) · \(inst.cores) cores · \(inst.memoryMB) MB · \(inst.serial)"
         previewAspect?.isActive = false
@@ -435,11 +471,7 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
     }
 
     @objc private func refreshList() {
-        instanceTable.reloadData()
-        if selected == nil, let first = instances.first {
-            instanceTable.selectRowIndexes([0], byExtendingSelection: false)
-            select(first)
-        }
+        listModel.reload()
     }
 
     @objc private func createInstance() {
@@ -976,12 +1008,7 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
                         }
                         self.undoTimer = timer
                         RunLoop.main.add(timer, forMode: .common)
-                        self.selected = nil
-                        self.nameLabel.stringValue = "No instance"
                         self.setStatus("deleted \(name)", hold: 4)
-                        self.preview.image = nil
-                        self.apps = []
-                        self.appsTable.reloadData()
                         self.refreshList()
                     } else {
                         self.refreshList()
@@ -1140,6 +1167,11 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
             let elapsed = Int(Date().timeIntervalSince(stopStartedAt ?? Date()))
             statusLabel.stringValue = "\(stopPhase) · \(elapsed)s"
             return
+        }
+        if renderedID != inst.id || renderedRunning != inst.isRunning {
+            // The store changed underneath us (boot/stop from the CLI or player).
+            renderDetail(inst)
+            if !inst.isRunning { return }
         }
         if inst.isRunning {
             let booted = tick % 3 == 0 ? (Engine.adb(inst)?.isBooted() ?? false) : false

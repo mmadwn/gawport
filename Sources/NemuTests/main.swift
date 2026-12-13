@@ -73,6 +73,43 @@ func testPreferences() {
     expect(cfg["hw.gpu.enabled"] == "yes", "prefs write keeps other keys")
 }
 
+func testInstanceListModel() {
+    func inst(_ id: String, _ name: String, created: TimeInterval = 0) -> Instance {
+        Instance(id: id, name: name, avdName: "avd_\(id)", port: 5554,
+                 cores: 4, memoryMB: 4096, width: 720, height: 1600, dpi: 320,
+                 systemImage: "img", device: "phone",
+                 createdAt: Date(timeIntervalSince1970: created), lastPid: 0)
+    }
+    var list = [inst("1", "One"), inst("2", "Two")]
+    let model = InstanceListModel(provider: { list })
+    var changes = 0
+    model.onChange = { changes += 1 }
+
+    model.reload()
+    expect(model.selectedID == "1" && changes == 1, "reload selects the first instance")
+    expect(model.rows.map(\.name) == ["One", "Two"], "rows mirror the list order")
+    expect(model.rows[0].meta == "720×1600 · 4c · 4096 MB", "row meta comes from the instance")
+
+    model.select("2")
+    expect(model.selectedID == "2" && changes == 2, "select moves the shared selection")
+    model.select("2")
+    expect(changes == 2, "selecting the same id does not notify")
+
+    model.reload()
+    expect(model.selectedID == "2", "reload keeps a valid selection")
+
+    list = [inst("1", "One")]
+    model.reload()
+    expect(model.selectedID == "1", "reload falls back when the selection disappears")
+
+    list = []
+    model.reload()
+    expect(model.selectedID == nil && model.selected == nil, "reload clears selection when empty")
+
+    model.select("missing")
+    expect(model.selectedID == "missing" && model.selected == nil, "missing selection resolves to nil")
+}
+
 func testPresets() {
     expect(ResolutionPreset.named("720p")?.name == "720p", "exact preset name")
     expect(ResolutionPreset.named("720P")?.name == "720p", "case-insensitive name")
@@ -190,6 +227,7 @@ func testLifecycle() {
 testLifecycle()
 testConfigFile()
 testPreferences()
+testInstanceListModel()
 testPresets()
 testSnapshotInfo()
 testAdbParsing()

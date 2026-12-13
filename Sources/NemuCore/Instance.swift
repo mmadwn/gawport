@@ -15,6 +15,24 @@ public struct Instance: Codable, Identifiable, Sendable {
     public var createdAt: Date
     public var lastPid: Int32
 
+    public init(id: String, name: String, avdName: String, port: Int,
+                cores: Int, memoryMB: Int, width: Int, height: Int, dpi: Int,
+                systemImage: String, device: String, createdAt: Date, lastPid: Int32) {
+        self.id = id
+        self.name = name
+        self.avdName = avdName
+        self.port = port
+        self.cores = cores
+        self.memoryMB = memoryMB
+        self.width = width
+        self.height = height
+        self.dpi = dpi
+        self.systemImage = systemImage
+        self.device = device
+        self.createdAt = createdAt
+        self.lastPid = lastPid
+    }
+
     public var serial: String { "emulator-\(port)" }
     public var grpcPort: Int { port + 1000 }
     public var isRunning: Bool { pidAlive(lastPid) }
@@ -68,16 +86,19 @@ public final class InstanceStore {
     public static let shared = InstanceStore()
     private let lock = NSLock()
     private var items: [Instance] = []
+    private var diskStamp: (Date, Int)?
 
-    private init() { load() }
+    private init() { refreshLocked() }
 
     public var all: [Instance] {
         lock.lock(); defer { lock.unlock() }
+        refreshLocked()
         return items.sorted { $0.createdAt < $1.createdAt }
     }
 
     public func get(_ id: String) -> Instance? {
         lock.lock(); defer { lock.unlock() }
+        refreshLocked()
         return items.first { $0.id == id || $0.name == id }
     }
 
@@ -97,8 +118,23 @@ public final class InstanceStore {
         persistLocked()
     }
 
-    private func load() {
-        guard let data = try? Data(contentsOf: NemuPaths.instances) else { return }
+    /// The GUI and the CLI are separate processes sharing one JSON file; re-read
+    /// it when another process wrote it instead of serving a stale cache.
+    private func refreshLocked() {
+        let attrs = try? FileManager.default.attributesOfItem(atPath: NemuPaths.instances.path)
+        let date = attrs?[.modificationDate] as? Date
+        let size = (attrs?[.size] as? NSNumber)?.intValue
+        if let stamp = diskStamp, let date, let size, stamp == (date, size) { return }
+        guard let date, let size else {
+            diskStamp = nil
+            items = []
+            return
+        }
+        diskStamp = (date, size)
+        guard let data = try? Data(contentsOf: NemuPaths.instances) else {
+            items = []
+            return
+        }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         guard let decoded = try? decoder.decode([Instance].self, from: data) else { return }
@@ -113,5 +149,9 @@ public final class InstanceStore {
         if let data = try? encoder.encode(items) {
             try? data.write(to: NemuPaths.instances, options: .atomic)
         }
+        let attrs = try? FileManager.default.attributesOfItem(atPath: NemuPaths.instances.path)
+        let date = attrs?[.modificationDate] as? Date
+        let size = (attrs?[.size] as? NSNumber)?.intValue
+        diskStamp = (date != nil && size != nil) ? (date!, size!) : nil
     }
 }
