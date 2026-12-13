@@ -479,11 +479,12 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
             f.widthAnchor.constraint(equalToConstant: 90).isActive = true
             return f
         }
-        let coresField = field(inst.cores)
-        let ramField = field(inst.memoryMB)
-        let widthField = field(inst.width)
-        let heightField = field(inst.height)
-        let dpiField = field(inst.dpi)
+        let current = (try? InstancePreferences.load(inst)) ?? InstancePreferences(inst)
+        let coresField = field(current.cores)
+        let ramField = field(current.memoryMB)
+        let widthField = field(current.width)
+        let heightField = field(current.height)
+        let dpiField = field(current.dpi)
         settingsFields = [coresField, ramField, widthField, heightField, dpiField]
         defer { settingsFields = [] }
 
@@ -493,7 +494,7 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
             presetPopup.addItem(withTitle: preset.label)
         }
         if let index = ResolutionPreset.all.firstIndex(where: {
-            $0.width == inst.width && $0.height == inst.height && $0.dpi == inst.dpi
+            $0.width == current.width && $0.height == current.height && $0.dpi == current.dpi
         }) {
             presetPopup.selectItem(at: index + 1)
         } else {
@@ -512,7 +513,8 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
         ])
         grid.rowSpacing = 6
         grid.columnSpacing = 12
-        grid.frame = NSRect(x: 0, y: 0, width: 260, height: 170)
+        grid.frame = NSRect(x: 0, y: 0, width: 320, height: 170)
+        grid.column(at: 0).width = 110
 
         let dialog = NSAlert()
         dialog.messageText = "\(inst.name) hardware"

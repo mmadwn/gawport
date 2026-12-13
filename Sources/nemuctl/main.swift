@@ -20,6 +20,7 @@ func printUsage() {
       nemuctl config <name> [--cores N] [--ram MB] [--width W] [--height H] [--dpi D]
                          [--preset 720p|1080p|1440p]
       nemuctl presets
+      nemuctl prefs <name>
       nemuctl boot <name> [--windowed] [--cold] [--snapshot NAME] [--wait]
       nemuctl stop <name>
       nemuctl delete <name>
@@ -72,6 +73,18 @@ case "create":
 case "presets":
     for preset in ResolutionPreset.all {
         print("\(preset.name)\t\(preset.label)")
+    }
+
+case "prefs":
+    guard let inst = find(args[0]) else { exit(1) }
+    do {
+        let prefs = try InstancePreferences.load(inst)
+        print("cores:   \(prefs.cores)  (\(InstancePreferences.coreRange))")
+        print("memory:  \(prefs.memoryMB) MB  (\(InstancePreferences.memoryRange))")
+        print("display: \(prefs.width)x\(prefs.height) @ \(prefs.dpi)  (w \(InstancePreferences.widthRange), h \(InstancePreferences.heightRange), dpi \(InstancePreferences.dpiRange))")
+    } catch {
+        FileHandle.standardError.write(Data("\(error.localizedDescription)\n".utf8))
+        exit(1)
     }
 
 case "config":

@@ -45,6 +45,34 @@ func testConfigFile() {
            "write/read round trip")
 }
 
+func testPreferences() {
+    let ok = try? InstancePreferences(cores: 16, memoryMB: 16384, width: 4096, height: 4096, dpi: 640)
+    expect(ok != nil, "bounds are inclusive")
+
+    expect((try? InstancePreferences(cores: 0, memoryMB: 4096, width: 720, height: 1600, dpi: 320)) == nil,
+           "zero cores rejected")
+    expect((try? InstancePreferences(cores: 3, memoryMB: 512, width: 720, height: 1600, dpi: 320)) == nil,
+           "low memory rejected")
+    expect((try? InstancePreferences(cores: 3, memoryMB: 4096, width: 200, height: 1600, dpi: 320)) == nil,
+           "narrow width rejected")
+    expect((try? InstancePreferences(cores: 3, memoryMB: 4096, width: 720, height: 5000, dpi: 320)) == nil,
+           "tall height rejected")
+    expect((try? InstancePreferences(cores: 3, memoryMB: 4096, width: 720, height: 1600, dpi: 100)) == nil,
+           "low dpi rejected")
+
+    var cfg = ConfigFile(contents: "hw.gpu.enabled=yes\n")
+    if let prefs = try? InstancePreferences(cores: 6, memoryMB: 8192,
+                                            width: 1080, height: 1920, dpi: 440) {
+        prefs.write(to: &cfg)
+    } else {
+        expect(false, "valid preferences construct")
+    }
+    expect(cfg["hw.cpu.ncore"] == "6" && cfg["hw.ramSize"] == "8192", "prefs write cpu and memory")
+    expect(cfg["hw.lcd.width"] == "1080" && cfg["hw.lcd.height"] == "1920"
+           && cfg["hw.lcd.density"] == "440", "prefs write display")
+    expect(cfg["hw.gpu.enabled"] == "yes", "prefs write keeps other keys")
+}
+
 func testPresets() {
     expect(ResolutionPreset.named("720p")?.name == "720p", "exact preset name")
     expect(ResolutionPreset.named("720P")?.name == "720p", "case-insensitive name")
@@ -161,6 +189,7 @@ func testLifecycle() {
 
 testLifecycle()
 testConfigFile()
+testPreferences()
 testPresets()
 testSnapshotInfo()
 testAdbParsing()

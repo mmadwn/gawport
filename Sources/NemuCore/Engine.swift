@@ -42,6 +42,8 @@ public enum Engine {
         dpi: Int = 320
     ) throws -> Instance {
         try NemuPaths.ensure()
+        let prefs = try InstancePreferences(cores: cores, memoryMB: memoryMB,
+                                            width: width, height: height, dpi: dpi)
         guard let avdmanager = Sdk.avdmanager, let javaHome = Sdk.javaHome else {
             throw NemuError.missingTool("Android SDK cmdline-tools or Java (Android Studio JBR)")
         }
@@ -87,15 +89,11 @@ public enum Engine {
         var cfg = try ConfigFile(contents: String(contentsOf: configURL, encoding: .utf8))
         cfg["avd.id"] = avdName
         cfg["avd.name"] = avdName
-        cfg["hw.cpu.ncore"] = String(cores)
-        cfg["hw.ramSize"] = String(memoryMB)
+        prefs.write(to: &cfg)
         cfg["hw.gpu.enabled"] = "yes"
         cfg["hw.gpu.mode"] = "host"
         cfg["hw.keyboard"] = "yes"
         cfg["PlayStore.enabled"] = "true"
-        cfg["hw.lcd.width"] = String(width)
-        cfg["hw.lcd.height"] = String(height)
-        cfg["hw.lcd.density"] = String(dpi)
         cfg["disk.dataPartition.size"] = "8G"
         cfg["fastboot.forceColdBoot"] = "no"
         cfg["fastboot.forceFastBoot"] = "yes"
@@ -108,7 +106,8 @@ public enum Engine {
         let port = allocatePort(excluding: Set(existing.map(\.port)))
         let instance = Instance(
             id: id, name: name, avdName: avdName, port: port,
-            cores: cores, memoryMB: memoryMB, width: width, height: height, dpi: dpi,
+            cores: prefs.cores, memoryMB: prefs.memoryMB,
+            width: prefs.width, height: prefs.height, dpi: prefs.dpi,
             systemImage: systemImage, device: device,
             createdAt: Date(), lastPid: 0
         )
@@ -125,35 +124,21 @@ public enum Engine {
         if instance.isRunning {
             throw NemuError.failed("Stop \(instance.name) before changing hardware settings.")
         }
-        if let cores, !(1...16).contains(cores) {
-            throw NemuError.failed("Cores must be between 1 and 16.")
-        }
-        if let memoryMB, !(1024...16384).contains(memoryMB) {
-            throw NemuError.failed("Memory must be between 1024 and 16384 MB.")
-        }
-        if let width, !(320...4096).contains(width) {
-            throw NemuError.failed("Width must be between 320 and 4096.")
-        }
-        if let height, !(320...4096).contains(height) {
-            throw NemuError.failed("Height must be between 320 and 4096.")
-        }
-        if let dpi, !(120...640).contains(dpi) {
-            throw NemuError.failed("DPI must be between 120 and 640.")
-        }
+        let current = try InstancePreferences.load(instance)
+        let updatedPrefs = try InstancePreferences(
+            cores: cores ?? current.cores,
+            memoryMB: memoryMB ?? current.memoryMB,
+            width: width ?? current.width,
+            height: height ?? current.height,
+            dpi: dpi ?? current.dpi)
+        guard updatedPrefs != current else { return instance }
 
         var cfg = try ConfigFile(contents: String(contentsOf: instance.configFile, encoding: .utf8))
-        var updated = instance
-        var changed = false
-        if let cores { cfg["hw.cpu.ncore"] = String(cores); updated.cores = cores; changed = true }
-        if let memoryMB { cfg["hw.ramSize"] = String(memoryMB); updated.memoryMB = memoryMB; changed = true }
-        if let width { cfg["hw.lcd.width"] = String(width); updated.width = width; changed = true }
-        if let height { cfg["hw.lcd.height"] = String(height); updated.height = height; changed = true }
-        if let dpi { cfg["hw.lcd.density"] = String(dpi); updated.dpi = dpi; changed = true }
-        guard changed else { return instance }
-
+        updatedPrefs.write(to: &cfg)
         try cfg.write(to: instance.configFile)
         // Hardware changes no longer match the saved device state.
         try? FileManager.default.removeItem(at: instance.avdDir.appendingPathComponent("snapshots"))
+        let updated = updatedPrefs.applied(to: instance)
         InstanceStore.shared.upsert(updated)
         return updated
     }
