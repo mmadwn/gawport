@@ -23,8 +23,8 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     private let rotationQueue = DispatchQueue(label: "nemu.player.rotation")
     private var rotationTick = 0
     private var lastFrameLog = Date.distantPast
-    private var fullscreenButton: NSButton?
-    private var hardwareBar: NSStackView?
+    private var chrome: PlayerChrome?
+    private var streamSize = (width: 0, height: 0)
     private var hardwareHideWork: DispatchWorkItem?
     private var inFullscreen = false
     private var landscapeOverride = false
@@ -39,17 +39,18 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         let height = (width * CGFloat(display.height) / CGFloat(max(display.width, 1))).rounded()
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: width, height: height),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: false
         )
-        window.title = "\(instance.name) — Nemu"
+        window.title = instance.name
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
         window.minSize = NSSize(width: 240, height: 120)
         window.center()
         super.init(window: window)
         window.delegate = self
         window.contentView = surface
-        installFullscreenButton(on: window)
-        installHardwareButtons(on: surface)
+        installChrome(on: surface)
         surface.onMouseActivity = { [weak self] in self?.revealHardwareBar() }
         window.acceptsMouseMovedEvents = true
         surface.deviceWidth = instance.width
@@ -88,6 +89,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         let streamWidth = max(36, min(instance.width, widthCap) / 36 * 36)
         let streamHeight = instance.height * streamWidth / max(instance.width, 1)
         surface.panelStreamSize = (streamWidth, streamHeight)
+        streamSize = (streamWidth, streamHeight)
         link.start(width: streamWidth, height: streamHeight) { [weak self] frame in
             guard let self else { return }
             if ProcessInfo.processInfo.environment["NEMU_INPUT_DEBUG"] != nil,
@@ -137,153 +139,108 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
                 }
             }
             guard self.surface.hasFrame else { return }
-            if self.fps > 0 {
-                self.window?.title = "\(self.instance.name) — \(self.fps) fps"
-            } else {
-                self.window?.title = "\(self.instance.name) — idle"
-            }
+            let size = self.streamSize
+            let detail = "\(size.width)×\(size.height) · "
+                + (self.fps > 0 ? "\(self.fps) fps" : "idle")
+            self.chrome?.update(detail: detail, streaming: self.surface.hasFrame)
         }
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    private func installFullscreenButton(on window: NSWindow) {
-        let button = NSButton()
-        button.image = NSImage(systemSymbolName: "arrow.up.left.and.arrow.down.right",
-                               accessibilityDescription: "Fullscreen")
-        button.imagePosition = .imageOnly
-        button.isBordered = false
-        button.bezelStyle = .regularSquare
-        button.target = self
-        button.action = #selector(toggleFullscreenAction)
-        button.toolTip = "Fullscreen (⌃⌘F)"
-        button.setAccessibilityLabel("Fullscreen")
-        button.translatesAutoresizingMaskIntoConstraints = false
-        let holder = NSView(frame: NSRect(x: 0, y: 0, width: 36, height: 28))
-        holder.addSubview(button)
-        NSLayoutConstraint.activate([
-            button.centerXAnchor.constraint(equalTo: holder.centerXAnchor),
-            button.centerYAnchor.constraint(equalTo: holder.centerYAnchor),
-            button.widthAnchor.constraint(equalToConstant: 24),
-            button.heightAnchor.constraint(equalToConstant: 22),
-        ])
-        let accessory = NSTitlebarAccessoryViewController()
-        accessory.layoutAttribute = .right
-        accessory.view = holder
-        window.addTitlebarAccessoryViewController(accessory)
-        fullscreenButton = button
-    }
-
     @objc private func toggleFullscreenAction() {
         toggleFullscreen()
     }
 
-    private func updateFullscreenButton(_ fullscreen: Bool) {
-        fullscreenButton?.image = NSImage(
-            systemSymbolName: fullscreen ? "arrow.down.right.and.arrow.up.left"
-                                         : "arrow.up.left.and.arrow.down.right",
-            accessibilityDescription: fullscreen ? "Exit Fullscreen" : "Fullscreen")
-        fullscreenButton?.setAccessibilityLabel(fullscreen ? "Exit Fullscreen" : "Fullscreen")
-        fullscreenButton?.toolTip = fullscreen ? "Exit fullscreen (Esc)" : "Fullscreen (⌃⌘F)"
-    }
-
     func windowDidEnterFullScreen(_ notification: Notification) {
-        updateFullscreenButton(true)
+        chrome?.setFullscreen(true)
+        chrome?.isHidden = true
         window?.makeFirstResponder(surface)
         inFullscreen = true
         hardwareHideWork?.cancel()
         hardwareHideWork = nil
-        hardwareBar?.isHidden = true
+        chrome?.isHidden = true
     }
 
     func windowDidExitFullScreen(_ notification: Notification) {
-        updateFullscreenButton(false)
+        chrome?.setFullscreen(false)
+        chrome?.isHidden = false
+        chrome?.alphaValue = 1
         window?.makeFirstResponder(surface)
         inFullscreen = false
         hardwareHideWork?.cancel()
         hardwareHideWork = nil
-        hardwareBar?.isHidden = false
+        chrome?.isHidden = false
     }
 
     private func revealHardwareBar() {
-        guard inFullscreen else {
-            hardwareBar?.isHidden = false
-            return
-        }
-        hardwareBar?.isHidden = false
-        hardwareHideWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.hardwareBar?.isHidden = true }
-        hardwareHideWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5, execute: work)
+        chrome?.isHidden = false
+        chrome?.alphaValue = 1
+        scheduleChromeHide(after: inFullscreen ? 2.5 : 3.0)
     }
 
-    private func installHardwareButtons(on view: NSView) {
-        let specs: [(String, String, Int32)] = [
-            ("arrow.left", "Back", 158),
-            ("house", "Home", 102),
-            ("square.on.square", "Recents", 580),
-            ("speaker.minus", "Volume Down", 114),
-            ("speaker.plus", "Volume Up", 115),
-            ("camera", "Screenshot", -1),
-            ("power", "Power", -2),
-            ("rotate.right", "Rotate", -3),
-        ]
-        let stack = NSStackView()
-        stack.spacing = 6
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        for (symbol, label, code) in specs {
-            let button = NSButton()
-            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
-            button.imagePosition = .imageOnly
-            button.bezelStyle = .texturedRounded
-            button.toolTip = label
-            button.tag = Int(code)
-            button.target = self
-            button.action = #selector(sendHardwareKey(_:))
-            button.setAccessibilityLabel(label)
-            button.translatesAutoresizingMaskIntoConstraints = false
-            button.widthAnchor.constraint(equalToConstant: 30).isActive = true
-            button.heightAnchor.constraint(equalToConstant: 24).isActive = true
-            stack.addArrangedSubview(button)
+    private func installChrome(on view: NSView) {
+        let chrome = PlayerChrome(name: instance.name, detail: "connecting")
+        chrome.onControl = { [weak self] tag in self?.handleControl(tag) }
+        chrome.onFullscreen = { [weak self] in self?.toggleFullscreen() }
+        chrome.onHover = { [weak self] hovering in
+            if hovering { self?.cancelChromeHide() } else { self?.scheduleChromeHide() }
         }
-        view.addSubview(stack)
-        hardwareBar = stack
+        view.addSubview(chrome)
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 10),
-            stack.topAnchor.constraint(equalTo: view.topAnchor, constant: 10),
+            chrome.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
+            chrome.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
+            chrome.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -12),
         ])
+        self.chrome = chrome
+        scheduleChromeHide()
     }
 
-    @objc private func sendHardwareKey(_ sender: NSButton) {
-        if sender.tag == -1 {
-            takeScreenshot()
-            return
+    private func cancelChromeHide() {
+        hardwareHideWork?.cancel()
+        hardwareHideWork = nil
+        chrome?.isHidden = false
+        chrome?.alphaValue = 1
+    }
+
+    private func scheduleChromeHide(after delay: TimeInterval = 3.0) {
+        hardwareHideWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.18
+                self.chrome?.animator().alphaValue = 0
+            } completionHandler: {
+                self.chrome?.isHidden = true
+            }
         }
-        if sender.tag == -3 {
+        hardwareHideWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    private func handleControl(_ tag: Int) {
+        switch tag {
+        case -1:
+            takeScreenshot()
+        case -2:
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                _ = try? self?.adb?.shell("input keyevent 26")
+            }
+        case -3:
             landscapeOverride.toggle()
             let width = landscapeOverride ? instance.height : instance.width
             let height = landscapeOverride ? instance.width : instance.height
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 _ = try? self?.adb?.shell("wm size \(width)x\(height)")
             }
-            return
-        }
-        if sender.tag == -2 {
-            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                _ = try? self?.adb?.shell("input keyevent 26")
-            }
-            return
-        }
-        // Volume keys are flaky through the gRPC evdev path on this engine, so
-        // they go through adb where the Android keycode is explicit.
-        if sender.tag == 114 || sender.tag == 115 {
-            let android = sender.tag == 114 ? 25 : 24
+        case 114, 115:
+            let android = tag == 114 ? 25 : 24
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 _ = try? self?.adb?.shell("input keyevent \(android)")
             }
-            return
+        default:
+            link?.key(keyCode: Int32(tag))
         }
-        link?.key(keyCode: Int32(sender.tag))
     }
 
     private func takeScreenshot() {
@@ -335,8 +292,8 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         label.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(label)
         NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
-            label.topAnchor.constraint(equalTo: view.topAnchor, constant: 44),
+            label.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
+            label.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -68),
         ])
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
             label.removeFromSuperview()
@@ -677,10 +634,7 @@ final class PlayerSurface: NSView {
             message.isHidden = true
         }
 
-        let isPanelFrame = frame.width == panelStreamSize.0
-            && frame.height == panelStreamSize.1
-        if !isPanelFrame,
-           abs(frame.width - lastWindowWidth) > 2
+        if abs(frame.width - lastWindowWidth) > 2
             || abs(frame.height - lastWindowHeight) > 2 {
             if pendingWindowSize == (frame.width, frame.height) {
                 pendingWindowTicks += 1
