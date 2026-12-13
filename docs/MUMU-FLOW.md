@@ -69,3 +69,21 @@ Evidence: `/api/player/*` endpoints, `%@/api/%@/` template, CLI grammar
 
 Items 1–3 are the "init still not perfect" part; they are local changes, no
 account or cloud dependency.
+
+## Status update (2026-12-13)
+
+Gaps 1–5 are implemented:
+
+1. Lifecycle state machine and milestones — `LifecycleStore` (spawn, gRPC,
+   boot completed, first frame) consumed by the GUI and `nemuctl status`.
+2. Boot progress in the status area, with durations from the same milestones.
+3. Structured launch failures — `LaunchFailure` classifies port conflicts,
+   spawn errors, engine exits and boot timeouts, with recovery hints.
+4. Shared action handler — `Actions` serves install, launch, screenshot,
+   key events, tap and display size for both the GUI and the CLI.
+5. Settings patches — `InstancePreferences` validates and reads back
+   `config.ini`; `SettingsRequest` applies a preset with explicit overrides and
+   reports conflicts (`nemuctl config --preset … --width …`).
+
+Gap 6 (per-device window frame command, documented image import) remains
+optional and unimplemented.

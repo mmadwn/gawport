@@ -83,3 +83,80 @@ public struct InstancePreferences: Equatable, Sendable {
         return updated
     }
 }
+
+/// A partial update. Explicit fields win over a named preset, and the
+/// overridden preset values are reported instead of silently discarded.
+public struct PreferencesPatch: Equatable, Sendable {
+    public var cores: Int?
+    public var memoryMB: Int?
+    public var width: Int?
+    public var height: Int?
+    public var dpi: Int?
+
+    public init(cores: Int? = nil, memoryMB: Int? = nil,
+                width: Int? = nil, height: Int? = nil, dpi: Int? = nil) {
+        self.cores = cores
+        self.memoryMB = memoryMB
+        self.width = width
+        self.height = height
+        self.dpi = dpi
+    }
+}
+
+public struct SettingsConflict: Equatable, Sendable {
+    public enum Field: String, Sendable {
+        case cores, memory, width, height, dpi
+    }
+
+    public let field: Field
+    public let explicit: Int
+    public let preset: Int
+
+    public init(field: Field, explicit: Int, preset: Int) {
+        self.field = field
+        self.explicit = explicit
+        self.preset = preset
+    }
+}
+
+public struct SettingsRequest: Sendable {
+    public var explicit: PreferencesPatch
+    public var preset: ResolutionPreset?
+
+    public init(explicit: PreferencesPatch = PreferencesPatch(),
+                preset: ResolutionPreset? = nil) {
+        self.explicit = explicit
+        self.preset = preset
+    }
+
+    /// Applies the preset, then the explicit fields on top of it.
+    public func resolve(over base: InstancePreferences) throws
+        -> (preferences: InstancePreferences, conflicts: [SettingsConflict]) {
+        var result = base
+        var conflicts: [SettingsConflict] = []
+
+        if let preset {
+            result.width = preset.width
+            result.height = preset.height
+            result.dpi = preset.dpi
+            if let w = explicit.width, w != preset.width {
+                conflicts.append(SettingsConflict(field: .width, explicit: w, preset: preset.width))
+            }
+            if let h = explicit.height, h != preset.height {
+                conflicts.append(SettingsConflict(field: .height, explicit: h, preset: preset.height))
+            }
+            if let d = explicit.dpi, d != preset.dpi {
+                conflicts.append(SettingsConflict(field: .dpi, explicit: d, preset: preset.dpi))
+            }
+        }
+
+        if let value = explicit.cores { result.cores = value }
+        if let value = explicit.memoryMB { result.memoryMB = value }
+        if let value = explicit.width { result.width = value }
+        if let value = explicit.height { result.height = value }
+        if let value = explicit.dpi { result.dpi = value }
+
+        try result.validate()
+        return (result, conflicts)
+    }
+}

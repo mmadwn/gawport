@@ -73,6 +73,46 @@ func testPreferences() {
     expect(cfg["hw.gpu.enabled"] == "yes", "prefs write keeps other keys")
 }
 
+func testSettingsRequest() {
+    guard let base = try? InstancePreferences(cores: 4, memoryMB: 4096,
+                                              width: 720, height: 1600, dpi: 320) else {
+        expect(false, "base preferences construct")
+        return
+    }
+
+    let preset = ResolutionPreset.named("1080p")
+    let plain = SettingsRequest(preset: preset)
+    if let (prefs, conflicts) = try? plain.resolve(over: base) {
+        expect(prefs.width == 1080 && prefs.height == 1920 && prefs.dpi == 440,
+               "preset fills display fields")
+        expect(prefs.cores == 4 && prefs.memoryMB == 4096, "preset keeps other fields")
+        expect(conflicts.isEmpty, "preset alone has no conflicts")
+    } else {
+        expect(false, "preset request resolves")
+    }
+
+    let override = SettingsRequest(explicit: PreferencesPatch(width: 1280), preset: preset)
+    if let (prefs, conflicts) = try? override.resolve(over: base) {
+        expect(prefs.width == 1280, "explicit width beats the preset")
+        expect(prefs.height == 1920 && prefs.dpi == 440, "other preset fields still apply")
+        expect(conflicts == [SettingsConflict(field: .width, explicit: 1280, preset: 1080)],
+               "width conflict is reported")
+    } else {
+        expect(false, "override request resolves")
+    }
+
+    let cores = SettingsRequest(explicit: PreferencesPatch(cores: 8, memoryMB: 8192), preset: preset)
+    if let (prefs, conflicts) = try? cores.resolve(over: base) {
+        expect(prefs.cores == 8 && prefs.memoryMB == 8192, "explicit hardware applies")
+        expect(conflicts.isEmpty, "disjoint fields do not conflict")
+    } else {
+        expect(false, "mixed request resolves")
+    }
+
+    let bad = SettingsRequest(explicit: PreferencesPatch(width: 10))
+    expect((try? bad.resolve(over: base)) == nil, "invalid explicit value is rejected")
+}
+
 func testInstanceListModel() {
     func inst(_ id: String, _ name: String, created: TimeInterval = 0) -> Instance {
         Instance(id: id, name: name, avdName: "avd_\(id)", port: 5554,
@@ -367,6 +407,7 @@ func testLifecycle() {
 testLifecycle()
 testConfigFile()
 testPreferences()
+testSettingsRequest()
 testInstanceListModel()
 testPresets()
 testSnapshotInfo()
