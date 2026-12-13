@@ -98,13 +98,26 @@ case "config":
         preset = found
     }
     do {
+        let current = try InstancePreferences.load(inst)
+        let request = SettingsRequest(
+            explicit: PreferencesPatch(
+                cores: option("--cores").flatMap { Int($0) },
+                memoryMB: option("--ram").flatMap { Int($0) },
+                width: option("--width").flatMap { Int($0) },
+                height: option("--height").flatMap { Int($0) },
+                dpi: option("--dpi").flatMap { Int($0) }),
+            preset: preset)
+        let (prefs, conflicts) = try request.resolve(over: current)
+        for conflict in conflicts {
+            print("conflict \(conflict.field.rawValue): explicit \(conflict.explicit) overrides preset \(conflict.preset)")
+        }
         let updated = try Engine.updateSettings(
             inst,
-            cores: option("--cores").flatMap { Int($0) },
-            memoryMB: option("--ram").flatMap { Int($0) },
-            width: option("--width").flatMap { Int($0) } ?? preset?.width,
-            height: option("--height").flatMap { Int($0) } ?? preset?.height,
-            dpi: option("--dpi").flatMap { Int($0) } ?? preset?.dpi)
+            cores: prefs.cores,
+            memoryMB: prefs.memoryMB,
+            width: prefs.width,
+            height: prefs.height,
+            dpi: prefs.dpi)
         print("\(updated.name): \(updated.cores)c/\(updated.memoryMB)MB \(updated.width)x\(updated.height)@\(updated.dpi)")
     } catch {
         FileHandle.standardError.write(Data("\(error.localizedDescription)\n".utf8))
