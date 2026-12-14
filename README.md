@@ -160,4 +160,14 @@ percentiles every second, `NEMU_STREAM_WIDTH` overrides the stream width,
 
 ## License
 
-This repository has no license file yet, so no license is granted.
+Nemu is released under the MIT License; see [LICENSE](LICENSE).
+
+Two parts of the repository come from other projects and keep their own
+licenses:
+
+- `Sources/NemuGRPC/Generated/` is generated from the Android emulator's
+  `emulator_controller.proto` (Copyright The Android Open Source Project) and
+  stays under the Apache License 2.0, as its header states.
+- `tools/engine-patches/` modifies files in the AOSP emulator, gfxstream and a
+  vendored JSON library, and quotes lines from them. Those changes fall under
+  the license of each file they modify, not under MIT.
