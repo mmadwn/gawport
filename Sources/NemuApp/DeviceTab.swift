@@ -90,7 +90,8 @@ struct DeviceTab: View {
             } header: {
                 Text("Camera and Microphone")
             } footer: {
-                Text("From the next boot. macOS asks for permission the first time.").foregroundStyle(.secondary)
+                Text("From the next boot. macOS asks for permission the first time. With the microphone off, Android records silence, but macOS may still show the microphone as in use.")
+                    .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)

@@ -405,8 +405,8 @@ final class AppModel: ObservableObject {
         relay.forget(instance)
         guard isOn else { return change(instance) { $0.forwardsNotifications = false } }
         Task {
-            guard await relay.allow() else {
-                problem = Problem("macOS does not let Nemu show notifications", tr("Allow it in System Settings › Notifications › Nemu, then switch this on again."))
+            do { try await relay.allow() } catch {
+                problem = Problem("macOS does not let Nemu show notifications", error)
                 return
             }
             change(instance) { $0.forwardsNotifications = true }

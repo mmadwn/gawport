@@ -190,8 +190,9 @@
 "Camera and Microphone" = "Kamera dan Mikrofon";
 "Use this Mac's camera" = "Pakai kamera Mac ini";
 "Use this Mac's microphone" = "Pakai mikrofon Mac ini";
-"From the next boot. macOS asks for permission the first time." = "Berlaku saat dinyalakan berikutnya. macOS meminta izin saat pertama dipakai.";
+"From the next boot. macOS asks for permission the first time. With the microphone off, Android records silence, but macOS may still show the microphone as in use." = "Berlaku saat dinyalakan berikutnya. macOS meminta izin saat pertama dipakai. Saat mikrofon mati, Android hanya merekam hening, tapi macOS bisa tetap menampilkan mikrofon sedang dipakai.";
 "macOS does not let Nemu show notifications" = "macOS tidak mengizinkan Nemu menampilkan notifikasi";
+"Move Nemu into the Applications folder and open it from there, then switch this on again." = "Pindahkan Nemu ke folder Aplikasi dan buka dari sana, lalu nyalakan lagi di sini.";
 "Allow it in System Settings › Notifications › Nemu, then switch this on again." = "Izinkan di Pengaturan Sistem › Pemberitahuan › Nemu, lalu nyalakan lagi di sini.";
 "The shared folder of %@ stopped" = "Folder bersama %@ berhenti";
 
