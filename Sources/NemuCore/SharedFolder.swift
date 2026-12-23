@@ -50,9 +50,9 @@ public enum SharedFolder {
         let last = (try? JSONDecoder().decode(Listing.self, from: Data(contentsOf: record))) ?? [:]
         // An empty answer would read as "everything was deleted".
         let made = try adb.run(["shell", "mkdir -p '\(guest)' && echo ready"], timeout: Adb.probeTimeout)
-        guard made.ok, made.out == "ready" else { throw NemuError.failed("The guest's storage is not ready.") }
+        guard made.ok, made.out == "ready" else { throw NemuError.failed(tr("The guest's storage is not ready.")) }
         if !last.isEmpty, !FileManager.default.fileExists(atPath: folder.path) {
-            throw NemuError.failed("“\(folder.path)” is gone. Put it back, or switch the shared folder off and on.")
+            throw NemuError.failed(tr("“\(folder.path)” is gone. Put it back, or switch the shared folder off and on."))
         }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
 
@@ -110,7 +110,7 @@ public enum SharedFolder {
     private static func list(_ adb: Adb) throws -> Listing {
         let result = try adb.run(["shell", "cd '\(guest)' && find . -type f ! -path '*/.*' -exec stat -c '%Y %s %n' {} + && echo end"],
                                  timeout: 60)
-        guard result.ok, result.out.hasSuffix("end") else { throw NemuError.failed("Could not list the guest's folder: \(result.combined)") }
+        guard result.ok, result.out.hasSuffix("end") else { throw NemuError.failed(tr("Could not list the guest's folder: \(result.combined)")) }
         return parse(result.out)
     }
 

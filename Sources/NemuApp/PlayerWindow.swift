@@ -34,7 +34,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         self.instance = instance
         let panel = PixelSize(instance.width, instance.height)
         surface = PlayerSurface(geometry: DisplayGeometry(panel: panel), keymap: Keymap.load(app: nil, avd: instance.avdName))
-        chrome = PlayerChrome(name: instance.name, detail: "connecting")
+        chrome = PlayerChrome(name: instance.name, detail: tr("connecting"))
         let window = NSWindow(contentRect: .zero,
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
@@ -82,7 +82,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     /// Waits for the engine and connects. It publishes its access token only
     /// once gRPC is up, and it may be stopped and booted while the window is open.
     private func connect() {
-        surface.showMessage("Waiting for \(instance.name) to start…")
+        surface.showMessage(tr("Waiting for \(instance.name) to start…"))
         let instance = instance
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             var access: Engine.GrpcAccess?
@@ -215,8 +215,8 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         ticks += 1
         if ticks % 5 == 0, link != nil { refreshDisplay() }
         let fps = stats.lap(stream: stream)
-        guard surface.renderer.hasFrame, let stream else { return chrome.update(detail: "waiting", streaming: false) }
-        chrome.update(detail: "\(stream) · " + (fps > 0 ? "\(fps) fps" : "idle"), streaming: true)
+        guard surface.renderer.hasFrame, let stream else { return chrome.update(detail: tr("waiting"), streaming: false) }
+        chrome.update(detail: "\(stream) · " + (fps > 0 ? "\(fps) fps" : tr("idle")), streaming: true)
     }
 
     // MARK: Clipboard
@@ -308,7 +308,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         surface.input.keymap.isOn = on
         chrome.setGameControls(on: on)
         do { try surface.input.keymap.save(app: app, avd: instance.avdName) } catch {
-            flash("Could not save the controls: \(error.localizedDescription)")
+            flash(tr("Could not save the controls: \(error.localizedDescription)"))
         }
     }
 
@@ -317,28 +317,28 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     private func controlsMenu() -> NSMenu {
         let menu = NSMenu()
         let isOn = surface.input.keymap.isOn
-        menu.add("Use Game Controls", isOn: isOn) { [weak self] in self?.setGameControls(on: !isOn) }
-        menu.add("Edit Controls…  ⌘K") { [weak self] in self?.toggleControlsEditor() }
-        if let pad = Gamepads.connected.first { menu.addNote("Gamepad: \(pad)") }
+        menu.add(tr("Use Game Controls"), isOn: isOn) { [weak self] in self?.setGameControls(on: !isOn) }
+        menu.add(tr("Edit Controls…  ⌘K")) { [weak self] in self?.toggleControlsEditor() }
+        if let pad = Gamepads.connected.first { menu.addNote(tr("Gamepad: \(pad)")) }
         menu.addItem(.separator())
         if let macro {
-            menu.add("Stop Recording Macro") { [weak self] in self?.finishMacro(macro) }
+            menu.add(tr("Stop Recording Macro")) { [weak self] in self?.finishMacro(macro) }
         } else {
-            menu.add("Record Macro") { [weak self] in self?.recordMacro() }
+            menu.add(tr("Record Macro")) { [weak self] in self?.recordMacro() }
         }
-        if playing != nil { menu.add("Stop Macro") { [weak self] in self?.stopMacro() } }
-        for (title, times) in [("Play Macro", 1), ("Loop Macro", nil)] as [(String, Int?)] {
+        if playing != nil { menu.add(tr("Stop Macro")) { [weak self] in self?.stopMacro() } }
+        for (title, times) in [(tr("Play Macro"), 1), (tr("Loop Macro"), nil)] as [(String, Int?)] {
             menu.addMenu(title, items: Macro.names) { [weak self] in self?.playMacro($0, times: times) }
         }
-        menu.addMenu("Delete Macro", items: Macro.names) { [weak self] name in
+        menu.addMenu(tr("Delete Macro"), items: Macro.names) { [weak self] name in
             do { try Macro.delete(name) } catch { self?.flash(error.localizedDescription) }
         }
         menu.addItem(.separator())
-        menu.add("Shake Phone") { [weak self] in
+        menu.add(tr("Shake Phone")) { [weak self] in
             guard let link = self?.link else { return }
             Task { try? await link.shake() }
         }
-        menu.add("Mirror Input to Other Players", isOn: mirrors) { [weak self] in self?.mirrors.toggle() }
+        menu.add(tr("Mirror Input to Other Players"), isOn: mirrors) { [weak self] in self?.mirrors.toggle() }
         return menu
     }
 
@@ -351,16 +351,16 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     private func recordMacro() {
         stopMacro()
         macro = MacroRecorder()
-        flash("Recording. Stop it from the game controls menu.")
+        flash(tr("Recording. Stop it from the game controls menu."))
     }
 
     private func finishMacro(_ recorder: MacroRecorder) {
         self.macro = nil
         let macro = recorder.finish()
-        guard !macro.steps.isEmpty else { return flash("Nothing was recorded") }
-        guard let name = NSAlert.ask("Save Macro", "Name", text: app.map { $0 + " macro" } ?? "Macro") else { return }
+        guard !macro.steps.isEmpty else { return flash(tr("Nothing was recorded")) }
+        guard let name = NSAlert.ask(tr("Save Macro"), tr("Name"), text: app ?? tr("Macro")) else { return }
         do { try macro.save(as: name) } catch { return flash(error.localizedDescription) }
-        flash("Saved macro \(name)")
+        flash(tr("Saved macro \(name)"))
     }
 
     private func playMacro(_ name: String, times: Int?) {
@@ -385,8 +385,8 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
             let saved = Result { try Screenshots.save(Actions.screenshotPNG(instance), of: instance.name) }
             DispatchQueue.main.async {
                 switch saved {
-                case .success(let file): self?.flash("Saved \(file.lastPathComponent)")
-                case .failure(let error): self?.flash("Screenshot failed: \(error.localizedDescription)")
+                case .success(let file): self?.flash(tr("Saved \(file.lastPathComponent)"))
+                case .failure(let error): self?.flash(tr("Screenshot failed: \(error.localizedDescription)"))
                 }
             }
         }
@@ -400,16 +400,16 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
             Task {
                 do {
                     let file = try await recorder.finish(link)
-                    flash("Saved \(file.lastPathComponent)")
+                    flash(tr("Saved \(file.lastPathComponent)"))
                     NSWorkspace.shared.activateFileViewerSelecting([file])
-                } catch { flash("Recording failed: \(error.localizedDescription)") }
+                } catch { flash(tr("Recording failed: \(error.localizedDescription)")) }
             }
         } else if let link {
             do {
                 recorder = try ScreenRecorder(surface.geometry.upright, renderer: surface.renderer, link: link, name: instance.name)
                 chrome.setRecording(true)
                 matchStreamToWindow()
-            } catch { flash("Recording failed: \(error.localizedDescription)") }
+            } catch { flash(tr("Recording failed: \(error.localizedDescription)")) }
         }
     }
 

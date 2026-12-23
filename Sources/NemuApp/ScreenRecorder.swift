@@ -18,7 +18,7 @@ final class ScreenRecorder {
         file = folder.appendingPathComponent(Screenshots.fileName(name, "mp4"))
         movie = try Movie(size, file)
         self.renderer = renderer
-        guard let device = renderer.device else { throw NemuError.failed("This Mac has no Metal device.") }
+        guard let device = renderer.device else { throw NemuError.failed(tr("This Mac has no Metal device.")) }
         CVMetalTextureCacheCreate(nil, nil, device, nil, &cache)
         let movie = movie
         link.watchAudio { movie.add(sound: $0) }
@@ -86,11 +86,11 @@ private final class Movie: @unchecked Sendable {
         var description: CMAudioFormatDescription?
         CMAudioFormatDescriptionCreate(allocator: nil, asbd: &layout, layoutSize: 0, layout: nil, magicCookieSize: 0,
                                        magicCookie: nil, extensions: nil, formatDescriptionOut: &description)
-        guard let description else { throw NemuError.failed("The recording could not be set up.") }
+        guard let description else { throw NemuError.failed(tr("The recording could not be set up.")) }
         format = description
         writer.add(video)
         writer.add(audio)
-        guard writer.startWriting() else { throw writer.error ?? NemuError.failed("The recording could not be started.") }
+        guard writer.startWriting() else { throw writer.error ?? NemuError.failed(tr("The recording could not be started.")) }
         writer.startSession(atSourceTime: started)
     }
 
@@ -147,6 +147,6 @@ private final class Movie: @unchecked Sendable {
                 writer.finishWriting { done.resume() }
             }
         }
-        if writer.status != .completed { throw writer.error ?? NemuError.failed("The recording could not be saved.") }
+        if writer.status != .completed { throw writer.error ?? NemuError.failed(tr("The recording could not be saved.")) }
     }
 }

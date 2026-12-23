@@ -19,16 +19,16 @@ struct MainView: View {
             case .create: InstanceForm(instance: nil)
             case .hardware(let instance): InstanceForm(instance: instance)
             case .rename(let instance):
-                NameForm(title: "Rename \(instance.name)", label: "Name", action: "Rename", text: instance.name) {
+                NameForm(title: tr("Rename \(instance.name)"), label: tr("Name"), action: tr("Rename"), text: instance.name) {
                     try model.rename(instance, to: $0)
                 }
             case .clone(let instance):
-                NameForm(title: "Duplicate \(instance.name)", label: "Name", action: "Duplicate",
-                         note: "The copy has the same apps and accounts. Snapshots are not copied.",
-                         text: instance.name + " copy") { model.clone(instance, named: $0) }
+                NameForm(title: tr("Duplicate \(instance.name)"), label: tr("Name"), action: tr("Duplicate"),
+                         note: tr("The copy has the same apps and accounts. Snapshots are not copied."),
+                         text: tr("\(instance.name) copy")) { model.clone(instance, named: $0) }
             case .saveSnapshot(let instance):
-                NameForm(title: "Save a snapshot of \(instance.name)", label: "Snapshot name", action: "Save",
-                         note: "Letters, digits, dots, dashes and underscores. You can boot from it later.") {
+                NameForm(title: tr("Save a snapshot of \(instance.name)"), label: tr("Snapshot name"), action: tr("Save"),
+                         note: tr("Letters, digits, dots, dashes and underscores. You can boot from it later.")) {
                     model.saveSnapshot(of: instance, name: try Engine.validateSnapshotName($0))
                 }
             }
@@ -69,23 +69,23 @@ struct MainView: View {
 private extension AppModel.Confirmation {
     var title: String {
         switch self {
-        case .delete(let instance): return "Delete \(instance.name)?"
-        case .forceStop(let instance): return "Force stop \(instance.name)?"
-        case .deleteSnapshot(_, let name): return "Delete snapshot \(name)?"
-        case .uninstall(let instance, let app): return "Uninstall \(app) from \(instance.name)?"
-        case .emptyTrash: return "Permanently delete Nemu's items in the Trash?"
+        case .delete(let instance): return tr("Delete \(instance.name)?")
+        case .forceStop(let instance): return tr("Force stop \(instance.name)?")
+        case .deleteSnapshot(_, let name): return tr("Delete snapshot \(name)?")
+        case .uninstall(let instance, let app): return tr("Uninstall \(app) from \(instance.name)?")
+        case .emptyTrash: return tr("Permanently delete Nemu's items in the Trash?")
         }
     }
 
     var message: String {
         switch self {
         case .delete:
-            return "Its disk moves to the Trash and stays there until you empty it."
+            return tr("Its disk moves to the Trash and stays there until you empty it.")
         case .forceStop:
-            return "The engine is killed without saving, so the next boot is a cold boot. Named snapshots are kept."
-        case .deleteSnapshot: return "Its saved state is removed permanently."
-        case .uninstall: return "The app's data in this instance is removed with it."
-        case .emptyTrash: return "The disks of deleted instances cannot be restored after this. Other files stay."
+            return tr("The engine is killed without saving, so the next boot is a cold boot. Named snapshots are kept.")
+        case .deleteSnapshot: return tr("Its saved state is removed permanently.")
+        case .uninstall: return tr("The app's data in this instance is removed with it.")
+        case .emptyTrash: return tr("The disks of deleted instances cannot be restored after this. Other files stay.")
         }
     }
 }
@@ -152,7 +152,7 @@ private struct InstanceRowView: View {
             StatusDot(state: state, isBusy: isBusy)
             VStack(alignment: .leading, spacing: 2) {
                 Text(instance.name).fontWeight(.medium).lineLimit(1)
-                Text(verbatim: "\(instance.width)×\(instance.height) · \(instance.cores) cores · \(instance.memoryMB) MB")
+                Text(verbatim: "\(instance.width)×\(instance.height) · " + tr("\(instance.cores) cores") + " · \(instance.memoryMB) MB")
                     .font(.caption).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
             }
         }
@@ -166,9 +166,9 @@ struct StatusDot: View {
     let isBusy: Bool
 
     private var look: (Color, String) {
-        if isBusy || [.spawning, .booting].contains(state.life.phase) && state.isRunning { return (.orange, "Busy") }
-        if state.isRunning { return (.green, "Running") }
-        return state.life.phase == .failed ? (.red, "Failed") : (.secondary.opacity(0.5), "Stopped")
+        if isBusy || [.spawning, .booting].contains(state.life.phase) && state.isRunning { return (.orange, tr("Busy")) }
+        if state.isRunning { return (.green, tr("Running")) }
+        return state.life.phase == .failed ? (.red, tr("Failed")) : (.secondary.opacity(0.5), tr("Stopped"))
     }
 
     var body: some View {

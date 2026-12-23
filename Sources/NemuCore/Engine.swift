@@ -45,7 +45,7 @@ public enum Engine {
             throw NemuError.failed("Storage is \(storageSizes.map(String.init).joined(separator: ", ")) GB.")
         }
         guard let image = SystemImage(id: systemImage), Sdk.root(with: image) != nil else {
-            throw NemuError.failed("The Android image \(systemImage) is not installed.")
+            throw NemuError.failed(tr("The Android image \(systemImage) is not installed."))
         }
         try NemuPaths.ensure()
 
@@ -122,7 +122,7 @@ public enum Engine {
     public static func updateSettings(_ instance: Instance, to wanted: InstancePreferences,
                                       driver: GraphicsDriver? = nil) throws -> Instance {
         if EngineProcess.pid(of: instance) != nil {
-            throw NemuError.failed("Stop \(instance.name) before changing hardware settings.")
+            throw NemuError.failed(tr("Stop \(instance.name) before changing hardware settings."))
         }
         try wanted.validate()
         if let driver, driver != instance.graphicsDriver ?? .automatic {
@@ -177,10 +177,10 @@ public enum Engine {
         } else if let snapshot, !snapshot.isEmpty {
             // The engine silently cold boots when it cannot load a snapshot.
             guard let info = snapshotInfos(instance).first(where: { $0.name == snapshot }) else {
-                throw NemuError.failed("\(instance.name) has no snapshot named \(snapshot).")
+                throw NemuError.failed(tr("\(instance.name) has no snapshot named \(snapshot)."))
             }
             guard info.fitsHardware else {
-                throw NemuError.failed("Snapshot \(snapshot) was saved with other hardware settings. Restore them to use it.")
+                throw NemuError.failed(tr("Snapshot \(snapshot) was saved with other hardware settings. Restore them to use it."))
             }
             args.append(contentsOf: ["-snapshot", snapshot])
         }
@@ -196,7 +196,7 @@ public enum Engine {
         // The engine looks for the image in the one SDK it is told about.
         let image = SystemImage(id: instance.systemImage)
         guard let sdk = image.flatMap(Sdk.root) else {
-            throw NemuError.failed("The Android image of \(instance.name) is not installed: \(instance.systemImage)")
+            throw NemuError.failed(tr("The Android image of \(instance.name) is not installed: \(instance.systemImage)"))
         }
         childEnv["ANDROID_SDK_ROOT"] = sdk.path
         childEnv["ANDROID_HOME"] = sdk.path
@@ -206,7 +206,7 @@ public enum Engine {
 
         try NemuPaths.ensure()
         if portIsOpen(instance.grpcPort) {
-            let message = "gRPC port \(instance.grpcPort) is already in use"
+            let message = tr("gRPC port \(String(instance.grpcPort)) is already in use")
             LifecycleStore.shared.fail(instance.avdName, .portInUse, message)
             throw NemuError.failed(message)
         }
@@ -275,7 +275,7 @@ public enum Engine {
             }
         }
         guard result == 0 else {
-            throw NemuError.failed("posix_spawn failed: \(String(cString: strerror(result)))")
+            throw NemuError.failed(tr("posix_spawn failed: \(String(cString: strerror(result)))"))
         }
         return pid
     }
@@ -325,7 +325,7 @@ public enum Engine {
             removeLocks(instance)
             InstanceStore.shared.update(instance.id) { $0.lastPid = 0 }
             LifecycleStore.shared.stopped(instance.avdName)
-            report("stopped")
+            report(tr("stopped"))
         }
         guard let pid = EngineProcess.pid(of: instance) else {
             finish()
@@ -343,9 +343,9 @@ public enum Engine {
             logOffset += data.count
             let text = String(decoding: data, as: UTF8.self)
             if text.contains("Saving with gfxstream") {
-                report("saving snapshot")
+                report(tr("saving snapshot"))
             } else if text.contains("Not saving state") || text.contains("Deleting snapshot") {
-                report("snapshot skipped")
+                report(tr("snapshot skipped"))
             }
         }
         func alive() -> Bool { EngineProcess.isEngine(pid, avd: instance.avdName) }
@@ -371,17 +371,17 @@ public enum Engine {
         _ = try? adb?.shell("sync", timeout: Adb.probeTimeout)
         var cancelled = false
         if discardState {
-            report("discarding state")
+            report(tr("discarding state"))
             if shouldCancel?() == true {
-                report("delete cancelled")
+                report(tr("delete cancelled"))
                 LifecycleStore.shared.bootCompleted(instance.avdName)
                 return true
             }
             forceKill()
         } else {
-            report("flushing disk")
+            report(tr("flushing disk"))
             adb?.kill()
-            report("waiting for shutdown")
+            report(tr("waiting for shutdown"))
             // A graceful stop also writes the quick boot snapshot (RAM + disk
             // metadata), which can take well over 15 s for a 3-4 GB guest.
             var exited = waitForExit(60)
@@ -391,7 +391,7 @@ public enum Engine {
             }
             if !exited {
                 cancelled = shouldCancel?() == true
-                report(cancelled ? "cancelling" : "forcing shutdown")
+                report(cancelled ? tr("cancelling") : tr("forcing shutdown"))
                 forceKill()
             }
         }
@@ -426,12 +426,12 @@ public enum Engine {
                     return
                 }
                 if grpcSeen, adb == nil {
-                    LifecycleStore.shared.fail(avd, .adbUnavailable, "adb is unavailable")
+                    LifecycleStore.shared.fail(avd, .adbUnavailable, tr("adb is unavailable"))
                     return
                 }
                 Thread.sleep(forTimeInterval: 1)
             }
-            LifecycleStore.shared.fail(avd, .bootTimeout, "boot timed out after 240s")
+            LifecycleStore.shared.fail(avd, .bootTimeout, tr("boot timed out after 240 s"))
     }
 
     /// Settings that keep a fresh Android from getting in the way of a player:
@@ -455,7 +455,7 @@ public enum Engine {
             $0.range(of: "FATAL|ERROR|PANIC|dyld|abort", options: [.regularExpression, .caseInsensitive]) != nil
         }
         let words = (errors.isEmpty ? lines : errors).suffix(2).map { String($0.prefix(300)) }
-        return words.isEmpty ? "it left no output" : words.joined(separator: "\n")
+        return words.isEmpty ? tr("it left no output") : words.joined(separator: "\n")
     }
 
     /// True when the gRPC endpoint is accepting connections.
@@ -495,10 +495,10 @@ public enum Engine {
         let cancelled = stop(instance, progress: progress, discardState: true,
                              shouldCancel: shouldCancel)
         if cancelled || shouldCancel?() == true {
-            progress?("delete cancelled")
+            progress?(tr("delete cancelled"))
             return nil
         }
-        progress?("moving to Trash")
+        progress?(tr("moving to Trash"))
         // Without files there is nothing to keep, only an entry to drop.
         let avdTrash = FileManager.default.fileExists(atPath: instance.avdDir.path)
             ? try moveToTrash(instance.avdDir) : nil
@@ -506,7 +506,7 @@ public enum Engine {
         try? FileManager.default.removeItem(at: instance.logFile)
         LifecycleStore.shared.forget(instance.avdName)
         InstanceStore.shared.remove(instance.id)
-        progress?("deleted")
+        progress?(tr("deleted"))
         return avdTrash.map { TrashRecord(instance: instance, avdTrash: $0, iniTrash: iniTrash) }
     }
 
@@ -518,7 +518,7 @@ public enum Engine {
         let instance = record.instance
         guard InstanceStore.shared.get(instance.id) == nil,
               !fm.fileExists(atPath: instance.avdDir.path) else { return false }
-        progress?("restoring files")
+        progress?(tr("restoring files"))
         try fm.moveItem(at: record.avdTrash, to: instance.avdDir)
         if let ini = record.iniTrash, fm.fileExists(atPath: ini.path),
            !fm.fileExists(atPath: instance.avdIni.path) {
@@ -527,7 +527,7 @@ public enum Engine {
         var restored = instance
         restored.lastPid = 0
         InstanceStore.shared.add(restored)
-        progress?("restored")
+        progress?(tr("restored"))
         return true
     }
 
@@ -569,7 +569,7 @@ public enum Engine {
     public static func validateSnapshotName(_ raw: String) throws -> String {
         let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard name.range(of: "^[A-Za-z0-9_.-]+$", options: .regularExpression) != nil else {
-            throw NemuError.failed("Snapshot name may only contain letters, digits, dot, dash and underscore")
+            throw NemuError.failed(tr("Snapshot name may only contain letters, digits, dot, dash and underscore"))
         }
         return name
     }
@@ -579,7 +579,7 @@ public enum Engine {
         let tokenURL = NemuPaths.engineHome.appendingPathComponent(".emulator_console_auth_token")
         guard let token = try? String(contentsOf: tokenURL, encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines), !token.isEmpty else {
-            throw NemuError.failed("Emulator console auth token not found")
+            throw NemuError.failed(tr("Emulator console auth token not found"))
         }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/nc")
@@ -602,12 +602,12 @@ public enum Engine {
     public static func saveSnapshot(_ instance: Instance, name raw: String,
                                     progress: ((String) -> Void)? = nil) throws {
         let name = try validateSnapshotName(raw)
-        progress?("saving snapshot")
+        progress?(tr("saving snapshot"))
         let text = try consoleCommand(instance, "avd snapshot save \(name)")
         guard text.contains("OK"), !text.contains("KO") else {
-            throw NemuError.failed(text.isEmpty ? "No response from the emulator console" : text)
+            throw NemuError.failed(text.isEmpty ? tr("No response from the emulator console") : text)
         }
-        progress?("saved snapshot \(name)")
+        progress?(tr("saved snapshot \(name)"))
     }
 
     /// Deletes a stored snapshot through the emulator console.
@@ -615,14 +615,14 @@ public enum Engine {
                                       progress: ((String) -> Void)? = nil) throws {
         let name = try validateSnapshotName(raw)
         guard Engine.refresh(instance).isRunning else {
-            throw NemuError.failed("Boot the instance first: snapshots are deleted through the emulator console")
+            throw NemuError.failed(tr("Boot the instance first: snapshots are deleted through the emulator console"))
         }
-        progress?("deleting snapshot")
+        progress?(tr("deleting snapshot"))
         let text = try consoleCommand(instance, "avd snapshot del \(name)")
         guard text.contains("OK"), !text.contains("KO") else {
-            throw NemuError.failed(text.isEmpty ? "No response from the emulator console" : text)
+            throw NemuError.failed(text.isEmpty ? tr("No response from the emulator console") : text)
         }
-        progress?("deleted snapshot \(name)")
+        progress?(tr("deleted snapshot \(name)"))
     }
 
     public struct SnapshotInfo: Sendable, Equatable {
@@ -647,7 +647,7 @@ public enum Engine {
         }
 
         public var label: String {
-            let sizeLabel = self.sizeLabel + (fitsHardware ? "" : " · other hardware")
+            let sizeLabel = self.sizeLabel + (fitsHardware ? "" : " · " + tr("other hardware"))
             guard let modified else { return name + " — " + sizeLabel }
             let formatter = DateFormatter()
             formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -701,7 +701,7 @@ public enum Engine {
 
     static func validName(_ raw: String) throws -> String {
         let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { throw NemuError.failed("Name cannot be empty") }
+        guard !name.isEmpty else { throw NemuError.failed(tr("Name cannot be empty")) }
         return name
     }
 

@@ -57,7 +57,7 @@ struct DeviceTab: View {
                 Section("Network") {
                     Toggle("Airplane mode", isOn: Binding { isAirplane } set: { isOn in
                         isAirplane = isOn
-                        act("Airplane mode is \(isOn ? "on" : "off")") { try Actions.setAirplaneMode(instance, isOn) }
+                        act(isOn ? tr("Airplane mode is on") : tr("Airplane mode is off")) { try Actions.setAirplaneMode(instance, isOn) }
                     })
                     HStack {
                         TextField("Proxy", text: $proxy, prompt: Text("host:port, empty for none")).onSubmit(setProxy)
@@ -65,13 +65,13 @@ struct DeviceTab: View {
                     }
                 }
                 Section("Motion") {
-                    LabeledContent("Shake") { Button("Shake Phone") { talk("Shaken") { try await $0.shake() } } }
+                    LabeledContent("Shake") { Button("Shake Phone") { talk(tr("Shaken")) { try await $0.shake() } } }
                 }
                 if allowsRoot {
                     Section("Developer") {
                         Toggle("Root for adb", isOn: Binding { isRoot } set: { isOn in
                             isRoot = isOn
-                            act(isOn ? "adb shell is root" : "adb shell is a normal user") { try Actions.setRoot(instance, isOn) }
+                            act(isOn ? tr("adb shell is root") : tr("adb shell is a normal user")) { try Actions.setRoot(instance, isOn) }
                         })
                     }
                 }
@@ -114,7 +114,7 @@ struct DeviceTab: View {
     private func setPlace() {
         do {
             let place = try Coordinate(place)
-            talk("Location set") { try await $0.setLocation(place) }
+            talk(tr("Location set")) { try await $0.setLocation(place) }
         } catch { note = Note(text: error.localizedDescription, isFailure: true) }
     }
 
@@ -128,7 +128,7 @@ struct DeviceTab: View {
 
     private func setProxy() {
         let proxy = proxy.trimmingCharacters(in: .whitespaces)
-        act(proxy.isEmpty ? "No proxy" : "Proxy set") { try Actions.setProxy(instance, proxy.isEmpty ? nil : proxy) }
+        act(proxy.isEmpty ? tr("No proxy") : tr("Proxy set")) { try Actions.setProxy(instance, proxy.isEmpty ? nil : proxy) }
     }
 
     /// Runs an adb command, then says how it went and shows the guest's state.

@@ -210,13 +210,13 @@ public final class InstanceStore: @unchecked Sendable {
             let port = pid.flatMap(EngineProcess.engineArguments)
                 .flatMap { EngineProcess.value(of: "-port", in: $0) }.flatMap(Int.init)
             let image = (cfg["image.sysdir.1"] ?? "").split(separator: "/").joined(separator: ";")
-            func number(_ key: String, _ fallback: Int) -> Int { cfg[key].flatMap(Int.init) ?? fallback }
+            func setting(_ key: String, _ fallback: Int) -> Int { cfg[key].flatMap(Int.init) ?? fallback }
             found.append(Instance(
                 id: String(id), name: cfg["avd.ini.displayname"] ?? "Instance \(id)", avdName: avd,
                 port: port ?? Engine.allocatePort(excluding: Set(found.map(\.port))),
-                cores: number("hw.cpu.ncore", 4), memoryMB: number("hw.ramSize", 3072),
-                width: number("hw.lcd.width", 720), height: number("hw.lcd.height", 1600),
-                dpi: number("hw.lcd.density", 320), systemImage: image,
+                cores: setting("hw.cpu.ncore", 4), memoryMB: setting("hw.ramSize", 3072),
+                width: setting("hw.lcd.width", 720), height: setting("hw.lcd.height", 1600),
+                dpi: setting("hw.lcd.density", 320), systemImage: image,
                 device: cfg["hw.device.name"] ?? "medium_phone",
                 createdAt: created ?? Date(), lastPid: pid ?? 0))
         }

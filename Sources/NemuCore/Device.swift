@@ -81,13 +81,13 @@ extension Actions {
     /// Turns adb's shell into root or back. Only debug images allow it.
     public static func setRoot(_ instance: Instance, _ isRoot: Bool) throws {
         guard SystemImage(id: instance.systemImage)?.allowsRoot == true else {
-            throw NemuError.failed("\(instance.name) runs an image with the Play Store, which Google keeps locked. Create an instance with an image without it for root.")
+            throw NemuError.failed(tr("\(instance.name) runs an image with the Play Store, which Google keeps locked. Create an instance with an image without it for root."))
         }
         let adb = try adb(for: instance)
         _ = try adb.run([isRoot ? "root" : "unroot"], timeout: Adb.probeTimeout)
         // adbd restarts to change user.
         _ = try adb.run(["wait-for-device"], timeout: Adb.probeTimeout)
-        guard try isRootShell(instance) == isRoot else { throw NemuError.failed("Android did not change the user of its shell.") }
+        guard try isRootShell(instance) == isRoot else { throw NemuError.failed(tr("Android did not change the user of its shell.")) }
     }
 
     public static func isRootShell(_ instance: Instance) throws -> Bool {
@@ -119,7 +119,7 @@ extension Actions {
         let parts = text.trimmingCharacters(in: .whitespaces).split(separator: ":", omittingEmptySubsequences: false)
         guard parts.count == 2, let port = Int(parts[1]), (1...65535).contains(port),
               parts[0].range(of: "^[A-Za-z0-9.-]+$", options: .regularExpression) != nil else {
-            throw NemuError.failed("A proxy looks like 192.168.1.10:8080, not “\(text)”.")
+            throw NemuError.failed(tr("A proxy looks like 192.168.1.10:8080, not “\(text)”."))
         }
         return "\(["localhost", "127.0.0.1"].contains(parts[0]) ? "10.0.2.2" : String(parts[0])):\(port)"
     }
@@ -141,7 +141,7 @@ public struct Coordinate: Equatable, Sendable {
 
     public init(latitude: Double, longitude: Double) throws {
         guard (-90...90).contains(latitude), (-180...180).contains(longitude) else {
-            throw NemuError.failed("Latitude runs from -90 to 90 and longitude from -180 to 180.")
+            throw NemuError.failed(tr("Latitude runs from -90 to 90 and longitude from -180 to 180."))
         }
         (self.latitude, self.longitude) = (latitude, longitude)
     }
@@ -149,7 +149,7 @@ public struct Coordinate: Equatable, Sendable {
     public init(_ text: String) throws {
         let numbers = text.split { $0 == "," || $0.isWhitespace }.map { Double($0) }
         guard numbers.count == 2, let latitude = numbers[0], let longitude = numbers[1] else {
-            throw NemuError.failed("A place looks like -6.2088, 106.8456, not “\(text)”.")
+            throw NemuError.failed(tr("A place looks like -6.2088, 106.8456, not “\(text)”."))
         }
         try self.init(latitude: latitude, longitude: longitude)
     }

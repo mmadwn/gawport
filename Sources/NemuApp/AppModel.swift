@@ -45,6 +45,9 @@ final class AppModel: ObservableObject {
         let id = UUID()
         let title: String
         let message: String
+
+        init(_ title: String.LocalizationValue, _ message: String) { (self.title, self.message) = (tr(title), message) }
+        init(_ title: String.LocalizationValue, _ error: Error) { self.init(title, error.localizedDescription) }
     }
 
     enum Sheet: Identifiable {
@@ -206,10 +209,10 @@ final class AppModel: ObservableObject {
 
     /// Runs blocking work on an instance and shows its progress, then its
     /// result or what went wrong.
-    private func perform(_ title: String, on instance: Instance, cancel: CancelFlag? = nil,
-                         failure: String, _ work: @escaping @Sendable (_ progress: @escaping (String) -> Void) throws -> String?) {
+    private func perform(_ title: String.LocalizationValue, on instance: Instance, cancel: CancelFlag? = nil,
+                         failure: String.LocalizationValue, _ work: @escaping @Sendable (_ progress: @escaping (String) -> Void) throws -> String?) {
         guard operations[instance.id] == nil else { return }
-        operations[instance.id] = Operation(title: title, cancel: cancel)
+        operations[instance.id] = Operation(title: tr(title), cancel: cancel)
         results[instance.id] = nil
         let id = instance.id
         Task {
@@ -223,7 +226,7 @@ final class AppModel: ObservableObject {
                 if let result { show(result, for: id) }
             } catch {
                 operations[id] = nil
-                problem = Problem(title: failure, message: error.localizedDescription)
+                problem = Problem(failure, error)
             }
             refresh()
         }
@@ -241,7 +244,7 @@ final class AppModel: ObservableObject {
 
     func cancel(_ instance: Instance) {
         operations[instance.id]?.cancel?.isSet = true
-        operations[instance.id]?.title = "cancelling"
+        operations[instance.id]?.title = tr("cancelling")
     }
 
     func boot(_ instance: Instance, cold: Bool = false, snapshot: String? = nil) {
@@ -255,7 +258,7 @@ final class AppModel: ObservableObject {
         let cancel = CancelFlag()
         perform("stopping", on: instance, cancel: discard ? nil : cancel, failure: "Could not stop \(instance.name)") { progress in
             Engine.stop(instance, progress: progress, discardState: discard, shouldCancel: { cancel.isSet })
-            return discard ? "force stopped" : "stopped"
+            return discard ? tr("force stopped") : tr("stopped")
         }
     }
 
@@ -280,14 +283,14 @@ final class AppModel: ObservableObject {
     func saveSnapshot(of instance: Instance, name: String) {
         perform("saving snapshot", on: instance, failure: "Could not save the snapshot") { progress in
             try Engine.saveSnapshot(instance, name: name, progress: progress)
-            return "saved snapshot \(name)"
+            return tr("saved snapshot \(name)")
         }
     }
 
     func deleteSnapshot(_ name: String, of instance: Instance) {
         perform("deleting snapshot", on: instance, failure: "Could not delete the snapshot") { progress in
             try Engine.deleteSnapshot(instance, name: name, progress: progress)
-            return "deleted snapshot \(name)"
+            return tr("deleted snapshot \(name)")
         }
     }
 
@@ -296,7 +299,7 @@ final class AppModel: ObservableObject {
         perform("installing \(file.lastPathComponent)", on: instance,
                 failure: "Could not install \(file.lastPathComponent)") { _ in
             try AppPackage.install(file, on: instance)
-            return "installed \(file.lastPathComponent)"
+            return tr("installed \(file.lastPathComponent)")
         }
     }
 
@@ -312,7 +315,7 @@ final class AppModel: ObservableObject {
                 try await offMain { try Actions.launch(instance, packageID: package) }
                 openPlayer(instance)
             } catch {
-                problem = Problem(title: "Could not open \(package)", message: error.localizedDescription)
+                problem = Problem("Could not open \(package)", error)
             }
         }
     }
@@ -320,7 +323,7 @@ final class AppModel: ObservableObject {
     func freeUp(_ instance: Instance) {
         perform("closing background apps and clearing caches", on: instance, failure: "Could not free anything up") { _ in
             let freed = try Actions.freeUp(instance)
-            return "freed \(freed.memoryMB) MB of memory and \(freed.diskMB) MB of storage"
+            return tr("freed \(freed.memoryMB) MB of memory and \(freed.diskMB) MB of storage")
         }
     }
 
@@ -336,15 +339,15 @@ final class AppModel: ObservableObject {
     func uninstall(_ package: String, from instance: Instance) {
         perform("uninstalling \(package)", on: instance, failure: "Could not uninstall \(package)") { _ in
             try Actions.uninstall(instance, packageID: package)
-            return "uninstalled \(package)"
+            return tr("uninstalled \(package)")
         }
     }
 
     /// Short work that needs no progress, only a word if it fails.
-    private func run(_ failure: String, _ work: @escaping @Sendable () throws -> Void) {
+    private func run(_ failure: String.LocalizationValue, _ work: @escaping @Sendable () throws -> Void) {
         Task {
             do { try await offMain(work) } catch {
-                problem = Problem(title: failure, message: error.localizedDescription)
+                problem = Problem(failure, error)
             }
         }
     }
@@ -376,7 +379,7 @@ final class AppModel: ObservableObject {
                 do { _ = try await offMain { try SharedFolder.sync(instance) } } catch {
                     // Told once: it would come back every few seconds.
                     if syncFailures.insert(instance.id).inserted {
-                        problem = Problem(title: "The shared folder of \(instance.name) stopped", message: error.localizedDescription)
+                        problem = Problem("The shared folder of \(instance.name) stopped", error)
                         change(instance) { $0.sharesFolder = false }
                     }
                 }
@@ -390,8 +393,7 @@ final class AppModel: ObservableObject {
         guard isOn else { return change(instance) { $0.forwardsNotifications = false } }
         Task {
             guard await relay.allow() else {
-                problem = Problem(title: "macOS does not let Nemu show notifications",
-                                  message: "Allow it in System Settings › Notifications › Nemu, then switch this on again.")
+                problem = Problem("macOS does not let Nemu show notifications", tr("Allow it in System Settings › Notifications › Nemu, then switch this on again."))
                 return
             }
             change(instance) { $0.forwardsNotifications = true }
@@ -413,7 +415,8 @@ final class AppModel: ObservableObject {
 
     func clone(_ instance: Instance, named name: String) {
         perform("duplicating", on: instance, failure: "Could not duplicate \(instance.name)") { _ in
-            "created \(try Engine.clone(instance, named: name).name)"
+            let copy = try Engine.clone(instance, named: name)
+            return tr("created \(copy.name)")
         }
     }
 
@@ -423,13 +426,13 @@ final class AppModel: ObservableObject {
         guard panel.runModal() == .OK, let file = panel.url else { return }
         perform("backing up", on: instance, failure: "Could not back up \(instance.name)") { _ in
             try Engine.backUp(instance, to: file)
-            return "backed up to \(file.lastPathComponent)"
+            return tr("backed up to \(file.lastPathComponent)")
         }
     }
 
     func chooseBackupToRestore() {
         let panel = NSOpenPanel()
-        panel.message = "Choose a Nemu backup. It becomes a new instance."
+        panel.message = tr("Choose a Nemu backup. It becomes a new instance.")
         guard panel.runModal() == .OK, let file = panel.url else { return }
         isRestoring = true
         Task {
@@ -438,7 +441,7 @@ final class AppModel: ObservableObject {
                 let instance = try await offMain { try Engine.restoreBackup(file) }
                 list.reload()
                 selection = instance.id
-            } catch { problem = Problem(title: "Could not restore \(file.lastPathComponent)", message: error.localizedDescription) }
+            } catch { problem = Problem("Could not restore \(file.lastPathComponent)", error) }
         }
     }
 
@@ -447,10 +450,10 @@ final class AppModel: ObservableObject {
         let apps = InstallableApp.filter(files), others = files.filter { !apps.contains($0) }
         if !apps.isEmpty { install(apps, on: instance) }
         guard !others.isEmpty else { return }
-        let what = others.count == 1 ? others[0].lastPathComponent : "\(others.count) files"
+        let what = others.count == 1 ? others[0].lastPathComponent : tr("\(others.count) files")
         perform("copying \(what)", on: instance, failure: "Could not copy \(what)") { _ in
             try Actions.send(others, to: instance)
-            return "copied \(what) to Downloads"
+            return tr("copied \(what) to Downloads")
         }
     }
 
@@ -485,12 +488,12 @@ final class AppModel: ObservableObject {
         Task {
             do {
                 guard try await offMain({ try Engine.restore(record) }) else {
-                    throw NemuError.failed("Another instance took its place. The files are still in the Trash.")
+                    throw NemuError.failed(tr("Another instance took its place. The files are still in the Trash."))
                 }
                 refresh()
                 selection = record.instance.id
             } catch {
-                problem = Problem(title: "Could not restore \(record.instance.name)", message: error.localizedDescription)
+                problem = Problem("Could not restore \(record.instance.name)", error)
             }
         }
     }
@@ -499,7 +502,7 @@ final class AppModel: ObservableObject {
         deleted = nil
         Task {
             do { _ = try await offMain { try Engine.emptyTrash() } } catch {
-                problem = Problem(title: "Could not empty the Trash", message: error.localizedDescription)
+                problem = Problem("Could not empty the Trash", error)
             }
         }
     }

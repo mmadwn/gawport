@@ -7,7 +7,7 @@ import SwiftProtobuf
 extension EmulatorLink {
     /// Connects just for `work`.
     public static func use<T>(_ instance: Instance, _ work: (EmulatorLink) async throws -> T) async throws -> T {
-        guard let access = Engine.grpcAccess(instance) else { throw NemuError.failed("\(instance.name) is not running.") }
+        guard let access = Engine.grpcAccess(instance) else { throw NemuError.failed(tr("\(instance.name) is not running.")) }
         let link = EmulatorLink(access)
         defer { link.shutdown() }
         return try await work(link)
@@ -33,7 +33,7 @@ extension EmulatorLink {
     }
 
     public func setBattery(_ battery: Battery) async throws {
-        guard (0...100).contains(battery.level) else { throw NemuError.failed("A battery holds 0 to 100 percent.") }
+        guard (0...100).contains(battery.level) else { throw NemuError.failed(tr("A battery holds 0 to 100 percent.")) }
         var state = Android_Emulation_Control_BatteryState()
         (state.hasBattery_p, state.isPresent, state.health) = (true, true, .good)
         state.chargeLevel = Int32(battery.level)

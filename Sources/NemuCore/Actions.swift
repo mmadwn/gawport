@@ -23,12 +23,12 @@ public enum Actions {
 
     public static func launch(_ instance: Instance, packageID: String) throws {
         let result = try adb(for: instance).launch(package: packageID)
-        guard result.ok else { throw NemuError.failed("\(packageID) has no app to open.") }
+        guard result.ok else { throw NemuError.failed(tr("\(packageID) has no app to open.")) }
     }
 
     public static func screenshotPNG(_ instance: Instance) throws -> Data {
         let data = try adb(for: instance).screenshotPNG()
-        guard !data.isEmpty else { throw NemuError.failed("screencap returned no data") }
+        guard !data.isEmpty else { throw NemuError.failed(tr("screencap returned no data")) }
         return data
     }
 

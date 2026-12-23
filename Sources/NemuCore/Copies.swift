@@ -43,7 +43,7 @@ extension Engine {
             guard let data = try? Data(contentsOf: scratch.appendingPathComponent("instance.json")),
                   let original = try? decoder.decode(Instance.self, from: data),
                   FileManager.default.fileExists(atPath: avd.appendingPathComponent("config.ini").path) else {
-                throw NemuError.failed("“\(file.lastPathComponent)” is not a Nemu backup.")
+                throw NemuError.failed(tr("“\(file.lastPathComponent)” is not a Nemu backup."))
             }
             return try adopt(name: name ?? original.name, like: original) { folder in
                 try FileManager.default.moveItem(at: avd, to: folder)
@@ -53,7 +53,7 @@ extension Engine {
 
     private static func requireStopped(_ instance: Instance) throws {
         guard EngineProcess.pid(of: instance) == nil else {
-            throw NemuError.failed("Stop \(instance.name) first: a disk that is in use cannot be copied safely.")
+            throw NemuError.failed(tr("Stop \(instance.name) first: a disk that is in use cannot be copied safely."))
         }
     }
 
@@ -69,7 +69,7 @@ extension Engine {
     private static func adopt(name: String, like original: Instance, _ fill: (URL) throws -> Void) throws -> Instance {
         let name = try validName(name)
         guard let image = SystemImage(id: original.systemImage), Sdk.root(with: image) != nil else {
-            throw NemuError.failed("This instance needs the Android image \(original.systemImage), which is not installed.")
+            throw NemuError.failed(tr("This instance needs the Android image \(original.systemImage), which is not installed."))
         }
         let listed = InstanceStore.shared.all
         let id = String((avdIDsOnDisk().union(listed.compactMap { Int($0.id) }).max() ?? 0) + 1)
@@ -107,6 +107,6 @@ extension Engine {
 
     private static func archive(_ arguments: [String]) throws {
         let result = try Shell.run(URL(fileURLWithPath: "/usr/bin/aa"), arguments)
-        guard result.ok else { throw NemuError.failed(result.combined.isEmpty ? "The archive could not be read." : result.combined) }
+        guard result.ok else { throw NemuError.failed(result.combined.isEmpty ? tr("The archive could not be read.") : result.combined) }
     }
 }

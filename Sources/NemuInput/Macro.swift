@@ -64,7 +64,7 @@ public struct Macro: Codable, Equatable, Sendable {
     private static func file(_ name: String) throws -> URL {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, !name.contains("/"), !name.hasPrefix(".") else {
-            throw NemuError.failed("“\(name)” cannot be a macro's name.")
+            throw NemuError.failed(tr("“\(name)” cannot be a macro's name."))
         }
         return folder.appendingPathComponent(name + ".json")
     }
@@ -75,7 +75,7 @@ public struct Macro: Codable, Equatable, Sendable {
     }
 
     public static func load(_ name: String) throws -> Macro {
-        guard let data = try? Data(contentsOf: file(name)) else { throw NemuError.failed("No macro named \(name)") }
+        guard let data = try? Data(contentsOf: file(name)) else { throw NemuError.failed(tr("No macro named \(name)")) }
         return try JSONDecoder().decode(Macro.self, from: data)
     }
 

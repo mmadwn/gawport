@@ -43,6 +43,7 @@ testDeviceCommands()
 testAppArchive()
 testCopies()
 testNotificationDump()
+testTranslations()
 testDelete()
 
 print("\(checks) checks, \(failures) failure(s)")

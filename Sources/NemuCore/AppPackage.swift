@@ -20,7 +20,7 @@ public enum AppPackage {
         defer { try? FileManager.default.removeItem(at: folder) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let unpacked = try Shell.run(URL(fileURLWithPath: "/usr/bin/unzip"), ["-qq", "-o", file.path, "-d", folder.path])
-        guard unpacked.ok else { throw NemuError.failed("“\(file.lastPathComponent)” is damaged or not an app archive.") }
+        guard unpacked.ok else { throw NemuError.failed(tr("“\(file.lastPathComponent)” is damaged or not an app archive.")) }
 
         let contents = try choose(from: regularFiles(in: folder))
         let paths = contents.apks.map { folder.appendingPathComponent($0).path }
@@ -69,7 +69,7 @@ public enum AppPackage {
             let name = (path as NSString).lastPathComponent
             return !others.contains { name.contains($0) } || arm64.isEmpty && name.contains("armeabi_v7a")
         }
-        guard !apks.isEmpty else { throw NemuError.failed("The archive has no app for this phone in it.") }
+        guard !apks.isEmpty else { throw NemuError.failed(tr("The archive has no app for this phone in it.")) }
         return Contents(apks: apks, data: data)
     }
 }

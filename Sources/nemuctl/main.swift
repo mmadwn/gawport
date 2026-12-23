@@ -512,6 +512,9 @@ func spawnMonitor(of instance: Instance) throws {
     try process.run()
 }
 
+// Inside Nemu.app the CLI would answer in the Mac's language; scripts read it.
+UserDefaults.standard.setVolatileDomain(["AppleLanguages": ["en"]], forName: UserDefaults.argumentDomain)
+
 var words = Array(CommandLine.arguments.dropFirst())
 do {
     guard !words.isEmpty else { throw NemuError.failed(usage) }

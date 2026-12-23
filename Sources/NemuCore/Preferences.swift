@@ -63,22 +63,22 @@ public struct InstancePreferences: Equatable, Sendable {
 
     public func validate() throws {
         guard Self.coreRange.contains(cores) else {
-            throw NemuError.failed("Cores must be between \(Self.coreRange.lowerBound) and \(Self.coreRange.upperBound).")
+            throw NemuError.failed(tr("Cores must be between \(Self.coreRange.lowerBound) and \(Self.coreRange.upperBound)."))
         }
         guard Self.memoryRange.contains(memoryMB) else {
-            throw NemuError.failed("Memory must be between \(Self.memoryRange.lowerBound) and \(Self.memoryRange.upperBound) MB.")
+            throw NemuError.failed(tr("Memory must be between \(Self.memoryRange.lowerBound) and \(Self.memoryRange.upperBound) MB."))
         }
         guard Self.widthRange.contains(width) else {
-            throw NemuError.failed("Width must be between \(Self.widthRange.lowerBound) and \(Self.widthRange.upperBound).")
+            throw NemuError.failed(tr("Width must be between \(Self.widthRange.lowerBound) and \(Self.widthRange.upperBound)."))
         }
         guard Self.heightRange.contains(height) else {
-            throw NemuError.failed("Height must be between \(Self.heightRange.lowerBound) and \(Self.heightRange.upperBound).")
+            throw NemuError.failed(tr("Height must be between \(Self.heightRange.lowerBound) and \(Self.heightRange.upperBound)."))
         }
         guard Self.dpiRange.contains(dpi) else {
-            throw NemuError.failed("DPI must be between \(Self.dpiRange.lowerBound) and \(Self.dpiRange.upperBound).")
+            throw NemuError.failed(tr("DPI must be between \(Self.dpiRange.lowerBound) and \(Self.dpiRange.upperBound)."))
         }
         guard Self.refreshRates.contains(refreshRate) else {
-            throw NemuError.failed("Refresh rate must be 60, 90 or 120.")
+            throw NemuError.failed(tr("Refresh rate must be 60, 90 or 120."))
         }
     }
 
@@ -216,7 +216,7 @@ public struct HardwareDraft: Equatable, Sendable {
     public func parsed() throws -> InstancePreferences {
         func number(_ text: String, _ field: String) throws -> Int {
             guard let value = Int(text.trimmingCharacters(in: .whitespaces)) else {
-                throw NemuError.failed("\(field) needs a whole number, not “\(text)”.")
+                throw NemuError.failed(tr("\(field) needs a whole number, not “\(text)”."))
             }
             return value
         }

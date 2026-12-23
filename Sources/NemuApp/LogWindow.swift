@@ -19,7 +19,7 @@ final class LogWindowController: NSWindowController, NSWindowDelegate {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 460),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable],
                               backing: .buffered, defer: false)
-        window.title = "Log of \(instance.name)"
+        window.title = tr("Log of \(instance.name)")
         window.contentView = scroll
         window.isReleasedWhenClosed = false
         window.center()
@@ -44,7 +44,7 @@ final class LogWindowController: NSWindowController, NSWindowDelegate {
         guard tail != shown else { return }
         shown = tail
         let isAtEnd = text.visibleRect.maxY >= text.bounds.maxY - 24
-        text.string = tail.isEmpty ? "Nothing logged yet. The log starts with the next boot."
+        text.string = tail.isEmpty ? tr("Nothing logged yet. The log starts with the next boot.")
                                    : String(decoding: tail, as: UTF8.self)
         if isAtEnd { text.scrollToEndOfDocument(nil) }
     }

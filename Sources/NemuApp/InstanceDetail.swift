@@ -17,7 +17,7 @@ struct InstanceDetail: View {
     @State private var isDropTarget = false
     @State private var tab = Tab.apps
 
-    private enum Tab: String, CaseIterable { case apps = "Apps", device = "Device" }
+    private enum Tab { case apps, device }
 
     private var operation: AppModel.Operation? { model.operations[instance.id] }
     private var isReady: Bool { state.isRunning && state.life.phase == .ready }
@@ -30,7 +30,8 @@ struct InstanceDetail: View {
                 preview
                 VStack(spacing: 12) {
                     Picker("Show", selection: $tab) {
-                        ForEach(Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        Text("Apps").tag(Tab.apps)
+                        Text("Device").tag(Tab.device)
                     }
                     .pickerStyle(.segmented).labelsHidden().fixedSize()
                     switch tab {
@@ -68,7 +69,7 @@ struct InstanceDetail: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(instance.name).font(.title).fontWeight(.semibold).lineLimit(1)
                 status.foregroundStyle(.secondary).lineLimit(1)
-                Text("\(instance.serial) · \(EngineBinary.current?.label ?? "no engine")")
+                Text(verbatim: "\(instance.serial) · \(EngineBinary.current?.label ?? tr("no engine"))")
                     .font(.caption).foregroundStyle(.tertiary).textSelection(.enabled)
             }
             Spacer()
@@ -82,7 +83,7 @@ struct InstanceDetail: View {
             HStack(spacing: 6) {
                 ProgressView().controlSize(.small)
                 TimelineView(.periodic(from: operation.startedAt, by: 1)) { context in
-                    Text("\(operation.title) · \(Int(context.date.timeIntervalSince(operation.startedAt)))s")
+                    Text(verbatim: "\(operation.title) · \(Int(context.date.timeIntervalSince(operation.startedAt))) s")
                         .monospacedDigit()
                 }
             }
@@ -94,7 +95,7 @@ struct InstanceDetail: View {
                 TimelineView(.periodic(from: .now, by: 1)) { Text(state.life.statusLine(now: $0.date)).monospacedDigit() }
             }
         } else {
-            Text(state.isRunning ? state.life.statusLine() : "stopped")
+            Text(state.isRunning ? state.life.statusLine() : tr("stopped"))
         }
     }
 
@@ -120,7 +121,7 @@ struct InstanceDetail: View {
             if let data = state.preview, let image = NSImage(data: data) {
                 Image(nsImage: image).resizable().scaledToFit()
             } else {
-                Text(state.isRunning ? "Starting…" : "Stopped").foregroundStyle(.white.opacity(0.5))
+                (state.isRunning ? Text("Starting…") : Text("Stopped")).foregroundStyle(.white.opacity(0.5))
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -129,7 +130,7 @@ struct InstanceDetail: View {
         .frame(maxWidth: shape.width > shape.height ? 480 : 340, maxHeight: .infinity, alignment: .topLeading)
         .fixedSize(horizontal: shape.width < shape.height, vertical: false)
         .onTapGesture { if state.isRunning { model.openPlayer(instance) } }
-        .accessibilityLabel(state.isRunning ? "Screen of \(instance.name)" : "Stopped")
+        .accessibilityLabel(state.isRunning ? tr("Screen of \(instance.name)") : tr("Stopped"))
         .accessibilityAddTraits(.isButton)
     }
 }
@@ -175,14 +176,14 @@ private struct AppList: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(apps.isEmpty ? "Apps" : "Apps · \(apps.count)").font(.headline)
+                (apps.isEmpty ? Text("Apps") : Text("Apps · \(apps.count)")).font(.headline)
                 Spacer()
                 Button("Install App…") { model.chooseAppToInstall(on: instance) }
                     .disabled(!isReady || model.isBusy(instance))
             }
             if apps.isEmpty {
-                Text(isReady ? "No apps installed yet. Drop an APK here, or open the Play Store in the player."
-                             : "Boot the instance to see its apps.")
+                (isReady ? Text("No apps installed yet. Drop an APK here, or open the Play Store in the player.")
+                         : Text("Boot the instance to see its apps."))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .multilineTextAlignment(.center)
@@ -208,7 +209,7 @@ private struct AppList: View {
         Button("Close") { model.closeApp(app, on: instance) }
         Picker("Frame Rate", selection: Binding { chosen } set: { model.setFrameRate($0, of: app, on: instance) }) {
             Text("Match Display").tag(Int?.none)
-            ForEach(Engine.frameRates(at: (try? InstancePreferences.load(instance).refreshRate) ?? 60), id: \.self) { Text("\($0) FPS").tag(Int?.some($0)) }
+            ForEach(Engine.frameRates(at: (try? InstancePreferences.load(instance).refreshRate) ?? 60), id: \.self) { Text(verbatim: "\($0) FPS").tag(Int?.some($0)) }
         }
         Divider()
         Button("Uninstall…", role: .destructive) { model.confirmation = .uninstall(instance, app) }
