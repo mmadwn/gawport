@@ -45,7 +45,7 @@ enum Samples {
 
     /// Without a version there is no icon either, as with an app the guest helper could not read.
     private static func app(_ name: String, _ package: String, version: String = "1", isSystem: Bool = false, isGame: Bool = false) -> GuestApp {
-        GuestApp(package: package, name: name, version: version, isSystem: isSystem, isGame: isGame)
+        GuestApp(package: package, name: name, version: version, isSystem: isSystem, isGame: version.isEmpty ? nil : isGame)
     }
 
     /// Leaves the apps where `GuestApps` keeps them once a device has listed its own.

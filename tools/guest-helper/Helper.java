@@ -93,8 +93,8 @@ public final class Helper {
     // The apps
 
     /**
-     * "gawport-apps", then for each app its package, name, version, "system" or "user" with " game" behind
-     * it for a game, and icon, then an empty field. A field is its length (4 bytes, big endian) and its bytes.
+     * "gawport-apps", then for each app its package, name, version, "system" or "user" and behind it
+     * " game" or " other", and icon, then an empty field. A field is its length (4 bytes, big endian) and its bytes.
      */
     private static void listApps(PackageManager packages) throws Exception {
         Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
@@ -113,7 +113,7 @@ public final class Helper {
             // With the time, because a test build often comes again under the same number.
             put(out, info.getLongVersionCode() + "-" + info.lastUpdateTime / 1000);
             put(out, ((app.flags & ApplicationInfo.FLAG_SYSTEM) != 0 ? "system" : "user")
-                    + (app.category == ApplicationInfo.CATEGORY_GAME ? " game" : ""));
+                    + (app.category == ApplicationInfo.CATEGORY_GAME ? " game" : " other"));
             put(out, icon(entry, packages));
         }
         out.writeInt(0);

@@ -108,11 +108,11 @@ struct AppGrid: View {
 
     enum Action { case open, close, frameRate, copyPackage, uninstall }
 
-    /// What can be done with an app. Android refuses a frame rate for anything that is not a game;
-    /// without the helper nobody knows which are, so it is offered then.
+    /// What can be done with an app. Android refuses a frame rate for anything that is not a game.
+    /// It is offered when nobody knows, which is without the helper or with one that does not say.
     static func actions(for app: GuestApp, isReady: Bool) -> [Action] {
         guard isReady else { return [.open, .copyPackage] }
-        return [.open, .close] + (app.isGame || app.version.isEmpty ? [.frameRate] : []) + [.copyPackage] + (app.isSystem ? [] : [.uninstall])
+        return [.open, .close] + (app.isGame == false ? [] : [.frameRate]) + [.copyPackage] + (app.isSystem ? [] : [.uninstall])
     }
 
     private func menu(for app: GuestApp) -> some View {
