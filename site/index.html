@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Gawport: Android games and apps on your Mac</title>
+	<meta name="description" content="A free, open-source Android player for Macs with Apple silicon. Every phone gets a window of its own, with keyboard, mouse and gamepad controls.">
+	<meta property="og:title" content="Gawport: Android games and apps on your Mac">
+	<meta property="og:description" content="Free and open source, for Macs with Apple silicon.">
+	<meta property="og:type" content="website">
+	<meta property="og:url" content="https://mmadwn.github.io/gawport/">
+	<meta property="og:image" content="https://mmadwn.github.io/gawport/img/og.png">
+	<meta name="twitter:card" content="summary_large_image">
+	<link rel="canonical" href="https://mmadwn.github.io/gawport/">
+	<link rel="icon" href="img/icon-64.png" type="image/png">
+	<link rel="apple-touch-icon" href="img/icon-180.png">
+	<link rel="stylesheet" href="style.css">
+</head>
+<body>
+	<a class="skip" href="#main">Skip to content</a>
+	<header>
+		<a class="brand" href="./"><img src="img/icon-64.png" width="32" height="32" alt="">Gawport</a>
+		<a class="source" href="https://github.com/mmadwn/gawport">Source on GitHub</a>
+	</header>
+
+	<main id="main">
+		<div class="hero">
+			<h1>Android games on your Mac, each in its own window</h1>
+			<p>Gawport runs Google’s Android Emulator without its interface and draws the screen itself, at up to 120 frames per second. It’s free and open source.</p>
+			<div class="get">
+				<a class="button" href="https://github.com/mmadwn/gawport/releases/latest/download/Gawport.dmg">Download for Mac</a>
+				<small>15 MB disk image. Needs Apple silicon,<br>macOS 13 or later, and 12 GB of free space.</small>
+			</div>
+		</div>
+
+		<figure class="shot">
+			<img src="img/player.webp" width="1879" height="837" alt="A Gawport window running the racing game SuperTuxKart, with a toolbar that shows 60 frames per second." fetchpriority="high">
+			<figcaption><a href="https://github.com/supertuxkart/stk-code">SuperTuxKart</a>, an open-source game, in a Gawport window.</figcaption>
+		</figure>
+
+		<section id="install">
+			<h2>Opening it the first time</h2>
+			<p>macOS will stop you once, because Gawport isn’t signed with a paid Apple developer account.</p>
+			<ol class="steps">
+				<li><h3>Move it to Applications</h3><p>Open the disk image, drag Gawport into Applications, and open it. When macOS says it can’t check the app, click Done.</p></li>
+				<li><h3>Allow it in System Settings</h3><p>Go to Privacy &amp; Security, scroll down to the message about Gawport, and click Open Anyway. You do this once.</p></li>
+				<li><h3>Let it set up Android</h3><p>Accept Google’s terms. Gawport then downloads the emulator and an Android image straight from Google, about 2.4 GB.</p></li>
+			</ol>
+			<p class="why">Only allow a copy you downloaded from <a href="https://github.com/mmadwn/gawport/releases">the project’s releases page</a>. Each release lists its SHA-256 checksum, and you can also <a href="https://github.com/mmadwn/gawport#build">build it yourself</a>.</p>
+		</section>
+
+		<section class="side">
+			<div>
+				<h2>Put keys where the buttons are</h2>
+				<p>Drag a button, a stick, an aimed skill or a camera lock onto the game, then bind it to a key, a mouse button or a gamepad. Gawport keeps the controls for each game, and you can share them as a file.</p>
+			</div>
+			<figure class="shot"><img src="img/controls.webp" width="1400" height="624" loading="lazy" alt="The controls editor over the same game. W, A, S and D sit on the steering wheel; Space, N, Shift and B sit on the buttons."></figure>
+		</section>
+
+		<section class="side">
+			<div>
+				<h2>Run more than one phone</h2>
+				<p>Each instance has its own apps, storage, screen size, cores and memory. Copy one, back it up to a file, or save a snapshot before a boss fight. Set its location, battery and network while it runs.</p>
+			</div>
+			<figure class="shot"><img src="img/instances.webp" width="1400" height="934" loading="lazy" alt="The main window: two phones in the sidebar, the running one’s screen, and switches for its location, battery and network."></figure>
+		</section>
+
+		<section>
+			<h2>Also in the app</h2>
+			<dl class="list">
+				<div><dt>Install by dropping</dt><dd>APK, APKS, APKM and XAPK files, or a folder shared with the Mac.</dd></div>
+				<div><dt>Type and copy</dt><dd>The keyboard types while a text field has focus, and the clipboard works both ways.</dd></div>
+				<div><dt>Record</dt><dd>Screen recordings with sound, screenshots, and macros that replay your input.</dd></div>
+				<div><dt>Notifications</dt><dd>Android’s notifications can show up on the Mac.</dd></div>
+				<div><dt>Camera and microphone</dt><dd>The Mac’s own, off until you turn them on for an instance.</dd></div>
+				<div><dt>Terminal</dt><dd>Everything that isn’t interactive is also in the <code>gawport</code> command.</dd></div>
+				<div><dt>Languages</dt><dd>English and Indonesian.</dd></div>
+			</dl>
+		</section>
+
+		<section>
+			<h2>What it doesn’t do</h2>
+			<ul class="limits">
+				<li>Run every game. Some refuse emulators, and Gawport doesn’t hide that it is one.</li>
+				<li>Run on Intel Macs.</li>
+				<li>Go faster than the instance’s refresh rate, which is 60, 90 or 120.</li>
+				<li>Give disk space back to the Mac when you delete an app inside an instance. The instance reuses it.</li>
+			</ul>
+		</section>
+	</main>
+
+	<footer>
+		<p>Made by <a href="https://mmadwn.com">Muhammad Ridwan</a> in Indonesia. The name joins <i lang="id">gawai</i>, Indonesian for a device, and port.</p>
+		<p>MIT licensed. Found a problem? <a href="https://github.com/mmadwn/gawport/issues">Open an issue</a>.</p>
+		<p>Android is a trademark of Google LLC. Gawport isn’t made or endorsed by Google.</p>
+	</footer>
+</body>
+</html>

@@ -1,18 +1,18 @@
-# nemu-mac
+# gawport
 
 Android emulator for macOS: a Swift + Metal client that streams frames from Google's Android
 Emulator (qemu + gfxstream) over gRPC. Public repo.
 
 ## What
 
-- `NemuApp` — the app. `AppModel` holds what the main window shows and runs every operation, tracked
+- `GawportApp` — the app. `AppModel` holds what the main window shows and runs every operation, tracked
   per instance; the views are SwiftUI. A player is AppKit: `PlayerWindow` (connection, window shape),
   `PlayerSurface` (view), `FrameRenderer` (Metal). It is a library, so that tests can open its
-  windows; `NemuMain` starts it.
-- `nemuctl` — CLI over the same core. Unknown or malformed arguments are errors.
-- `NemuCore` — instances, AVD config, engine choice and lifecycle, adb, display geometry.
-- `NemuInput` — keymap, and `PlayerInput`: mouse and keyboard to touches and keys, without AppKit.
-- `NemuGRPC` — emulator-controller client: frame stream (shared memory), input, clipboard.
+  windows; `GawportMain` starts it.
+- `gawport` — CLI over the same core. Unknown or malformed arguments are errors.
+- `GawportCore` — instances, AVD config, engine choice and lifecycle, adb, display geometry.
+- `GawportInput` — keymap, and `PlayerInput`: mouse and keyboard to touches and keys, without AppKit.
+- `GawportGRPC` — emulator-controller client: frame stream (shared memory), input, clipboard.
 
 ## Stack
 
@@ -24,15 +24,16 @@ The engine is the user's own SDK emulator, 37.2.12 or later; it is never bundled
 ## Commands
 
 ```bash
-./scripts/make-app.sh       # swift build release + assemble build/Nemu.app (ad-hoc signed)
+./scripts/make-app.sh       # swift build release + assemble build/Gawport.app (ad-hoc signed)
 swift build                 # compile only
-swift run NemuTests         # unit checks (no XCTest: CLT-only machines)
+swift run GawportTests      # unit checks (no XCTest: CLT-only machines)
 ./scripts/check.sh          # the merge gate; CI runs the same script
 ./scripts/make-dmg.sh       # gate, then the disk image; releases stay drafts until the owner says so
-swift build -c release --product NemuApp
+python3 -m http.server -d site 8080   # the download page; a push to main that touches site/ publishes it
+swift build -c release --product GawportApp
 ```
 
-`NemuTests` runs `nemuctl` against a throwaway home and a stand-in engine (`Sandbox`), so fixes in
+`GawportTests` runs `gawport` against a throwaway home and a stand-in engine (`Sandbox`), so fixes in
 the core get a check there. `WindowTests` opens real player windows without showing them. What a
 player shows still has to be seen in the running app.
 
@@ -40,7 +41,7 @@ player shows still has to be seen in the running app.
 
 - **The gRPC port needs `-grpc-use-token`.** Without it the emulator listens on every interface and
   anyone on the network can see and control the guest.
-- **Only `snapshots/default_boot` is Nemu's to delete.** Every other snapshot was named by the user.
+- **Only `snapshots/default_boot` is Gawport's to delete.** Every other snapshot was named by the user.
 - **Trust a PID only through `EngineProcess`.** Stored PIDs outlive a restart of the Mac.
 - **adb and engine calls block.** Run them through `offMain { }`, never on the main actor or in a
   plain `Task`.
@@ -57,17 +58,17 @@ player shows still has to be seen in the running app.
   `Resources/id.lproj`; `testTranslations` fails otherwise.
 - **Nothing of Google's goes into the bundle or the DMG.** `SdkInstaller` downloads it on the user's
   Mac after they accept the terms.
-- **Don't hand-edit `Sources/NemuGRPC/Generated/`.** Regenerate from `emulator_controller.proto` with
+- **Don't hand-edit `Sources/GawportGRPC/Generated/`.** Regenerate from `emulator_controller.proto` with
   protoc plugins that match the pinned grpc-swift / swift-protobuf versions.
 - Public repo: no personal paths, emails, hosts, or credentials.
 
-State on disk: `~/Library/Application Support/Nemu/` (`instances.json`, keymaps), logs in
-`~/Library/Logs/Nemu/`.
+State on disk: `~/Library/Application Support/Gawport/` (`instances.json`, keymaps), logs in
+`~/Library/Logs/Gawport/`.
 
 ## Docs map
 
 | Path | What |
 |---|---|
 | `docs/PERFORMANCE.md` | stream/GPU ceiling measurements, offscreen harness, tuning knobs |
-| `tools/engine-fork/` | the retired fork: patches and build scripts, not needed to use Nemu |
+| `tools/engine-fork/` | the retired fork: patches and build scripts, not needed to use Gawport |
 | `tools/gpu-offbench/` | offscreen GPU benchmark used for the ceiling numbers |

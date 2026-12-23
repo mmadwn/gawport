@@ -24,8 +24,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: .build
-          key: ${{ runner.os }}-swift-${{ hashFiles('Package.resolved') }}
-          restore-keys: ${{ runner.os }}-swift-
+          # The build remembers the folder it was made in, and that is named after the repo.
+          key: ${{ runner.os }}-swift-${{ github.event.repository.name }}-${{ hashFiles('Package.resolved') }}
+          restore-keys: ${{ runner.os }}-swift-${{ github.event.repository.name }}-
 
       - name: Toolchain
         run: swift --version

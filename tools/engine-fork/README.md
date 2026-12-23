@@ -1,8 +1,9 @@
 # The retired engine fork
 
-Nemu ran on this patched build of the Android Emulator (AOSP `emu-36-1`) until
-the official 37.3.10 matched it; the numbers are in `docs/PERFORMANCE.md`.
-Nothing here is needed to use Nemu. It is kept so the build can be reproduced.
+Gawport, then called Nemu, ran on this patched build of the Android Emulator
+(AOSP `emu-36-1`) until the official 37.3.10 matched it; the numbers are in
+`docs/PERFORMANCE.md`. Nothing here is needed to use Gawport. It is kept, with
+its old names, so the build can be reproduced.
 
 The tree goes to `../nemu-engine` next to this repository, or to
 `NEMU_ENGINE_DIR`. It takes about 17 GB.
@@ -13,7 +14,7 @@ The tree goes to `../nemu-engine` next to this repository, or to
 ./build-vulkan-loader.sh   # optional: newer Vulkan loader
 ./build-moltenvk.sh        # optional: newer MoltenVK
 ./build.sh                 # apply the patches, rebuild, stage the runtime files
-nemuctl engine <tree>/aosp/external/qemu/objs/qemu/darwin-aarch64/qemu-system-aarch64-headless
+gawport engine <tree>/aosp/external/qemu/objs/qemu/darwin-aarch64/qemu-system-aarch64-headless
 ```
 
 `display-oriented.sh` expects the layer capture of

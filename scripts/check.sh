@@ -5,6 +5,6 @@ cd "$(dirname "$0")/.."
 
 for SCRIPT in scripts/*.sh tools/*/*.sh; do bash -n "$SCRIPT"; done
 swift build
-swift run NemuTests
+swift run GawportTests
 ./scripts/make-app.sh
 echo "check.sh: all green"

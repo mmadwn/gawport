@@ -29,7 +29,7 @@ int main(int argc, char **argv) {
 
   VkApplicationInfo app; memset(&app, 0, sizeof(app));
   app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
-  app.pApplicationName = "nemu-vkgfx";
+  app.pApplicationName = "gawport-vkgfx";
   app.apiVersion = VK_API_VERSION_1_1;
   VkInstanceCreateInfo ici; memset(&ici, 0, sizeof(ici));
   ici.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
