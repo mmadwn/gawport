@@ -41,6 +41,7 @@ public enum Engine {
                               systemImage: String = playImage, storageGB: Int = 16) throws -> Instance {
         let name = try validName(name)
         try hardware.validate()
+        try driver.validate()
         guard storageSizes.contains(storageGB) else {
             throw GawportError.failed("Storage is \(storageSizes.map(String.init).joined(separator: ", ")) GB.")
         }
@@ -125,6 +126,7 @@ public enum Engine {
             throw GawportError.failed(tr("Stop \(instance.name) before changing hardware settings."))
         }
         try wanted.validate()
+        try driver?.validate()
         if let driver, driver != instance.graphicsDriver ?? .automatic {
             InstanceStore.shared.update(instance.id) { $0.graphicsDriver = driver }
             // The saved state holds the other driver's objects.

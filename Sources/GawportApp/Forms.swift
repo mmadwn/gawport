@@ -83,8 +83,10 @@ struct InstanceForm: View {
                         number("Memory (MB)", $draft.memoryMB, InstancePreferences.memoryRange)
                     }
                     Picker("Graphics driver", selection: $driver) {
-                        ForEach(GraphicsDriver.allCases, id: \.self) { Text($0.title).tag($0) }
+                        ForEach(GraphicsDriver.allCases, id: \.self) { Text($0.title).tag($0).selectable($0.isAvailable()) }
                     }
+                    // Before macOS 14 an item of a picker cannot be switched off.
+                    .onChange(of: driver) { if !$0.isAvailable() { driver = .automatic } }
                 } footer: {
                     VStack(alignment: .leading, spacing: 4) {
                         if let profile = profile.wrappedValue { Text(profile.explanation) }
@@ -112,7 +114,8 @@ struct InstanceForm: View {
         .onAppear {
             if let instance {
                 draft = HardwareDraft((try? InstancePreferences.load(instance)) ?? .standard)
-                driver = instance.graphicsDriver ?? .automatic
+                // Also what it boots with when its own is not available.
+                driver = instance.graphicsDriver.flatMap { $0.isAvailable() ? $0 : nil } ?? .automatic
             } else {
                 name = tr("Instance \(model.instances.count + 1)")
                 images = SystemImage.installed
@@ -149,6 +152,13 @@ struct InstanceForm: View {
     }
 }
 
+private extension View {
+    @ViewBuilder
+    func selectable(_ isSelectable: Bool) -> some View {
+        if #available(macOS 14, *) { selectionDisabled(!isSelectable) } else { self }
+    }
+}
+
 private extension PerformanceProfile {
     var title: String {
         switch self {
@@ -171,7 +181,7 @@ private extension GraphicsDriver {
     var title: String {
         switch self {
         case .automatic: return tr("Automatic")
-        case .kosmickrisp: return tr("KosmicKrisp")
+        case .kosmickrisp: return isAvailable() ? tr("KosmicKrisp") : tr("KosmicKrisp (needs macOS 26)")
         case .moltenvk: return tr("MoltenVK")
         }
     }

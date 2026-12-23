@@ -82,6 +82,16 @@ func testPerformanceSettings() {
            "the high profile fits the Mac")
 }
 
+/// An instance with this driver did not start before macOS 26, and nothing
+/// kept anyone from choosing it.
+func testDriverFitsTheMac() {
+    for version in [13, 15, 26, 27] {
+        expect(GraphicsDriver.kosmickrisp.isAvailable(onMacOS: version) == (version >= 26), "KosmicKrisp on macOS \(version)")
+        expect(GraphicsDriver.automatic.isAvailable(onMacOS: version) && GraphicsDriver.moltenvk.isAvailable(onMacOS: version),
+               "the others run everywhere: \(version)")
+    }
+}
+
 func testCreatedFiles() {
     let box = Sandbox()
     expect(box.ctl("create", "Tab", "--device", "pixel_tablet", "--storage", "32", "--hz", "120").ok, "an instance is created")

@@ -32,8 +32,17 @@ public enum GraphicsDriver: String, Codable, CaseIterable, Sendable {
     /// Faster at very high resolutions.
     case moltenvk
 
+    /// KosmicKrisp is built on what Metal can do since macOS 26.
+    public func isAvailable(onMacOS version: Int = ProcessInfo.processInfo.operatingSystemVersion.majorVersion) -> Bool {
+        self != .kosmickrisp || version >= 26
+    }
+
+    func validate() throws {
+        guard isAvailable() else { throw GawportError.failed(tr("The graphics driver KosmicKrisp needs macOS 26 or later.")) }
+    }
+
     /// `ANDROID_EMU_VK_ICD` looks like the right name, but the engine overwrites it.
-    var environment: [String: String] { self == .automatic ? [:] : ["ANDROID_EMU_VK_SELECT_ICD": rawValue] }
+    var environment: [String: String] { self == .automatic || !isAvailable() ? [:] : ["ANDROID_EMU_VK_SELECT_ICD": rawValue] }
 }
 
 extension Engine {

@@ -143,6 +143,7 @@
 "Graphics driver" = "Driver grafis";
 "Automatic" = "Otomatis";
 "KosmicKrisp" = "KosmicKrisp";
+"KosmicKrisp (needs macOS 26)" = "KosmicKrisp (perlu macOS 26)";
 "MoltenVK" = "MoltenVK";
 "KosmicKrisp on macOS 26 and later, MoltenVK before." = "KosmicKrisp di macOS 26 ke atas, MoltenVK di bawahnya.";
 "Runs more games. Needs macOS 26." = "Menjalankan lebih banyak game. Perlu macOS 26.";
@@ -163,7 +164,6 @@
 "Show notifications on this Mac" = "Tampilkan notifikasi di Mac ini";
 "Shared folder" = "Folder bersama";
 "Android: “Gawport Shared”" = "Di Android: “Gawport Shared”";
-"Show in Finder" = "Tampilkan di Finder";
 "Location" = "Lokasi";
 "Latitude, longitude" = "Lintang, bujur";
 "Set" = "Terapkan";
@@ -307,6 +307,7 @@
 "Nothing logged yet. The log starts with the next boot." = "Belum ada catatan. Log dimulai saat dinyalakan berikutnya.";
 
 /* What went wrong */
+"The graphics driver KosmicKrisp needs macOS 26 or later." = "Driver grafis KosmicKrisp perlu macOS 26 atau lebih baru.";
 "Could not start %@" = "%@ tidak bisa dinyalakan";
 "Could not stop %@" = "%@ tidak bisa dimatikan";
 "Could not delete %@" = "%@ tidak bisa dihapus";
