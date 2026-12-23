@@ -8,22 +8,24 @@ final class PlayerSurface: NSView {
     let renderer: FrameRenderer
     let input: PlayerInput
     var onToggleFullscreen: (() -> Void)?
-    var onMouseActivity: (() -> Void)?
     var onResize: (() -> Void)?
-    var onControlsEdited: (() -> Void)?
     /// ⌘V: the owner moves the Mac's clipboard over before pasting.
     var onPaste: (() -> Void)?
 
-    private let message = NSTextField(wrappingLabelWithString: "")
-    private var draft: KeymapDraft?
-    private var editor: NSView?
+    /// Lies here until there is a picture, and says why there is none.
+    let cover = NSBox(), message = NSTextField(wrappingLabelWithString: "")
+    let caps = PassiveHost(rootView: PlayingCaps(controls: []))
+    private(set) var draft: KeymapDraft?
+    private(set) var editor: NSView?
+    /// The settings of a control, next to its caps.
+    private var settings: (popover: NSPopover, id: UUID, edge: NSRectEdge)?
 
     var geometry: DisplayGeometry {
         didSet {
             renderer.geometry = geometry
             input.releaseAll()
             input.geometry = geometry
-            editor?.frame = picture
+            placeOverlays()
         }
     }
 
@@ -36,19 +38,26 @@ final class PlayerSurface: NSView {
         layer = renderer.layer
         layer?.backgroundColor = .black
 
-        message.textColor = .secondaryLabelColor
-        message.font = .systemFont(ofSize: 13)
+        cover.boxType = .custom
+        cover.titlePosition = .noTitle
+        cover.borderWidth = 0
+        cover.fillColor = .stage
+        message.textColor = .labelColor
         message.alignment = .center
         // Labels that wrap can be selected, which would take the keyboard along.
         message.isSelectable = false
         message.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(message)
+        cover.addSubview(message)
         NSLayoutConstraint.activate([
-            message.centerXAnchor.constraint(equalTo: centerXAnchor),
-            message.centerYAnchor.constraint(equalTo: centerYAnchor),
-            message.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -40),
+            message.centerXAnchor.constraint(equalTo: cover.centerXAnchor),
+            message.centerYAnchor.constraint(equalTo: cover.centerYAnchor),
+            message.widthAnchor.constraint(lessThanOrEqualTo: cover.widthAnchor, constant: -40),
+            message.widthAnchor.constraint(lessThanOrEqualToConstant: 420),
         ])
-        renderer.onFirstFrame = { [weak self] in self?.message.isHidden = true }
+        caps.sizingOptions = []
+        for view in [caps, cover] { addSubview(view) }
+        showCaps()
+        renderer.onFirstFrame = { [weak self] in self?.cover.isHidden = true }
         input.onAimChange = { [weak self] isAiming in
             // The pointer stays put and out of sight while the mouse turns the
             // view, and over the player, or its clicks go to another app.
@@ -63,10 +72,18 @@ final class PlayerSurface: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func showMessage(_ text: String) {
+    /// Says why there is no picture, and what is behind it if that is known.
+    func showMessage(_ text: String, _ reason: String? = nil) {
         renderer.reset()
-        message.stringValue = text
-        message.isHidden = false
+        let lines = NSMutableAttributedString(string: text, attributes: [.font: NSFont.preferredFont(forTextStyle: .title3)])
+        if let reason {
+            lines.append(NSAttributedString(string: "\n" + reason, attributes: [.font: NSFont.preferredFont(forTextStyle: .body)]))
+        }
+        let centered = NSMutableParagraphStyle()
+        (centered.alignment, centered.paragraphSpacing) = (.center, 6)
+        lines.addAttributes([.paragraphStyle: centered, .foregroundColor: NSColor.labelColor], range: NSRange(location: 0, length: lines.length))
+        message.attributedStringValue = lines
+        cover.isHidden = false
     }
 
     override var acceptsFirstResponder: Bool { true }
@@ -97,8 +114,14 @@ final class PlayerSurface: NSView {
     private func resized() {
         guard let window else { return }
         renderer.resize(bounds.size, scale: window.backingScaleFactor)
-        editor?.frame = picture
+        placeOverlays()
         onResize?()
+    }
+
+    private func placeOverlays() {
+        cover.frame = bounds
+        caps.frame = picture
+        editor?.frame = picture
     }
 
     // MARK: Mouse
@@ -120,7 +143,7 @@ final class PlayerSurface: NSView {
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
+        trackingAreas.filter { $0.owner === self }.forEach(removeTrackingArea)
         addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect],
                                        owner: self, userInfo: nil))
     }
@@ -139,7 +162,6 @@ final class PlayerSurface: NSView {
             input.look(dx: Double(event.deltaX / picture.width), dy: Double(event.deltaY / picture.height))
         } else {
             input.pointerMoved(point(event))
-            if event.type == .mouseMoved { onMouseActivity?() }
         }
     }
 
@@ -185,14 +207,21 @@ final class PlayerSurface: NSView {
 
     // MARK: Keyboard
 
+    private var isFullscreen: Bool { window?.styleMask.contains(.fullScreen) == true }
+
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == 53, window?.styleMask.contains(.fullScreen) == true {
+        if let draft, !event.modifierFlags.contains(.command) {
+            let isUsed = draft.press(Keymap.keyName(for: event) ?? "", isShifted: event.modifierFlags.contains(.shift))
+            // Return is for the Done button, which the window finds.
+            if isUsed || event.keyCode != 36 && !(event.keyCode == 53 && isFullscreen) { return }
+        }
+        if event.keyCode == 53, isFullscreen {
             onToggleFullscreen?()
             return
         }
         // Menus and window shortcuts had their turn; ⌘ never reaches the guest.
-        guard !event.modifierFlags.contains(.command) else { return super.keyDown(with: event) }
-        guard !event.isARepeat, draft == nil else { return }
+        guard !event.modifierFlags.contains(.command), draft == nil else { return super.keyDown(with: event) }
+        guard !event.isARepeat else { return }
         let plain = event.modifierFlags.isDisjoint(with: [.control, .option])
         let typed = plain ? event.characters : event.charactersIgnoringModifiers
         if !input.keyDown(event.keyCode, name: Keymap.keyName(for: event), typed: typed?.first) {
@@ -223,31 +252,99 @@ final class PlayerSurface: NSView {
     @objc func paste(_ sender: Any?) { onPaste?() }
     @objc override func selectAll(_ sender: Any?) { input.shortcut("a") }
 
-    // MARK: Controls editor
+    // MARK: Game controls
+
+    /// Whether a key plays now. A text field in Android takes the keys for as long as it is open.
+    var keysPlay: Bool { input.keymap.isOn && !input.keymap.controls.isEmpty && !input.isTyping }
+
+    /// The caps lie on the picture while keys play, unless they are not wanted there.
+    func showCaps() {
+        caps.rootView = PlayingCaps(controls: input.keymap.controls)
+        caps.isHidden = !keysPlay || !input.keymap.showsKeys || draft != nil
+    }
 
     var isEditingControls: Bool { draft != nil }
 
-    func toggleControlsEditor() {
-        if let draft {
-            editor?.removeFromSuperview()
-            editor = nil
-            self.draft = nil
-            input.keymap = draft.keymap
-            onControlsEdited?()
-            window?.makeFirstResponder(self)
+    func editControls() {
+        input.releaseAll()
+        let draft = KeymapDraft(input.keymap), view = EditorView(rootView: KeymapEditor(draft: draft))
+        draft.onSettings = { [weak self] in self?.showSettings() }
+        view.sizingOptions = []
+        view.frame = picture
+        addSubview(view)
+        (self.draft, editor) = (draft, view)
+        showCaps()
+        window?.makeFirstResponder(self)
+    }
+
+    /// Closes the editor and hands over what was made in it.
+    func finishEditing() -> Keymap? {
+        guard let draft else { return nil }
+        // Also stops waiting for a key: the next one belongs to the game again.
+        draft.select(nil)
+        editor?.removeFromSuperview()
+        (self.draft, editor) = (nil, nil)
+        showCaps()
+        window?.makeFirstResponder(self)
+        return draft.keymap
+    }
+
+    /// Opens the settings of a control at its caps, and lets them follow.
+    private func showSettings() {
+        guard let draft, let editor, let window, let id = draft.selected, let caps = draft.openPlace else {
+            settings?.popover.close()
+            return settings = nil
+        }
+        let content = NSHostingController(rootView: ControlSettings(draft: draft, id: id))
+        content.sizingOptions = .preferredContentSize
+        let corner = window.convertPoint(toScreen: editor.convert(.zero, to: nil)), all = window.screen?.visibleFrame ?? window.frame
+        let spot = SettingsSpot(for: content.sizeThatFits(in: CGSize(width: 1000, height: 1000)), at: caps, in: editor.bounds.size,
+                                on: CGRect(x: all.minX - corner.x, y: corner.y - all.maxY, width: all.width, height: all.height))
+        // A new key can make them too high for where they are.
+        if let settings, settings.id == id, settings.edge == spot.edge { return settings.popover.positioningRect = spot.anchor }
+        settings?.popover.close()
+        let popover = NSPopover()
+        // It closes with the selection, not with any click: dragging another control is one.
+        popover.behavior = .applicationDefined
+        popover.contentViewController = content
+        popover.show(relativeTo: spot.anchor, of: editor, preferredEdge: spot.edge)
+        settings = (popover, id, spot.edge)
+    }
+}
+
+/// Where the settings of a control open: over the dimmed picture or beside the window, and never over
+/// the bar. All of it is measured from the top left corner of the picture.
+struct SettingsSpot {
+    /// What they point at, and the side of it they are on. `minY` is above.
+    var anchor: CGRect
+    var edge: NSRectEdge
+
+    /// The arrow, which the size of a popover's content leaves out.
+    private static let arrow: CGFloat = 13
+
+    init(for content: CGSize, at caps: CGRect, in picture: CGSize, on screen: CGRect) {
+        let height = content.height + 2 * Self.arrow, isOnTheRight = caps.midX > picture.width / 2
+        // Beside the caps they are centred, but a popover does not leave the screen at the top.
+        let lowerEdge = max(caps.midY - height / 2, screen.minY) + height
+        if caps.midY <= picture.height * 2 / 3, lowerEdge <= picture.height {
+            (anchor, edge) = (caps, isOnTheRight ? .minX : .maxX)
+        } else if caps.minY - screen.minY >= height {
+            (anchor, edge) = (caps, .minY)
         } else {
-            input.releaseAll()
-            let draft = KeymapDraft(input.keymap)
-            let view = EditorView(rootView: KeymapEditor(draft: draft) { [weak self] in self?.toggleControlsEditor() })
-            view.sizingOptions = []
-            view.frame = picture
-            addSubview(view)
-            (self.draft, editor) = (draft, view)
+            // A small window at the top of the screen: beside it, at the height of the caps.
+            edge = screen.maxX - picture.width > -screen.minX ? .maxX : .minX
+            anchor = CGRect(x: edge == .maxX ? picture.width - 1 : 0, y: caps.minY, width: 1, height: caps.height)
         }
     }
 }
 
-/// Like the picture under it, the editor reacts to the first click.
+/// Like the picture under it, the editor reacts to the first click. The keyboard stays with the picture.
 private final class EditorView: NSHostingView<KeymapEditor> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override var acceptsFirstResponder: Bool { false }
+}
+
+/// Something to look at that lets every click through to the game.
+final class PassiveHost<Content: View>: NSHostingView<Content> {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }

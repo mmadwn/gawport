@@ -34,6 +34,16 @@ extension NSColor {
     /// Under a device in light mode. In dark mode the ring does this work.
     static let deviceShadow = named { isDark, _ in NSColor(white: 0, alpha: isDark ? 0 : 0.14) }
 
+    // On a game, which has colours of its own, so light and dark mode make no difference.
+
+    /// A key cap: our graphite, thin enough to see the game's button through it.
+    static let cap = NSColor(srgbRed: 18 / 255, green: 20 / 255, blue: 23 / 255, alpha: 0.72)
+    /// The same while someone plays. Only the cap fades; its letter stays white.
+    static let quietCap = cap.withAlphaComponent(0.55)
+    static let capRing = NSColor(white: 1, alpha: 0.35)
+    /// Over the picture while its controls are edited.
+    static let dim = NSColor(white: 0, alpha: 0.45)
+
     private static func brand(light: Int, dark: Int, strong: (light: Int, dark: Int)? = nil) -> NSColor {
         named { isDark, isStrong in
             let pair = isStrong ? strong ?? (light, dark) : (light, dark)
@@ -66,9 +76,13 @@ extension ShapeStyle where Self == Color {
     static var screenOff: Color { Color(nsColor: .screenOff) }
     static var ring: Color { Color(nsColor: .ring) }
     static var deviceShadow: Color { Color(nsColor: .deviceShadow) }
+    static var cap: Color { Color(nsColor: .cap) }
+    static var quietCap: Color { Color(nsColor: .quietCap) }
+    static var capRing: Color { Color(nsColor: .capRing) }
+    static var dim: Color { Color(nsColor: .dim) }
 }
 
-/// SF Pro Expanded speaks for the brand, in these three places. All other text is the system's.
+/// SF Pro Expanded speaks for the brand, in the first three places. All other text is the system's.
 extension Font {
     /// The name of a device above its stage.
     static let deviceName = Font.system(.largeTitle, weight: .semibold).width(.expanded)
@@ -76,6 +90,8 @@ extension Font {
     static let screenTitle = Font.system(.title2, weight: .semibold).width(.expanded)
     /// A number that is the point of a screen, like the size of a download.
     static let largeNumber = Font.system(.title, weight: .semibold).width(.expanded).monospacedDigit()
+    /// A key on its cap. The one narrow face: caps are small and some keys have long names.
+    static let keycap = Font.system(size: 13, weight: .semibold).width(.condensed)
 }
 
 enum Metrics {
@@ -91,6 +107,8 @@ enum Metrics {
     static let deviceCorner = 0.07
     /// How bright and how colourful the screen of a device is while it starts, and while it is off.
     static let waking = (brightness: 0.55, saturation: 0.7), off = (brightness: 0.35, saturation: 0.5)
+    /// The least a key cap measures in both directions, and its corners.
+    static let cap: CGFloat = 26, capCorner: CGFloat = 6
 }
 
 extension Animation {

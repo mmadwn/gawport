@@ -2,8 +2,9 @@ import AppKit
 import CoreImage
 import SwiftUI
 
-/// Draws a window that is never shown. macOS draws most of it by itself; glass has nothing to look
-/// through without a screen, so its panes are put together by hand from a flat fill and their content.
+/// Draws a window that is never shown, unless it has a popover, which needs a screen. macOS draws
+/// most of it by itself; glass has nothing to look through without a screen, so its panes are put
+/// together by hand from a flat fill and their content.
 @MainActor
 enum Camera {
     static func prepare(isDark: Bool) {
@@ -26,19 +27,38 @@ enum Camera {
         window.isReleasedWhenClosed = false
         for note in [NSWindow.didBecomeKeyNotification, NSWindow.didBecomeMainNotification] { NotificationCenter.default.post(name: note, object: window) }
         NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+        if scene.isOnScreen {
+            // Behind the desktop, where nobody sees it.
+            window.level = NSWindow.Level(Int(CGWindowLevelForKey(.desktopWindow)) - 1)
+            window.center()
+            window.orderFrontRegardless()
+        }
         window.layoutIfNeeded()
         settle(0.4)
         // As when the app opens: the list of devices has the keyboard.
         if let list = panes(in: window.frameView).lazy.compactMap({ $0.find(NSTableView.self) }).first { window.makeFirstResponder(list) }
         scene.then(window)
         settle(0.8)
-        let picture = draw(window)
+        let picture = scene.isOnScreen ? photograph(window) : draw(window)
         window.close()
         return picture.representation(using: .png, properties: [:])!
     }
 
     /// Lets views appear, load and lay themselves out.
     private static func settle(_ seconds: Double) { RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds)) }
+
+    /// The window and what is attached to it, as they are on the screen. The locked screen does not
+    /// mind, and a program may always look at its own windows.
+    private static func photograph(_ window: NSWindow) -> NSBitmapImageRep {
+        typealias Capture = @convention(c) (CGRect, CFArray, UInt32) -> Unmanaged<CGImage>?
+        let capture = unsafeBitCast(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImageFromArray"), to: Capture.self)
+        let windows = ([window] + (window.childWindows ?? [])).reversed().map { UnsafeRawPointer(bitPattern: UInt($0.windowNumber)) }
+        var numbers = windows
+        let list = CFArrayCreate(nil, &numbers, numbers.count, nil)!
+        let picture = NSBitmapImageRep(cgImage: capture(.null, list, 0)!.takeRetainedValue())
+        picture.size = CGSize(width: picture.pixelsWide / 2, height: picture.pixelsHigh / 2)
+        return picture
+    }
 
     private static func draw(_ window: NSWindow) -> NSBitmapImageRep {
         let view = window.frameView, look = window.effectiveAppearance

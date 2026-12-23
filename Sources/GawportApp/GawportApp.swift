@@ -61,6 +61,8 @@ private struct GawportCommands: Commands {
         }
         CommandGroup(before: .toolbar) {
             Button("Edit Game Controls") { model.currentPlayer?.toggleControlsEditor() }.keyboardShortcut("k")
+            Button("Switch Keys Between Playing and Typing") { model.currentPlayer?.toggleKeys() }
+                .keyboardShortcut("k", modifiers: [.command, .shift])
             Button("Toggle Player Full Screen") {
                 model.currentPlayer?.toggleFullscreen()
             }

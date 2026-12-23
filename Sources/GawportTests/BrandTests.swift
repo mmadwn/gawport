@@ -31,20 +31,6 @@ func testPortFill() {
 /// when the palette changes.
 @MainActor
 func testBrandContrast() {
-    /// WCAG's relative luminance.
-    func brightness(_ color: NSColor, _ look: NSAppearance.Name) -> Double {
-        func linear(_ part: CGFloat) -> Double { part <= 0.04045 ? part / 12.92 : pow((part + 0.055) / 1.055, 2.4) }
-        var sum = 0.0
-        NSAppearance(named: look)!.performAsCurrentDrawingAppearance {
-            let rgb = color.usingColorSpace(.sRGB)!
-            sum = 0.2126 * linear(rgb.redComponent) + 0.7152 * linear(rgb.greenComponent) + 0.0722 * linear(rgb.blueComponent)
-        }
-        return sum
-    }
-    func contrast(_ a: NSColor, _ b: NSColor, _ look: NSAppearance.Name) -> Double {
-        let pair = [brightness(a, look), brightness(b, look)].sorted()
-        return (pair[1] + 0.05) / (pair[0] + 0.05)
-    }
     for look in [NSAppearance.Name.aqua, .darkAqua] {
         for (name, color, least) in [("live", NSColor.live, 4.5), ("alarm", .alarm, 4.5), ("quiet", .quiet, 4.5), ("liveFill", .liveFill, 3), ("portEdge", .portEdge, 3)] {
             let ratio = contrast(color, .stage, look)
@@ -54,4 +40,21 @@ func testBrandContrast() {
         expect(label >= 4.5, "the label of the primary button in \(look.rawValue): \(label)")
         expect(contrast(.chosen, .white, look) >= 4.5, "the label of the chosen tab in \(look.rawValue): \(contrast(.chosen, .white, look))")
     }
+}
+
+/// How well a colour reads on another one, which may shine through it, by WCAG's formula.
+@MainActor
+func contrast(_ a: NSColor, _ b: NSColor, _ look: NSAppearance.Name) -> Double {
+    /// Relative luminance.
+    func brightness(_ color: NSColor, over back: NSColor) -> Double {
+        func linear(_ part: CGFloat) -> Double { part <= 0.04045 ? part / 12.92 : pow((part + 0.055) / 1.055, 2.4) }
+        var sum = 0.0
+        NSAppearance(named: look)!.performAsCurrentDrawingAppearance {
+            let top = color.usingColorSpace(.sRGB)!, rgb = back.usingColorSpace(.sRGB)!.blended(withFraction: top.alphaComponent, of: top.withAlphaComponent(1))!
+            sum = 0.2126 * linear(rgb.redComponent) + 0.7152 * linear(rgb.greenComponent) + 0.0722 * linear(rgb.blueComponent)
+        }
+        return sum
+    }
+    let pair = [brightness(a, over: b), brightness(b, over: b)].sorted()
+    return (pair[1] + 0.05) / (pair[0] + 0.05)
 }

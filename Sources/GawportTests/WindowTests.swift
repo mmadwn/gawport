@@ -6,20 +6,47 @@ import GawportInput
 /// A real player window, without an engine behind it. It is never shown.
 @MainActor
 private final class Player {
-    let controller: PlayerWindowController, window: NSWindow, surface: PlayerSurface
+    let controller: PlayerWindowController, window: NSWindow, view: PlayerView, surface: PlayerSurface, chrome: PlayerChrome
     private(set) var touches = 0
     private(set) var isClosed = false
 
     init(_ id: Int) {
         NSApplication.shared.setActivationPolicy(.prohibited)
+        // What an earlier test made in its editor.
+        try? FileManager.default.removeItem(at: GawportPaths.keymapFile("gawport_\(id)"))
         controller = PlayerWindowController(instance: Instance(
             id: String(id), name: "Player \(id)", avdName: "gawport_\(id)", port: 5670 + 2 * id, cores: 2, memoryMB: 2048,
             width: 720, height: 1600, dpi: 320, systemImage: "", device: "", createdAt: Date(), lastPid: 0))
         window = controller.window!
-        surface = window.contentView as! PlayerSurface
+        view = window.contentView as! PlayerView
+        (surface, chrome) = (view.surface, view.chrome)
         surface.input.onTouch = { [weak self] _, _, _, _ in self?.touches += 1 }
         controller.onClose = { [weak self] in self?.isClosed = true }
     }
+
+    /// As wide as this, in the shape that the window gives itself.
+    func resize(_ width: CGFloat) {
+        let shape = surface.geometry.upright
+        window.setContentSize(PlayerLayout(shape: CGSize(width: shape.width, height: shape.height)).content(width: width))
+        view.layoutSubtreeIfNeeded()
+    }
+
+    /// What a key on the keyboard does in this window.
+    func press(_ code: UInt16, _ characters: String) {
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            window.sendEvent(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                              windowNumber: window.windowNumber, context: nil, characters: characters,
+                                              charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)!)
+        }
+    }
+
+    /// Clicks on one of the two sides of the control for the keys.
+    func click(play: Bool) {
+        chrome.keys.selectedSegment = play ? 1 : 0
+        chrome.keys.sendAction(chrome.keys.action, to: chrome.keys.target)
+    }
+
+    var showsPlay: Bool { chrome.keys.selectedSegment == 1 }
 
     func has(_ title: String) -> Bool { controller.controlsMenu().items.contains { $0.title == title } }
 
@@ -31,13 +58,13 @@ private final class Player {
         NSApp.sendAction(action, to: item.target, from: item)
     }
 
-    /// Buttons that are there and not cut off.
-    var shownButtons: [NSButton] {
-        func buttons(in view: NSView) -> [NSButton] {
-            view.subviews.flatMap { ($0 as? NSButton).map { [$0] } ?? buttons(in: $0) }
+    /// Everything of the bar that can be clicked, and is there and not cut off.
+    var shown: [NSControl] {
+        func controls(in view: NSView) -> [NSControl] {
+            view.subviews.flatMap { ($0 as? NSButton ?? $0 as? NSSegmentedControl).map { [$0] } ?? controls(in: $0) }
         }
-        return buttons(in: surface).filter {
-            !$0.isHiddenOrHasHiddenAncestor && surface.bounds.contains($0.convert($0.bounds, to: surface))
+        return controls(in: chrome).filter {
+            !$0.isHiddenOrHasHiddenAncestor && chrome.bounds.contains($0.convert($0.bounds, to: chrome))
         }
     }
 }
@@ -49,10 +76,14 @@ private func pause(_ seconds: Double) async { try? await Task.sleep(for: .second
 @MainActor
 func testWaitingTextLeavesTheKeyboard() {
     let player = Player(1), surface = player.surface
-    surface.layoutSubtreeIfNeeded()
-    let text = surface.hitTest(NSPoint(x: surface.bounds.midX, y: surface.bounds.midY)) as? NSTextField
+    player.view.layoutSubtreeIfNeeded()
+    let text = player.view.hitTest(NSPoint(x: surface.frame.midX, y: surface.frame.midY)) as? NSTextField
     expect(text?.stringValue.contains("Player 1") == true, "the waiting text is in the middle")
     expect(text?.isSelectable == false, "a click on it leaves the keyboard with the game")
+    for look in [NSAppearance.Name.aqua, .darkAqua] {
+        let ratio = contrast(text?.textColor ?? .black, surface.cover.fillColor, look)
+        expect(ratio >= 4.5, "the waiting text is readable in \(look.rawValue): \(ratio)")
+    }
     player.controller.close()
 }
 
@@ -80,7 +111,8 @@ func testMacroMenu() async {
     await pause(0.3)
     expect(touches > 4 && player.touches == touches, "a second loop stops as well: \(touches), then \(player.touches)")
 
-    player.choose("Mirror Input to Other Players")
+    let mirror = player.chrome.moreMenu().items.last
+    _ = mirror?.target?.perform(mirror?.action)
     player.surface.input.pointerDown((0.5, 0.5))
     player.surface.input.pointerUp()
     expect(other.touches == 2, "another player gets the same touches: \(other.touches)")
@@ -93,15 +125,319 @@ func testMacroMenu() async {
 @MainActor
 func testPlayerControls() async {
     let player = Player(1)
-    for width in [252.0, 312, 391, 700] {
-        player.window.setContentSize(NSSize(width: width, height: width * 20 / 9))
-        player.surface.layoutSubtreeIfNeeded()
-        let shown = player.shownButtons
-        expect(shown.count == PlayerControl.allCases.count || shown.contains { $0.toolTip == "More controls" },
-               "every control can be reached at \(width): \(shown.map { $0.toolTip ?? "" })")
+    for (width, seconds) in [(PlayerLayout.narrowest, nil), (PlayerLayout.narrowest, 4354), (312, 42), (391, nil), (700, 42)] as [(CGFloat, Double?)] {
+        player.chrome.setRecording(since: seconds.map { Date(timeIntervalSinceNow: -$0) })
+        player.resize(width)
+        let shown = player.shown, state = "at \(width), recording \(seconds ?? 0)"
+        let names = Set(shown.compactMap { $0.accessibilityLabel() } + player.chrome.moreMenu().items.map(\.title))
+        let missing = PlayerControl.allCases.map(\.label).filter { !names.contains($0) && !($0 == "Record Screen" && names.contains("Stop Recording")) }
+        expect(missing.isEmpty, "every control can be reached \(state), missing: \(missing)")
+        expect(shown.contains { $0.toolTip == "More controls" } && shown.contains(player.chrome.keys), "so can the menu and the keys \(state)")
+        expect(player.chrome.bounds.contains(player.chrome.status.frame), "the port is seen \(state)")
     }
-    await pause(3)
-    expect(player.shownButtons.isEmpty, "the controls hide")
+    player.chrome.setRecording(since: nil)
+    player.resize(PlayerLayout.narrowest)
+    player.controller.toggleControlsEditor()
+    player.view.layoutSubtreeIfNeeded()
+    expect(player.shown.compactMap { ($0 as? NSButton)?.title } == ["Add", "File", "Done"], "the editor has its tools: \(player.shown)")
+    player.controller.toggleControlsEditor()
+
+    for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+        let button = player.window.standardWindowButton(button)
+        expect(button?.isEnabled == true && button?.isHiddenOrHasHiddenAncestor == false && button?.superview?.alphaValue == 1, "the window buttons are there")
+    }
     player.window.performClose(nil)
-    expect(player.isClosed, "and the window still closes")
+    expect(player.isClosed, "and the window closes")
+}
+
+private let shapes = [(720, 1600), (1600, 720), (1080, 2424), (2560, 1600), (1080, 1080), (320, 480)].map { CGSize(width: $0.0, height: $0.1) }
+
+/// The window's size follows from the picture's shape, and the picture's size from the window.
+@MainActor
+func testPlayerLayout() {
+    let screen = CGSize(width: 1512, height: 840)
+    for shape in shapes {
+        let layout = PlayerLayout(shape: shape), ratio = shape.height / shape.width
+        for width in stride(from: layout.least.width, through: 1400, by: 1) {
+            let content = layout.content(width: width), picture = layout.picture(in: content), bar = content.height - picture.height
+            guard abs(picture.height / picture.width - ratio) > 1e-9 || abs(bar - PlayerLayout.bar) > 0.5 || picture.width != width else { continue }
+            expect(false, "\(shape) at \(width) keeps its shape: \(picture) in \(content)")
+        }
+        let old = layout.content(width: 600)
+        func drag(_ dx: CGFloat, _ dy: CGFloat, _ lead: PlayerLayout.Lead) -> CGSize {
+            layout.content(for: CGSize(width: old.width + dx, height: old.height + dy), lead: lead, most: CGSize(width: 9999, height: 9999))
+        }
+        expect(drag(-40, 0, .width) == layout.content(width: 560), "the side of \(shape) leads")
+        expect(abs(drag(0, 60, .height).height - old.height - 60) <= ratio, "or its lower edge")
+        expect(drag(50, 0, .corner) == layout.content(width: 650) && drag(-50, 0, .corner) == old, "a corner reaches the pointer")
+        let whole = layout.content(for: screen, lead: .room, most: screen), endless = drag(9000, 0, .width)
+        expect(whole.width <= screen.width && whole.height <= screen.height, "\(shape) fits on the screen: \(whole)")
+        expect(layout.content(for: endless, lead: .width, most: screen) == whole, "and cannot be dragged past it")
+        let least = layout.content(for: .zero, lead: .corner, most: screen)
+        expect(least == layout.least && least.width >= PlayerLayout.narrowest && layout.picture(in: least).height >= PlayerLayout.lowest, "nor made too small: \(least)")
+    }
+}
+
+/// The picture used to have the window's corners for itself, and the bar lay over it.
+@MainActor
+func testWindowKeepsTheShape() async {
+    let player = Player(1), delegate = player.controller, window = player.window
+    func check(_ what: String) {
+        player.view.layoutSubtreeIfNeeded()
+        let picture = player.surface.frame, bar = player.chrome.frame, shape = player.surface.geometry.upright
+        expect(abs(picture.height - picture.width * CGFloat(shape.height) / CGFloat(shape.width)) <= 0.25, "no letterbox \(what): \(picture)")
+        expect(bar.maxY == picture.minY && bar.minY == 0 && picture.maxY == player.view.bounds.height && abs(bar.height - PlayerLayout.bar) <= 1,
+               "the bar is under the picture \(what): \(bar)")
+    }
+    check("at first")
+    /// Drags an edge or a corner the way macOS reports it.
+    func drag(_ dx: CGFloat, _ dy: CGFloat) {
+        let start = window.frame
+        delegate.windowWillStartLiveResize(Notification(name: NSWindow.willStartLiveResizeNotification))
+        for part in [0.3, 0.7, 1] {
+            let wanted = NSSize(width: start.width + (dx * part).rounded(), height: start.height + (dy * part).rounded())
+            window.setFrame(NSRect(origin: start.origin, size: delegate.windowWillResize(window, to: wanted)), display: false)
+            check("while dragged by \(dx), \(dy)")
+        }
+        delegate.windowDidEndLiveResize(Notification(name: NSWindow.didEndLiveResizeNotification))
+    }
+    player.resize(330)
+    let old = window.frame.size
+    drag(-31, 0)
+    expect(window.frame.width == old.width - 31, "the side follows the pointer")
+    drag(0, 57)
+    expect(window.frame.height != old.height, "so does the lower edge")
+    drag(23, 40)
+    drag(-500, -900)
+    let least = window.contentRect(forFrameRect: window.frame).size
+    expect(least.width == PlayerLayout.narrowest, "and it stops where the bar needs the room: \(least)")
+    delegate.handle(.rotation(1))
+    expect(player.surface.bounds.width > player.surface.bounds.height, "it turns with the device")
+    check("in landscape")
+    window.setContentSize(NSSize(width: 600, height: 700))
+    await pause(0.6)
+    check("after macOS gave it another size")
+    let content = window.contentRect(forFrameRect: window.frame).size
+    expect(content.width <= 600 && content.width > 598, "and it stays in the room it was given: \(content)")
+    player.controller.close()
+}
+
+/// In full screen the picture has the screen, and the bar comes when the pointer is near.
+@MainActor
+func testBarInFullScreen() async {
+    let player = Player(1), view = player.view
+    view.isPointerless = { false }
+    let note = Notification(name: NSWindow.willEnterFullScreenNotification)
+    player.controller.windowWillEnterFullScreen(note)
+    player.window.setContentSize(NSSize(width: 1200, height: 750))
+    view.layoutSubtreeIfNeeded()
+    expect(player.surface.frame == view.bounds && player.chrome.frame.minY == 0, "the bar lies over the picture")
+    await pause(2)
+    expect(!player.chrome.isHidden, "it stays while there is no picture")
+    player.controller.timer?.invalidate()
+    view.keepsBar = false
+    await pause(2)
+    expect(player.chrome.isHidden, "then it hides")
+    view.pointerMoved(to: NSPoint(x: 600, y: 300))
+    expect(player.chrome.isHidden, "and does not come for every move")
+    view.pointerMoved(to: NSPoint(x: 600, y: 10))
+    expect(!player.chrome.isHidden, "but for one near it")
+    view.pointerMoved(to: NSPoint(x: 600, y: 300))
+    await pause(1)
+    view.pointerMoved(to: NSPoint(x: 600, y: 20))
+    await pause(1)
+    expect(!player.chrome.isHidden, "coming back in time keeps it")
+    player.controller.windowWillExitFullScreen(note)
+    player.controller.windowDidExitFullScreen(note)
+    await pause(2)
+    expect(!player.chrome.isHidden && player.chrome.alphaValue == 1, "in a window it is always there")
+    player.controller.close()
+}
+
+/// Buttons count from the top, so the menus that were to open above the bar opened below it.
+@MainActor
+func testMenusOpenUpwards() {
+    let player = Player(1)
+    player.resize(700)
+    for button in player.shown {
+        for size in [NSSize(width: 180, height: 90), NSSize(width: 240, height: 400)] {
+            let top = button.convert(PlayerChrome.place(of: size, above: button), to: nil), edge = button.convert(button.bounds, to: nil).maxY
+            expect(top.y - size.height >= edge && top.y - size.height <= edge + 10, "a menu ends just above \(button.accessibilityLabel() ?? "a button"): \(top.y - size.height), \(edge)")
+        }
+    }
+    player.controller.close()
+}
+
+/// Closing the editor used to make the keys play without a word, whatever was chosen before.
+@MainActor
+func testKeysPlayOrType() {
+    let player = Player(1), controller = player.controller
+    let file = GawportPaths.keymapFile("gawport_1")
+    func edit(_ change: (KeymapDraft) -> Void = { _ in }) {
+        controller.toggleControlsEditor()
+        player.surface.draft.map(change)
+        controller.toggleControlsEditor()
+    }
+    expect(!player.showsPlay && !player.surface.keysPlay, "a new device has no controls, so keys type")
+    edit { draft in
+        expect(!player.chrome.hasControls, "the bar does not ask to pick one of none")
+        draft.add(.stick)
+        expect(player.chrome.hasControls, "but does once there is one")
+        draft.removeAll()
+    }
+    edit()
+    expect(!player.showsPlay && !FileManager.default.fileExists(atPath: file.path), "a look into the editor changes nothing")
+
+    player.click(play: true)
+    expect(player.surface.isEditingControls && !player.showsPlay, "without controls, asking to play leads to the editor")
+    player.surface.draft?.add(.button)
+    player.surface.draft?.bind("k")
+    controller.toggleControlsEditor()
+    expect(player.showsPlay && player.surface.keysPlay, "the first controls make the keys play")
+    func texts(in view: NSView) -> [String] { ((view as? NSTextField).map { [$0.stringValue] } ?? []) + view.subviews.flatMap(texts) }
+    expect(texts(in: player.view).contains { $0.hasPrefix("Keys now play") }, "and it is said: \(texts(in: player.view))")
+
+    player.click(play: false)
+    expect(!player.surface.keysPlay && !Keymap.load(app: nil, avd: "gawport_1").isOn, "a click makes them type, and that is kept")
+    edit { $0.add(.stick) }
+    expect(!player.showsPlay && !player.surface.keysPlay && player.surface.input.keymap.controls.count == 2, "editing leaves it that way")
+    controller.toggleKeys()
+    expect(player.showsPlay && player.surface.keysPlay, "the shortcut switches as well")
+
+    controller.handle(.typing(true))
+    expect(!player.showsPlay && !player.surface.keysPlay, "a text field in Android takes the keys")
+    controller.handle(.typing(false))
+    expect(player.showsPlay, "and gives them back")
+    edit { $0.removeAll() }
+    expect(!player.showsPlay && !player.surface.keysPlay, "without controls they type again")
+    controller.close()
+}
+
+/// A strip as high as the title bar stayed bright, and every control lay that much lower than it was drawn.
+@MainActor
+func testEditorCoversThePicture() {
+    let player = Player(1)
+    player.resize(360)
+    player.surface.input.keymap = Keymap(controls: [.init(.button, keys: ["k"], x: 0.25, y: 0.1)])
+    player.controller.toggleControlsEditor()
+    guard let editor = player.surface.editor, let draft = player.surface.draft else { return expect(false, "the editor opens") }
+    editor.layoutSubtreeIfNeeded()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2))
+    let picture = editor.bitmapImageRepForCachingDisplay(in: editor.bounds)!
+    editor.cacheDisplay(in: editor.bounds, to: picture)
+    let dimmed = [(1, 1), (picture.pixelsWide / 2, 1), (picture.pixelsWide - 2, picture.pixelsHigh - 2)].map { picture.colorAt(x: $0.0, y: $0.1)?.alphaComponent ?? 0 }
+    expect(dimmed.allSatisfy { $0 > 0.4 }, "all of the picture is dimmed: \(dimmed)")
+    draft.select(draft.keymap.controls[0].id, opens: true)
+    let caps = draft.openPlace ?? .zero
+    expect(abs(caps.midX - 90) < 1 && abs(caps.midY - 80) < 1 && caps.width >= 26 && caps.height >= 26, "caps lie where they touch: \(caps)")
+    player.controller.close()
+}
+
+@MainActor
+func testEditorWithoutAMouse() {
+    let player = Player(1)
+    player.surface.input.keymap = Keymap(controls: [.init(.button, keys: ["k"], x: 0.5, y: 0.5), .init(.button, keys: ["l"], x: 0.6, y: 0.5)])
+    player.controller.toggleControlsEditor()
+    guard let draft = player.surface.draft else { return expect(false, "the editor opens") }
+    player.press(48, "\t")
+    player.press(48, "\t")
+    expect(draft.selected == draft.keymap.controls[1].id, "Tab goes through the controls")
+    player.press(124, "\u{F703}")
+    expect(draft.keymap.controls[1].x > 0.6 && draft.keymap.controls[1].y == 0.5, "an arrow moves one")
+    player.press(49, " ")
+    expect(draft.isOpen, "Space opens its settings")
+    player.press(53, "\u{1B}")
+    expect(!draft.isOpen && draft.selected != nil, "Esc closes them")
+    player.press(51, "\u{7F}")
+    expect(draft.keymap.controls.count == 1 && draft.selected == nil, "Delete removes it")
+    draft.add(.button)
+    expect(draft.binding != nil, "a new one waits for its key")
+    player.press(36, "\r")
+    expect(!player.surface.isEditingControls, "Return is Done")
+    expect(draft.binding == nil, "and nothing waits for a key any more, which would swallow the next one")
+    player.controller.close()
+}
+
+/// The settings lay on the bar and on Done when their control was near it.
+@MainActor
+func testSettingsNeverCoverTheBar() {
+    let content = CGSize(width: 270, height: 230), screen = CGSize(width: 1512, height: 870), margin: CGFloat = 13
+    for picture in [CGSize(width: 1000, height: 450), CGSize(width: 533, height: 240), CGSize(width: 360, height: 800)] {
+        // At the bottom, at the top, and in the corner of the screen.
+        let tops = [32, screen.height - picture.height - PlayerLayout.bar], lefts = [0, 400, screen.width - picture.width]
+        for (left, top) in tops.flatMap({ top in lefts.map { ($0, top) } }) {
+            let around = CGRect(x: -left, y: -top, width: screen.width, height: screen.height)
+            for (x, y) in stride(from: 0.0, through: 1, by: 0.05).flatMap({ x in stride(from: 0.0, through: 1, by: 0.05).map { (x, $0) } }) {
+                let caps = CGRect(x: x * picture.width - 20, y: y * picture.height - 13, width: 40, height: 26)
+                let spot = SettingsSpot(for: content, at: caps, in: picture, on: around)
+                let body: CGRect
+                switch spot.edge {
+                case .minY: body = CGRect(x: spot.anchor.midX - content.width / 2, y: spot.anchor.minY - margin - content.height, width: content.width, height: content.height)
+                case .minX: body = CGRect(x: spot.anchor.minX - margin - content.width, y: max(spot.anchor.midY - content.height / 2, around.minY), width: content.width, height: content.height)
+                default: body = CGRect(x: spot.anchor.maxX + margin, y: max(spot.anchor.midY - content.height / 2, around.minY), width: content.width, height: content.height)
+                }
+                let bar = CGRect(x: 0, y: picture.height, width: picture.width, height: PlayerLayout.bar)
+                if body.intersects(bar) { expect(false, "\(x), \(y) in \(picture) at \(left), \(top) keeps the bar free: \(body)") }
+                if spot.edge == .minY, body.minY < around.minY { expect(false, "and has room above") }
+            }
+        }
+    }
+    func edge(_ x: Double, _ y: Double) -> NSRectEdge {
+        SettingsSpot(for: content, at: CGRect(x: x * 1000 - 13, y: y * 450 - 13, width: 26, height: 26), in: CGSize(width: 1000, height: 450),
+                     on: CGRect(x: -200, y: -200, width: 1512, height: 870)).edge
+    }
+    expect(edge(0.9, 0.8) == .minY && edge(0.1, 0.7) == .minY, "above a control in the bottom third")
+    expect(edge(0.9, 0.5) == .minX && edge(0.1, 0.5) == .maxX, "else towards the side with more room")
+}
+
+/// Whoever knows the keys can have the whole picture. They still have to work.
+@MainActor
+func testHiddenKeysStillPlay() {
+    let player = Player(1), surface = player.surface
+    expect(!player.has("Show Keys on the Game"), "without controls there is nothing to show")
+    player.controller.toggleControlsEditor()
+    surface.draft?.add(.button)
+    surface.draft?.bind("k")
+    player.controller.toggleControlsEditor()
+    expect(!surface.caps.isHidden && player.controller.controlsMenu().items.first { $0.title == "Show Keys on the Game" }?.state == .on, "keys are shown at first")
+    player.choose("Show Keys on the Game")
+    expect(surface.caps.isHidden && player.showsPlay, "they hide, and still play")
+    let touches = player.touches
+    player.press(40, "k")
+    expect(player.touches == touches + 2, "a hidden key touches the game: \(player.touches - touches)")
+    let kept = Keymap.load(app: nil, avd: "gawport_1")
+    expect(!kept.showsKeys && kept.controls.count == 1, "that is kept with the controls")
+    expect((try? JSONDecoder().decode(Keymap.self, from: Data(#"{"controls": []}"#.utf8)))?.showsKeys == true, "older files show them")
+    player.controller.toggleControlsEditor()
+    expect(surface.editor != nil, "the editor shows them all the same")
+    player.controller.toggleControlsEditor()
+    expect(surface.caps.isHidden, "and leaves the choice alone")
+    player.choose("Show Keys on the Game")
+    expect(!surface.caps.isHidden, "they come back")
+    player.controller.close()
+}
+
+/// Symbols that can be clicked have to be seen: they were pale grey on white.
+@MainActor
+func testBarIsReadable() {
+    let player = Player(1)
+    player.resize(700)
+    player.chrome.show(.running, detail: "")
+    for recording in [nil, Date()] {
+        player.chrome.setRecording(since: recording)
+        for look in [NSAppearance.Name.aqua, .darkAqua] {
+            for case let button as ChromeButton in player.shown {
+                let ratio = button.contentTintColor.map { contrast($0, .windowBackgroundColor, look) } ?? 0
+                expect(button.isEnabled && ratio >= 4.5, "\(button.accessibilityLabel() ?? "") on the bar in \(look.rawValue): \(ratio)")
+            }
+        }
+    }
+    player.chrome.setRecording(since: nil)
+    player.controller.close()
+}
+
+@MainActor
+func testRecordingIsSeen() {
+    let clocks = [0, 42, 59.6, 754, 3600, 4354].map(StatusMark.clock)
+    expect(clocks == ["0:00", "0:42", "1:00", "12:34", "1:00:00", "1:12:34"], "the time is told: \(clocks)")
 }

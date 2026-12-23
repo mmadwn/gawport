@@ -6,9 +6,10 @@ Emulator (qemu + gfxstream) over gRPC. Public repo.
 ## What
 
 - `GawportApp` — the app. `AppModel` holds what the main window shows and runs every operation, tracked
-  per instance; the views are SwiftUI. A player is AppKit: `PlayerWindow` (connection, window shape),
-  `PlayerSurface` (view), `FrameRenderer` (Metal). It is a library, so that tests can open its
-  windows; `GawportMain` starts it.
+  per instance; the views are SwiftUI. A player is AppKit: `PlayerWindow` (connection, window shape by
+  `PlayerLayout`), `PlayerView` (the picture and the bar under it), `PlayerSurface` (the picture with
+  `Keycaps` and `KeymapEditor` over it), `PlayerChrome` (the bar), `FrameRenderer` (Metal). It is a
+  library, so that tests can open its windows; `GawportMain` starts it.
   `Brand.swift` holds every colour, type style and measure of the brand; `Port` and `DeviceFrame` are its
   parts. Screens use those names, never a value of their own.
 - `gawport` — CLI over the same core. Unknown or malformed arguments are errors.
@@ -40,9 +41,10 @@ swift build -c release --product GawportApp
 ```
 
 `GawportTests` runs `gawport` against a throwaway home and a stand-in engine (`Sandbox`), so fixes in
-the core get a check there. `WindowTests` opens real player windows without showing them. A change to
-a screen gets a look at its pictures from `GawportGallery`; a new state of a screen gets a scene. What a
-player shows still has to be seen in the running app.
+the core get a check there. `WindowTests` opens real player windows without showing them, in a
+throwaway home as well. A change to a screen gets a look at its pictures from `GawportGallery`; a new
+state of a screen gets a scene. A popover only exists on a screen, so the windows of those scenes
+stand behind the desktop for a moment. What a player shows still has to be seen in the running app.
 
 ## Rules that cost
 
