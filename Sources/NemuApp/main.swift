@@ -102,6 +102,7 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
     private var apps: [String] = []
     private let queue = DispatchQueue(label: "com.mmadwn.nemu.adb")
     private var previewBusy = false
+    private var probeBusy = false
     private var stoppingId: String?
     private var stopStartedAt: Date?
     private var lastTrash: Engine.TrashRecord?
@@ -433,6 +434,7 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
         preview.image = nil
         previewPlaceholder.stringValue = "Stopped"
         previewPlaceholder.isHidden = false
+        apps = []
         appsTable.reloadData()
         appsTitle.stringValue = "Apps"
         appsEmpty.isHidden = false
@@ -462,10 +464,10 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
         preview.image = nil
         previewPlaceholder.stringValue = inst.isRunning ? "No preview yet" : "Stopped"
         previewPlaceholder.isHidden = false
-        if !inst.isRunning {
-            statusLabel.stringValue = LifecycleStore.shared.snapshot(inst.avdName).statusLine()
-            return
-        }
+        let life = LifecycleStore.shared.snapshot(inst.avdName)
+        setStatus(inst.isRunning && life.phase == .stopped ? "running · \(inst.serial)"
+                                                           : life.statusLine())
+        guard inst.isRunning else { return }
         refreshAppsIfBooted(inst)
         refreshPreview(inst)
     }
@@ -591,6 +593,12 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
     private func setStatus(_ text: String, hold: TimeInterval = 0) {
         statusLabel.stringValue = text
         statusHoldUntil = hold > 0 ? Date().addingTimeInterval(hold) : nil
+    }
+
+    /// Operations outlive a selection change; name the instance once it is no
+    /// longer the one on screen.
+    private func setResult(_ text: String, for inst: Instance) {
+        setStatus(listModel.isSelected(inst.id) ? text : "\(inst.name): \(text)", hold: 4)
     }
 
     private func startOperation(_ name: String) {
@@ -819,7 +827,7 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
                 self.finishOperation()
                 switch result {
                 case .success:
-                    self.setStatus("deleted snapshot \(name)", hold: 4)
+                    self.setResult("deleted snapshot \(name)", for: inst)
                 case .failure(let error):
                     self.alert("Delete snapshot failed", error.localizedDescription)
                 }
@@ -856,7 +864,7 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
                 self.finishOperation()
                 switch result {
                 case .success:
-                    self.setStatus("saved snapshot \(name)", hold: 4)
+                    self.setResult("saved snapshot \(name)", for: live)
                 case .failure(let error):
                     self.alert("Snapshot failed", error.localizedDescription)
                 }
@@ -946,10 +954,11 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
                 let ok = adb?.waitForBootBlocking(timeout: 240) ?? false
                 DispatchQueue.main.async {
                     self.stopSpinner()
+                    self.updateColdButton()
+                    guard self.listModel.isSelected(inst.id) else { return }
                     self.statusLabel.stringValue = ok ? "running · \(inst.serial)" : "boot timeout"
                     self.refreshAppsIfBooted(inst)
                     self.refreshPreview(inst)
-                    self.updateColdButton()
                 }
             }
         } catch {
@@ -979,7 +988,7 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
             bootButton.toolTip = "Cancel before the files are removed"
             let name = inst.name
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                let deleted = (try? Engine.delete(inst, progress: { phase in
+                let result = Result { try Engine.delete(inst, progress: { phase in
                     DispatchQueue.main.async {
                         guard let self, self.activeOp == "deleting \(name)" else { return }
                         self.opPhase = phase
@@ -991,12 +1000,12 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
                     }
                 }, shouldCancel: { [weak self] in
                     self?.shouldCancelDelete() ?? false
-                }))
+                }) }
                 DispatchQueue.main.async {
                     guard let self else { return }
                     self.finishOperation()
                     self.bootButton.toolTip = nil
-                    if let record = deleted {
+                    if let record = try? result.get() {
                         self.lastTrash = record
                         self.undoButton.isHidden = false
                         self.undoButton.isEnabled = true
@@ -1008,14 +1017,19 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
                         }
                         self.undoTimer = timer
                         RunLoop.main.add(timer, forMode: .common)
-                        self.setStatus("deleted \(name)", hold: 4)
                         self.refreshList()
+                        self.setStatus("deleted \(name)", hold: 4)
                     } else {
                         self.refreshList()
                         if let live = InstanceStore.shared.get(inst.id) {
                             self.select(live)
                         }
-                        self.setStatus("delete cancelled", hold: 4)
+                        if case .failure(let error) = result {
+                            self.setStatus("delete failed", hold: 4)
+                            self.alert("Delete failed", error.localizedDescription)
+                        } else {
+                            self.setStatus("delete cancelled", hold: 4)
+                        }
                     }
                 }
             }
@@ -1062,19 +1076,24 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
         statusLabel.stringValue = "restoring…"
         undoButton.isEnabled = false
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let restored = (try? Engine.restore(record)) ?? false
+            let result = Result { try Engine.restore(record) }
             DispatchQueue.main.async {
                 guard let self else { return }
-                if restored {
+                switch result {
+                case .success(true):
                     self.clearUndo()
                     self.refreshList()
                     if let live = InstanceStore.shared.get(record.instance.id) {
                         self.select(live)
                     }
                     self.setStatus("restored \(record.instance.name)", hold: 4)
-                } else {
+                case .success(false):
                     self.undoButton.isEnabled = true
                     self.setStatus("restore failed: instance already exists", hold: 4)
+                case .failure(let error):
+                    self.undoButton.isEnabled = true
+                    self.setStatus("restore failed", hold: 4)
+                    self.alert("Restore failed", error.localizedDescription)
                 }
             }
         }
@@ -1106,7 +1125,7 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
                 let text = result.contains("Success")
                     ? "installed \(url.lastPathComponent)"
                     : result.trimmingCharacters(in: .whitespacesAndNewlines)
-                self.setStatus(text, hold: 4)
+                self.setResult(text, for: inst)
                 self.refreshAppsIfBooted(inst)
             }
         }
@@ -1173,12 +1192,7 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
             renderDetail(inst)
             if !inst.isRunning { return }
         }
-        if inst.isRunning {
-            let booted = tick % 3 == 0 ? (Engine.adb(inst)?.isBooted() ?? false) : false
-            LifecycleStore.shared.observe(inst.avdName, running: true,
-                                           grpcOpen: Engine.grpcReady(inst),
-                                           booted: booted)
-        }
+        if inst.isRunning { probeLifecycle(inst, askAdb: tick % 3 == 0) }
         let life = LifecycleStore.shared.snapshot(inst.avdName)
         switch life.phase {
         case .spawning, .booting, .failed:
@@ -1192,12 +1206,29 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
         if live.isRunning && tick % 15 == 0 { refreshAppsIfBooted(live) }
     }
 
+    private func probeLifecycle(_ inst: Instance, askAdb: Bool) {
+        guard !probeBusy else { return }
+        probeBusy = true
+        DispatchQueue.global(qos: .utility).async {
+            let booted = askAdb && Engine.adb(inst)?.isBooted() == true
+            let grpcOpen = Engine.grpcReady(inst)
+            DispatchQueue.main.async {
+                self.probeBusy = false
+                // A stop that began during the probe owns the phase now.
+                guard self.activeOp == nil, self.stoppingId != inst.id, inst.isRunning else { return }
+                LifecycleStore.shared.observe(inst.avdName, running: true,
+                                               grpcOpen: grpcOpen, booted: booted)
+            }
+        }
+    }
+
     private func refreshAppsIfBooted(_ inst: Instance) {
         guard inst.isRunning, let adb = Engine.adb(inst) else { return }
         queue.async {
             guard adb.isBooted() else { return }
             let pkgs = (try? adb.thirdPartyPackages()) ?? []
             DispatchQueue.main.async {
+                guard self.listModel.isSelected(inst.id) else { return }
                 self.apps = pkgs
                 self.appsTable.reloadData()
                 self.appsTitle.stringValue = pkgs.isEmpty ? "Apps" : "Apps · \(pkgs.count)"
@@ -1219,6 +1250,8 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
         queue.async {
             let data = try? adb.screenshotPNG()
             DispatchQueue.main.async {
+                self.previewBusy = false
+                guard self.listModel.isSelected(inst.id) else { return }
                 if let data, let image = NSImage(data: data) {
                     self.preview.image = image
                     self.previewPlaceholder.isHidden = true
@@ -1229,7 +1262,6 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
                     self.previewPlaceholder.stringValue = "No preview yet"
                     self.previewPlaceholder.isHidden = false
                 }
-                self.previewBusy = false
             }
         }
     }

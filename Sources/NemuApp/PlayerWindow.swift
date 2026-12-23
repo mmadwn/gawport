@@ -33,11 +33,9 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
 
     init(instance: Instance) {
         self.instance = instance
-        let display = Self.displaySize(Engine.adb(instance))
-            ?? (width: instance.width, height: instance.height)
-        lastDisplaySize = (display.width, display.height)
+        lastDisplaySize = (instance.width, instance.height)
         let width: CGFloat = 400
-        let height = (width * CGFloat(display.height) / CGFloat(max(display.width, 1))).rounded()
+        let height = (width * CGFloat(instance.height) / CGFloat(max(instance.width, 1))).rounded()
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: width, height: height),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -56,8 +54,8 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         window.acceptsMouseMovedEvents = true
         surface.deviceWidth = instance.width
         surface.deviceHeight = instance.height
-        surface.logicalWidth = display.width
-        surface.logicalHeight = display.height
+        surface.logicalWidth = instance.width
+        surface.logicalHeight = instance.height
         surface.onToggleFullscreen = { [weak self] in self?.toggleFullscreen() }
         surface.isFullscreenActive = { [weak self] in
             self?.window?.styleMask.contains(.fullScreen) ?? false
@@ -149,6 +147,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
                 + (self.fps > 0 ? "\(self.fps) fps" : "idle")
             self.chrome?.update(detail: detail, streaming: self.surface.hasFrame)
         }
+        refreshDisplaySize()
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -300,7 +299,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     /// Logical display size. `wm size` reports an override while the instance
     /// runs in the landscape preset, so prefer it over the physical panel.
     static func displaySize(_ adb: Adb?) -> (width: Int, height: Int)? {
-        guard let adb, let out = try? adb.shell("wm size") else { return nil }
+        guard let adb, let out = try? adb.shell("wm size", timeout: Adb.probeTimeout) else { return nil }
         var physical: (width: Int, height: Int)?
         var override: (width: Int, height: Int)?
         for line in out.split(separator: "\n") {
@@ -320,7 +319,8 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     private func refreshDisplayRotation() {
         guard let adb else { return }
         rotationQueue.async { [weak self] in
-            guard let out = try? adb.shell("dumpsys window | grep -m1 'Display{#0'"),
+            guard let out = try? adb.shell("dumpsys window | grep -m1 'Display{#0'",
+                                           timeout: Adb.probeTimeout),
                   let match = out.range(of: "ROTATION_\\d+", options: .regularExpression) else {
                 return
             }

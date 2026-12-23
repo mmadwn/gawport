@@ -18,6 +18,7 @@ public enum NemuError: LocalizedError {
     case failed(String)
     case notBooted
     case alreadyRunning
+    case timedOut(String, TimeInterval)
 
     public var errorDescription: String? {
         switch self {
@@ -26,17 +27,21 @@ public enum NemuError: LocalizedError {
         case .failed(let msg): return msg
         case .notBooted: return "Instance is not booted yet."
         case .alreadyRunning: return "Instance is already running."
+        case .timedOut(let tool, let limit): return "\(tool) did not finish within \(Int(limit)) s."
         }
     }
 }
 
 public enum Shell {
+    /// `timeout` is opt-in: install and avdmanager have no useful upper bound.
+    /// A command that exceeds it is killed and `NemuError.timedOut` is thrown.
     @discardableResult
     public static func run(
         _ exe: URL,
         _ args: [String],
         env: [String: String] = [:],
-        input: String? = nil
+        input: String? = nil,
+        timeout: TimeInterval? = nil
     ) throws -> CommandResult {
         let p = Process()
         p.executableURL = exe
@@ -44,38 +49,70 @@ public enum Shell {
         if !env.isEmpty {
             p.environment = ProcessInfo.processInfo.environment.merging(env) { _, new in new }
         }
-        let out = Pipe(), err = Pipe()
-        p.standardOutput = out
-        p.standardError = err
         if let input {
             let inp = Pipe()
             p.standardInput = inp
             inp.fileHandleForWriting.write(Data(input.utf8))
             try? inp.fileHandleForWriting.close()
         }
-        try p.run()
-        p.waitUntilExit()
-        let outData = out.fileHandleForReading.readDataToEndOfFile()
-        let errData = err.fileHandleForReading.readDataToEndOfFile()
+        let (out, err) = try capture(p, timeout: timeout)
         return CommandResult(
             status: p.terminationStatus,
-            out: String(decoding: outData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines),
-            err: String(decoding: errData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            out: String(decoding: out, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines),
+            err: String(decoding: err, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         )
     }
 
-    public static func data(_ exe: URL, _ args: [String]) throws -> Data {
+    public static func data(_ exe: URL, _ args: [String], timeout: TimeInterval? = nil) throws -> Data {
         let p = Process()
         p.executableURL = exe
         p.arguments = args
+        return try capture(p, timeout: timeout).out
+    }
+
+    /// Runs `p` to its end and returns both streams. They are read while it
+    /// runs: a process blocks once a pipe buffer is full and then never exits.
+    private static func capture(_ p: Process, timeout: TimeInterval?) throws -> (out: Data, err: Data) {
         let out = Pipe(), err = Pipe()
         p.standardOutput = out
         p.standardError = err
+        let exited = DispatchSemaphore(value: 0)
+        p.terminationHandler = { _ in exited.signal() }
+        // Boot polling runs hundreds of commands inside one autorelease pool.
+        defer {
+            try? out.fileHandleForReading.close()
+            try? err.fileHandleForReading.close()
+        }
         try p.run()
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        _ = err.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
-        return data
+        let deadline = timeout.map { DispatchTime.now() + $0 } ?? .distantFuture
+        guard let streams = drain([out.fileHandleForReading, err.fileHandleForReading], until: deadline),
+              exited.wait(timeout: deadline) == .success else {
+            if p.isRunning { kill(p.processIdentifier, SIGKILL) }
+            throw NemuError.timedOut(p.executableURL?.lastPathComponent ?? "command", timeout ?? 0)
+        }
+        return (streams[0], streams[1])
+    }
+
+    /// Reads every handle to its end, or returns nil once the deadline passes.
+    private static func drain(_ handles: [FileHandle], until deadline: DispatchTime) -> [Data]? {
+        var streams = handles.map { _ in Data() }
+        var fds = handles.map { pollfd(fd: $0.fileDescriptor, events: Int16(POLLIN), revents: 0) }
+        var buffer = [UInt8](repeating: 0, count: 65_536)
+        while fds.contains(where: { $0.fd >= 0 }) {
+            let now = DispatchTime.now()
+            guard now < deadline else { return nil }
+            let left = (deadline.uptimeNanoseconds - now.uptimeNanoseconds) / 1_000_000 + 1
+            guard poll(&fds, nfds_t(fds.count), Int32(clamping: left)) > 0 else { continue }
+            for i in fds.indices where fds[i].fd >= 0 && fds[i].revents != 0 {
+                let count = read(fds[i].fd, &buffer, buffer.count)
+                if count > 0 {
+                    streams[i].append(contentsOf: buffer[..<count])
+                } else if count == 0 || errno != EINTR {
+                    fds[i].fd = -1  // poll skips negative descriptors
+                }
+            }
+        }
+        return streams
     }
 }
 

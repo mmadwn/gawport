@@ -94,6 +94,8 @@ func testInstanceListModel() {
     expect(model.selectedID == "2" && changes == 2, "select moves the shared selection")
     model.select("2")
     expect(changes == 2, "selecting the same id does not notify")
+    expect(model.isSelected("2") && !model.isSelected("1"),
+           "a result for the previous selection is not current")
 
     model.reload()
     expect(model.selectedID == "2", "reload keeps a valid selection")
@@ -105,6 +107,7 @@ func testInstanceListModel() {
     list = []
     model.reload()
     expect(model.selectedID == nil && model.selected == nil, "reload clears selection when empty")
+    expect(!model.isSelected("1"), "a result for a removed instance is not current")
 
     model.select("missing")
     expect(model.selectedID == "missing" && model.selected == nil, "missing selection resolves to nil")
@@ -146,6 +149,143 @@ func testAdbParsing() {
     expect(Adb.packageNames(from: out) == ["com.a", "com.b", "com.z"],
            "pm output: CRLF, blanks, whitespace, sorted")
     expect(Adb.packageNames(from: "\n\n").isEmpty, "empty pm output")
+}
+
+func testShell() {
+    let sh = URL(fileURLWithPath: "/bin/sh")
+    func run(_ script: String, timeout: TimeInterval? = nil) throws -> CommandResult {
+        try Shell.run(sh, ["-c", script], timeout: timeout)
+    }
+    func timesOut(_ script: String) -> Bool {
+        do {
+            _ = try run(script, timeout: 0.3)
+            return false
+        } catch NemuError.timedOut {
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    let failed = try? run("echo out; echo no >&2; exit 3")
+    expect(failed?.status == 3 && failed?.ok == false, "exit status is reported")
+    expect(failed?.out == "out" && failed?.err == "no", "streams stay separate")
+    let echoed = try? Shell.run(URL(fileURLWithPath: "/bin/cat"), [], input: "no\n")
+    expect(echoed?.out == "no", "input reaches the command")
+    expect((try? run("sleep 1; echo done"))?.out == "done", "no limit unless one is given")
+
+    let fill = "head -c 300000 /dev/zero | tr '\\0' a"
+    let big = try? run("\(fill); \(fill) >&2", timeout: 20)
+    expect(big?.out.count == 300_000 && big?.err.count == 300_000,
+           "output larger than the pipe buffer is complete")
+    expect((try? Shell.data(sh, ["-c", "\(fill) >&2; printf png"], timeout: 20)) == Data("png".utf8),
+           "data survives a large error stream")
+
+    let started = Date()
+    expect(timesOut("exec sleep 5"), "a silent command stops at the limit")
+    expect(timesOut("exec yes"), "endless output stops at the limit")
+    expect(timesOut("sleep 5 & exit 0"), "a child holding the pipe does not outlast the limit")
+    expect(Date().timeIntervalSince(started) < 4, "the limit is enforced promptly")
+
+    let pidFile = FileManager.default.temporaryDirectory
+        .appendingPathComponent("nemu-pid-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: pidFile) }
+    expect(timesOut("echo $$ > '\(pidFile.path)'; exec sleep 5"), "the pid probe times out")
+    let pid = (try? String(contentsOf: pidFile, encoding: .utf8))
+        .flatMap { Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) } ?? 0
+    Thread.sleep(forTimeInterval: 0.2)
+    expect(pid > 0 && kill(pid, 0) != 0, "a timed-out command is killed")
+}
+
+func testRunningEnginePid() {
+    // A shell that only carries an engine-like command line.
+    let name = "nemu_\(UUID().uuidString)"
+    let engine = Process()
+    engine.executableURL = URL(fileURLWithPath: "/bin/sh")
+    engine.arguments = ["-c", "read _", "qemu-system-aarch64", "-avd", "\(name)2", "-port", "1"]
+    let input = Pipe()
+    engine.standardInput = input
+    guard (try? engine.run()) != nil else { return expect(false, "the stand-in engine starts") }
+    defer {
+        try? input.fileHandleForWriting.close()
+        engine.waitUntilExit()
+    }
+    expect(Engine.runningEnginePid("\(name)2") == engine.processIdentifier, "a running engine is found")
+    expect(Engine.runningEnginePid(name) == nil, "an instance does not match a longer name")
+}
+
+/// Leaves the process pointed at a throwaway home without adb, so run it last.
+func testDelete() {
+    let fm = FileManager.default
+    let home = fm.temporaryDirectory.appendingPathComponent("nemu-home-\(UUID().uuidString)")
+    defer { try? fm.removeItem(at: home) }
+    try? fm.createDirectory(at: home, withIntermediateDirectories: true)
+    let env = ["CFFIXED_USER_HOME": home.path, "ANDROID_SDK_ROOT": home.path]
+    for (key, value) in env { setenv(key, value, 1) }
+    guard fm.homeDirectoryForCurrentUser.path == home.path,
+          [NemuPaths.instances, NemuPaths.logs, NemuPaths.avdRoot, Sdk.adb]
+              .allSatisfy({ $0?.path.hasPrefix(home.path) == true }) else {
+        expect(false, "paths are redirected to the throwaway home")
+        return
+    }
+
+    let store = InstanceStore.shared
+    func instance(_ id: String, withFiles: Bool = true) -> Instance {
+        let avd = "nemu_test-\(UUID().uuidString)"
+        let inst = Instance(id: id, name: avd, avdName: avd, port: 5690,
+                            cores: 4, memoryMB: 4096, width: 720, height: 1600, dpi: 320,
+                            systemImage: "img", device: "phone",
+                            createdAt: Date(timeIntervalSince1970: 0), lastPid: 0)
+        if withFiles {
+            try? fm.createDirectory(at: inst.avdDir, withIntermediateDirectories: true)
+            try? Data().write(to: inst.avdIni)
+        }
+        store.upsert(inst)
+        return inst
+    }
+    func fails(_ body: () throws -> Void) -> Bool {
+        do { try body(); return false } catch { return true }
+    }
+
+    let broken = instance("1", withFiles: false)
+    expect(fails { try Engine.delete(broken) } && store.get("1") != nil,
+           "a failed delete throws and keeps the instance")
+
+    let kept = instance("2")
+    var record: Engine.TrashRecord?
+    expect(!fails { record = try Engine.delete(kept, shouldCancel: { true }) } && record == nil,
+           "a cancelled delete returns no record")
+    expect(store.get("2") != nil && fm.fileExists(atPath: kept.avdDir.path),
+           "a cancelled delete keeps the instance and its files")
+
+    record = try? Engine.delete(kept)
+    expect(store.get("2") == nil && !fm.fileExists(atPath: kept.avdDir.path)
+           && record.map { fm.fileExists(atPath: $0.avdTrash.path) } == true,
+           "delete moves the AVD to the Trash")
+    if let record {
+        expect((try? Engine.restore(record)) == true && store.get("2") != nil
+               && fm.fileExists(atPath: kept.avdDir.path) && fm.fileExists(atPath: kept.avdIni.path),
+               "undo brings the instance and its files back")
+        expect((try? Engine.restore(record)) == false, "undo refuses to replace an existing instance")
+    }
+    if let again = try? Engine.delete(kept) {
+        try? fm.removeItem(at: again.avdTrash)
+        expect(fails { try Engine.restore(again) }, "undo without the Trash entry throws")
+    }
+
+    let nemuctl = Bundle.main.executableURL?.deletingLastPathComponent()
+        .appendingPathComponent("nemuctl") ?? home
+    func cli(_ args: String...) -> CommandResult? {
+        try? Shell.run(nemuctl, args, env: env, timeout: 30)
+    }
+    let refused = cli("delete", broken.name)
+    expect(refused?.status == 1 && refused?.out == ""
+           && refused?.err.hasPrefix("delete failed: ") == true,
+           "nemuctl reports a failed delete and exits 1")
+    let fine = instance("3")
+    let deleted = cli("delete", fine.name)
+    expect(deleted?.status == 0 && deleted?.out == "deleted \(fine.name)"
+           && !fm.fileExists(atPath: fine.avdDir.path), "nemuctl deletes and exits 0")
 }
 
 func testKeymap() {
@@ -231,6 +371,9 @@ testInstanceListModel()
 testPresets()
 testSnapshotInfo()
 testAdbParsing()
+testShell()
+testRunningEnginePid()
+testDelete()
 
 print("\(checks) checks, \(failures) failure(s)")
 if failures > 0 { exit(1) }

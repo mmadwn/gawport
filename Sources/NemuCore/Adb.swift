@@ -1,6 +1,10 @@
 import Foundation
 
 public struct Adb {
+    /// Limit for the commands the GUI repeats on a timer, so a hung adb cannot
+    /// hold a queue for good.
+    public static let probeTimeout: TimeInterval = 15
+
     public let exe: URL
     public let serial: String
 
@@ -12,20 +16,21 @@ public struct Adb {
 
     private func base(_ args: [String]) -> [String] { ["-s", serial] + args }
 
-    public func run(_ args: [String]) throws -> CommandResult {
-        try Shell.run(exe, base(args))
+    public func run(_ args: [String], timeout: TimeInterval? = nil) throws -> CommandResult {
+        try Shell.run(exe, base(args), timeout: timeout)
     }
 
-    public func shell(_ command: String) throws -> String {
-        try run(["shell", command]).out
+    public func shell(_ command: String, timeout: TimeInterval? = nil) throws -> String {
+        try run(["shell", command], timeout: timeout).out
     }
 
-    public func shellData(_ command: String) throws -> Data {
-        try Shell.data(exe, base(["exec-out", command]))
+    public func shellData(_ command: String, timeout: TimeInterval? = nil) throws -> Data {
+        try Shell.data(exe, base(["exec-out", command]), timeout: timeout)
     }
 
     public func isBooted() -> Bool {
-        guard let r = try? run(["shell", "getprop", "sys.boot_completed"]) else { return false }
+        guard let r = try? run(["shell", "getprop", "sys.boot_completed"],
+                               timeout: Self.probeTimeout) else { return false }
         return r.out.trimmingCharacters(in: .whitespacesAndNewlines) == "1"
     }
 
@@ -48,7 +53,7 @@ public struct Adb {
     }
 
     public func screenshotPNG() throws -> Data {
-        try shellData("screencap -p")
+        try shellData("screencap -p", timeout: Self.probeTimeout)
     }
 
     public func install(apk: URL) throws -> CommandResult {
@@ -56,7 +61,7 @@ public struct Adb {
     }
 
     public func thirdPartyPackages() throws -> [String] {
-        try Self.packageNames(from: shell("pm list packages -3"))
+        try Self.packageNames(from: shell("pm list packages -3", timeout: Self.probeTimeout))
     }
 
     /// Parses `pm list packages` output: one `package:<name>` per line, LF or

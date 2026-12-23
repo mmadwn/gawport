@@ -35,6 +35,9 @@ public final class InstanceListModel {
         return instances.first { $0.id == selectedID }
     }
 
+    /// Results that arrive later belong on screen only while this holds.
+    public func isSelected(_ id: String) -> Bool { selectedID == id }
+
     public func rowIndex(of id: String) -> Int? {
         instances.firstIndex { $0.id == id }
     }
