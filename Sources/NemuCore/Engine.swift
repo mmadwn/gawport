@@ -33,8 +33,9 @@ public enum Engine {
 
     public static let playImage = "system-images;android-36.1;google_apis_playstore;arm64-v8a"
 
+    /// Creates an AVD. With a `device`, its screen replaces the one in `hardware`.
     public static func create(name: String, hardware: InstancePreferences = .standard, driver: GraphicsDriver = .automatic,
-                              systemImage: String = playImage, device: String = "medium_phone") throws -> Instance {
+                              systemImage: String = playImage, device: String? = nil) throws -> Instance {
         let name = try validName(name)
         try hardware.validate()
         try NemuPaths.ensure()
@@ -59,7 +60,7 @@ public enum Engine {
 
         let result = try Shell.run(
             avdmanager,
-            ["create", "avd", "-n", avdName, "-k", systemImage, "-d", device],
+            ["create", "avd", "-n", avdName, "-k", systemImage, "-d", device ?? "medium_phone"],
             env: ["JAVA_HOME": javaHome.path],
             input: "no\n"
         )
@@ -81,11 +82,16 @@ public enum Engine {
         cfg["avd.id"] = avdName
         cfg["avd.name"] = avdName
         cfg["avd.ini.displayname"] = name
+        var hardware = hardware
+        if device != nil, let width = cfg["hw.lcd.width"].flatMap(Int.init), let height = cfg["hw.lcd.height"].flatMap(Int.init),
+           let dpi = cfg["hw.lcd.density"].flatMap(Int.init) {
+            (hardware.width, hardware.height, hardware.dpi) = (width, height, dpi)
+        }
         hardware.write(to: &cfg)
         cfg["hw.gpu.enabled"] = "yes"
         cfg["hw.gpu.mode"] = "host"
         cfg["hw.keyboard"] = "yes"
-        cfg["PlayStore.enabled"] = "true"
+        cfg["PlayStore.enabled"] = SystemImage(id: systemImage)?.hasPlayStore == false ? "no" : "true"
         cfg["disk.dataPartition.size"] = "8G"
         cfg["fastboot.forceColdBoot"] = "no"
         cfg["fastboot.forceFastBoot"] = "yes"
@@ -100,7 +106,7 @@ public enum Engine {
             id: id, name: name, avdName: avdName, port: port,
             cores: hardware.cores, memoryMB: hardware.memoryMB,
             width: hardware.width, height: hardware.height, dpi: hardware.dpi,
-            systemImage: systemImage, device: device,
+            systemImage: systemImage, device: device ?? "medium_phone",
             createdAt: Date(), lastPid: 0, graphicsDriver: driver
         )
         InstanceStore.shared.add(instance)
@@ -187,6 +193,9 @@ public enum Engine {
             args.append(contentsOf: ["-snapshot", snapshot])
         }
         if headless { args.append("-no-window") }
+        // Both go through the Mac's own permission prompt on first use.
+        if instance.usesMacCamera == true { args += ["-camera-back", "webcam0", "-camera-front", "webcam0"] }
+        if instance.usesMacMicrophone == true { args.append("-allow-host-audio") }
         // Audio shares the host device through QEMU's CoreAudio backend; the
         // guest goldfish audio device is enabled by hw.audioOutput/Input.
         if ProcessInfo.processInfo.environment["NEMU_NO_AUDIO"] == "1" { args.append("-no-audio") }

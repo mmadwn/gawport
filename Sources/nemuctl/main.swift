@@ -7,7 +7,9 @@ let usage = """
 nemuctl — Android emulator instance manager
 
   nemuctl list
-  nemuctl create <name> [hardware]
+  nemuctl create <name> [hardware] [--image ID] [--device ID]
+  nemuctl images                  Android images installed on this Mac
+  nemuctl devices                 phones and tablets to choose from
   nemuctl config <name> [hardware] [--preset NAME]
       hardware: --cores N --ram MB --width W --height H --dpi D --hz 60|90|120
                 --profile economy|balanced|high --driver automatic|kosmickrisp|moltenvk
@@ -29,6 +31,16 @@ nemuctl — Android emulator instance manager
   nemuctl fps <name> <package> <rate>|auto
   nemuctl free <name>             close background apps, clear app caches
   nemuctl eco <name> on|off       let it run only on what the Mac has to spare
+  nemuctl gps <name> <latitude> <longitude>
+  nemuctl battery <name> [<percent> [--charging]]
+  nemuctl shake <name>
+  nemuctl airplane <name> on|off
+  nemuctl proxy <name> <host:port>|off
+  nemuctl root <name> on|off      only on images without the Play Store
+  nemuctl camera <name> mac|test        from the next boot
+  nemuctl microphone <name> on|off      from the next boot
+  nemuctl send <name> <file>...   copy files to the guest's Downloads
+  nemuctl sync <name>             sync the shared folder once
   nemuctl tap <name> <x> <y> [--times N] [--every MS]
       x and y are fractions of the picture, from 0 to 1
   nemuctl macros
@@ -101,6 +113,13 @@ struct Arguments {
                              height: number("--height"), dpi: number("--dpi"), refreshRate: number("--hz"))
     }
 
+    /// "on" or "off".
+    mutating func isOn() throws -> Bool {
+        let text = try word("on or off")
+        guard ["on", "off"].contains(text) else { throw NemuError.failed("Say on or off, not “\(text)”.") }
+        return text == "on"
+    }
+
     mutating func choice<T: RawRepresentable & CaseIterable>(_ name: String, _: T.Type) throws -> T? where T.RawValue == String {
         guard let text = try option(name) else { return nil }
         guard let value = T(rawValue: text) else {
@@ -147,8 +166,9 @@ func run(_ command: String, _ args: inout Arguments) async throws {
         let base = try args.choice("--profile", PerformanceProfile.self)?.applied(to: .standard) ?? .standard
         let hardware = try SettingsRequest(explicit: args.hardware()).resolve(over: base).preferences
         let driver = try args.choice("--driver", GraphicsDriver.self) ?? .automatic
+        let image = try args.option("--image") ?? Engine.playImage, device = try args.option("--device")
         try args.finish()
-        let i = try Engine.create(name: name, hardware: hardware, driver: driver)
+        let i = try Engine.create(name: name, hardware: hardware, driver: driver, systemImage: image, device: device)
         print("created \(i.id) \(i.name) (\(i.avdName)), port \(i.port)")
 
     case "presets":
@@ -283,12 +303,85 @@ func run(_ command: String, _ args: inout Arguments) async throws {
         print("freed \(freed.memoryMB) MB of memory and \(freed.diskMB) MB of storage in \(instance.name)")
 
     case "eco":
-        let instance = try args.instance(), text = try args.word("on or off")
+        let instance = try args.instance(), isOn = try args.isOn()
         try args.finish()
-        guard ["on", "off"].contains(text) else { throw NemuError.failed("eco is on or off.") }
         guard instance.isRunning else { throw NemuError.failed("\(instance.name) is not running.") }
-        try Engine.setBackground(instance, text == "on")
-        print("eco \(text) for \(instance.name)")
+        try Engine.setBackground(instance, isOn)
+        print("eco \(isOn ? "on" : "off") for \(instance.name)")
+
+    case "images":
+        try args.finish()
+        for image in SystemImage.installed { print("\(image.id)\t\(image.allowsRoot ? "root" : "Play Store")") }
+
+    case "devices":
+        try args.finish()
+        for device in try DeviceModel.installed() { print("\(device.id)\t\(device.name)") }
+
+    case "gps":
+        let instance = try args.instance()
+        let place = try Coordinate(args.word("latitude") + " " + args.word("longitude"))
+        try args.finish()
+        try await EmulatorLink.use(instance) { try await $0.setLocation(place) }
+        print("\(instance.name) is at \(place.latitude), \(place.longitude)")
+
+    case "battery":
+        let instance = try args.instance(), isCharging = args.flag("--charging"), text = args.optionalWord()
+        try args.finish()
+        let battery = try await EmulatorLink.use(instance) { link in
+            if let text {
+                guard let level = Int(text) else { throw NemuError.failed("A battery level is a number, not “\(text)”.") }
+                try await link.setBattery(.init(level: level, isCharging: isCharging))
+            }
+            return try await link.battery()
+        }
+        print("\(battery.level)%\(battery.isCharging ? ", charging" : "")")
+
+    case "shake":
+        let instance = try args.instance()
+        try args.finish()
+        try await EmulatorLink.use(instance) { try await $0.shake() }
+
+    case "airplane":
+        let instance = try args.instance(), isOn = try args.isOn()
+        try args.finish()
+        try Actions.setAirplaneMode(instance, isOn)
+
+    case "proxy":
+        let instance = try args.instance(), text = try args.word("host:port or off")
+        try args.finish()
+        try Actions.setProxy(instance, text == "off" ? nil : text)
+        print("proxy: \(try Actions.proxy(instance) ?? "none")")
+
+    case "root":
+        let instance = try args.instance(), isOn = try args.isOn()
+        try args.finish()
+        try Actions.setRoot(instance, isOn)
+        print(isOn ? "adb shell is root" : "adb shell is a normal user")
+
+    case "camera":
+        let instance = try args.instance(), text = try args.word("mac or test")
+        try args.finish()
+        guard ["mac", "test"].contains(text) else { throw NemuError.failed("The camera is mac or test.") }
+        store.update(instance.id) { $0.usesMacCamera = text == "mac" }
+
+    case "microphone":
+        let instance = try args.instance(), isOn = try args.isOn()
+        try args.finish()
+        store.update(instance.id) { $0.usesMacMicrophone = isOn }
+
+    case "send":
+        let instance = try args.instance()
+        var files = [URL(fileURLWithPath: try args.word("file"))]
+        while let file = args.optionalWord() { files.append(URL(fileURLWithPath: file)) }
+        try args.finish()
+        try Actions.send(files, to: instance)
+        print("sent \(files.count) to Downloads")
+
+    case "sync":
+        let instance = try args.instance()
+        try args.finish()
+        let count = try SharedFolder.sync(instance)
+        print("\(count) changed; folder: \(SharedFolder.macFolder(of: instance).path)")
 
     case "tap":
         let instance = try args.instance(), x = try args.fraction("x"), y = try args.fraction("y")

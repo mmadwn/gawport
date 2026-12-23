@@ -3,7 +3,7 @@ import NemuCore
 
 /// Runs blocking work (adb, the engine, files) on its own thread, so it holds
 /// up neither the main thread nor Swift's small pool of concurrency threads.
-func background<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
+func offMain<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
     try await withCheckedThrowingContinuation { continuation in
         DispatchQueue.global(qos: .userInitiated).async {
             continuation.resume(with: Result(catching: work))
@@ -87,6 +87,8 @@ final class AppModel: ObservableObject {
     private(set) var players: [String: PlayerWindowController] = [:]
     /// Instances that were told to give way.
     private var slowed = Set<String>()
+    private var syncing = Set<String>()
+    private var syncFailures = Set<String>()
     private var logs: [String: LogWindowController] = [:]
     private var timer: Timer?
     private var ticks = 0
@@ -128,7 +130,7 @@ final class AppModel: ObservableObject {
         probing = true
         let old = live
         Task {
-            let seen = try? await background {
+            let seen = try? await offMain {
                 Dictionary(uniqueKeysWithValues: instances.map { instance in
                     (instance.id, Self.look(at: instance, before: old[instance.id],
                                             closely: instance.id == selected, turn: turn))
@@ -138,6 +140,7 @@ final class AppModel: ObservableObject {
             // Publishing redraws the window, so only do it for news.
             if let seen, seen != live { live = seen }
             matchPriorities()
+            if turn % 5 == 0 { syncFolders() }
         }
     }
 
@@ -148,7 +151,7 @@ final class AppModel: ObservableObject {
             let slow = isOn && live[instance.id]?.isRunning == true && instance.id != played
             guard slow != slowed.contains(instance.id) else { continue }
             if slow { slowed.insert(instance.id) } else { slowed.remove(instance.id) }
-            Task { try? await background { try Engine.setBackground(instance, slow) } }
+            Task { try? await offMain { try Engine.setBackground(instance, slow) } }
         }
     }
 
@@ -201,7 +204,7 @@ final class AppModel: ObservableObject {
         let id = instance.id
         Task {
             do {
-                let result = try await background {
+                let result = try await offMain {
                     try work { step in
                         Task { @MainActor [weak self] in self?.operations[id]?.title = step }
                     }
@@ -246,8 +249,10 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func create(name: String, hardware: InstancePreferences, driver: GraphicsDriver) async throws {
-        let instance = try await background { try Engine.create(name: name, hardware: hardware, driver: driver) }
+    func create(name: String, hardware: InstancePreferences, driver: GraphicsDriver, image: String, device: String?) async throws {
+        let instance = try await offMain {
+            try Engine.create(name: name, hardware: hardware, driver: driver, systemImage: image, device: device)
+        }
         list.reload()
         selection = instance.id
     }
@@ -294,7 +299,7 @@ final class AppModel: ObservableObject {
     func launch(_ package: String, on instance: Instance) {
         Task {
             do {
-                try await background { try Actions.launch(instance, packageID: package) }
+                try await offMain { try Actions.launch(instance, packageID: package) }
                 openPlayer(instance)
             } catch {
                 problem = Problem(title: "Could not open \(package)", message: error.localizedDescription)
@@ -328,9 +333,57 @@ final class AppModel: ObservableObject {
     /// Short work that needs no progress, only a word if it fails.
     private func run(_ failure: String, _ work: @escaping @Sendable () throws -> Void) {
         Task {
-            do { try await background(work) } catch {
+            do { try await offMain(work) } catch {
                 problem = Problem(title: failure, message: error.localizedDescription)
             }
+        }
+    }
+
+    /// Changes a choice that needs no engine.
+    func change(_ instance: Instance, _ change: (inout Instance) -> Void) {
+        InstanceStore.shared.update(instance.id, change)
+        objectWillChange.send()
+    }
+
+    func setSharing(_ instance: Instance, _ isOn: Bool) {
+        SharedFolder.forget(instance)
+        change(instance) { $0.sharesFolder = isOn }
+        if isOn { syncFolders() }
+    }
+
+    func showSharedFolder(of instance: Instance) {
+        let folder = SharedFolder.macFolder(of: instance)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(folder)
+    }
+
+    /// One pass over every instance that shares a folder and is up.
+    private func syncFolders() {
+        for instance in instances where instance.sharesFolder == true && !syncing.contains(instance.id) {
+            guard let state = live[instance.id], state.isRunning, state.life.phase == .ready else { continue }
+            syncing.insert(instance.id)
+            Task {
+                do { _ = try await offMain { try SharedFolder.sync(instance) } } catch {
+                    // Told once: it would come back every few seconds.
+                    if syncFailures.insert(instance.id).inserted {
+                        problem = Problem(title: "The shared folder of \(instance.name) stopped", message: error.localizedDescription)
+                        change(instance) { $0.sharesFolder = false }
+                    }
+                }
+                syncing.remove(instance.id)
+            }
+        }
+    }
+
+    /// Apps are installed, anything else goes to the guest's Downloads.
+    func take(_ files: [URL], on instance: Instance) {
+        let apps = InstallableApp.filter(files), others = files.filter { !apps.contains($0) }
+        if !apps.isEmpty { install(apps, on: instance) }
+        guard !others.isEmpty else { return }
+        let what = others.count == 1 ? others[0].lastPathComponent : "\(others.count) files"
+        perform("copying \(what)", on: instance, failure: "Could not copy \(what)") { _ in
+            try Actions.send(others, to: instance)
+            return "copied \(what) to Downloads"
         }
     }
 
@@ -364,7 +417,7 @@ final class AppModel: ObservableObject {
         deleted = nil
         Task {
             do {
-                guard try await background({ try Engine.restore(record) }) else {
+                guard try await offMain({ try Engine.restore(record) }) else {
                     throw NemuError.failed("Another instance took its place. The files are still in the Trash.")
                 }
                 refresh()
@@ -378,7 +431,7 @@ final class AppModel: ObservableObject {
     func emptyTrash() {
         deleted = nil
         Task {
-            do { _ = try await background { try Engine.emptyTrash() } } catch {
+            do { _ = try await offMain { try Engine.emptyTrash() } } catch {
                 problem = Problem(title: "Could not empty the Trash", message: error.localizedDescription)
             }
         }

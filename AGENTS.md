@@ -39,7 +39,7 @@ the core get a check there. What a player shows still has to be seen in the runn
   anyone on the network can see and control the guest.
 - **Only `snapshots/default_boot` is Nemu's to delete.** Every other snapshot was named by the user.
 - **Trust a PID only through `EngineProcess`.** Stored PIDs outlive a restart of the Mac.
-- **adb and engine calls block.** Run them through `background { }`, never on the main actor or in a
+- **adb and engine calls block.** Run them through `offMain { }`, never on the main actor or in a
   plain `Task`.
 - **The stream is the panel as mounted**, so a landscape app arrives sideways. `DisplayGeometry` is
   the only place that turns it; drawing and touch both use it.

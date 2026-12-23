@@ -24,7 +24,7 @@ public final class EmulatorLink {
     public var onDisconnect: (() -> Void)?
     private let group: EventLoopGroup
     private let channel: ClientConnection
-    private let client: Android_Emulation_Control_EmulatorControllerNIOClient
+    let client: Android_Emulation_Control_EmulatorControllerNIOClient
     private var stream: ServerStreamingCall<Android_Emulation_Control_ImageFormat, Android_Emulation_Control_Image>?
     private var input: ClientStreamingCall<Android_Emulation_Control_InputEvent, Google_Protobuf_Empty>?
     private var clipboard: ServerStreamingCall<Google_Protobuf_Empty, Android_Emulation_Control_ClipData>?

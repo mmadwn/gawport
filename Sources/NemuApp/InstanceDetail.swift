@@ -16,6 +16,9 @@ struct InstanceDetail: View {
     let instance: Instance
     let state: AppModel.Live
     @State private var isDropTarget = false
+    @State private var tab = Tab.apps
+
+    private enum Tab: String, CaseIterable { case apps = "Apps", device = "Device" }
 
     private var operation: AppModel.Operation? { model.operations[instance.id] }
     private var isReady: Bool { state.isRunning && state.life.phase == .ready }
@@ -26,7 +29,16 @@ struct InstanceDetail: View {
             if let failure = state.life.failure, !state.isRunning { FailureNote(instance: instance, failure: failure) }
             HStack(alignment: .top, spacing: 20) {
                 preview
-                AppList(instance: instance, apps: state.apps, isReady: isReady)
+                VStack(spacing: 12) {
+                    Picker("Show", selection: $tab) {
+                        ForEach(Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented).labelsHidden().fixedSize()
+                    switch tab {
+                    case .apps: AppList(instance: instance, apps: state.apps, isReady: isReady)
+                    case .device: DeviceTab(instance: instance, isReady: isReady)
+                    }
+                }
             }
             .frame(maxHeight: .infinity, alignment: .top)
         }
@@ -37,9 +49,8 @@ struct InstanceDetail: View {
             }
         }
         .dropDestination(for: URL.self) { files, _ in
-            let apps = InstallableApp.filter(files)
-            guard isReady, operation == nil, !apps.isEmpty else { return false }
-            model.install(apps, on: instance)
+            guard isReady, operation == nil, !files.isEmpty else { return false }
+            model.take(files, on: instance)
             return true
         } isTargeted: { isDropTarget = $0 && isReady }
         .toolbar {
