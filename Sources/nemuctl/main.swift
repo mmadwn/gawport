@@ -1,288 +1,280 @@
 import Foundation
 import NemuCore
 
-let store = InstanceStore.shared
+let usage = """
+nemuctl — Android emulator instance manager
 
-func find(_ needle: String) -> Instance? {
-    guard let inst = store.get(needle) else {
-        FileHandle.standardError.write(Data("No instance named \(needle)\n".utf8))
-        return nil
+  nemuctl list
+  nemuctl create <name> [hardware]
+  nemuctl config <name> [hardware] [--preset NAME]
+      hardware: --cores N --ram MB --width W --height H --dpi D --hz 60|90|120
+  nemuctl presets
+  nemuctl prefs <name>
+  nemuctl boot <name> [--windowed] [--cold] [--snapshot NAME] [--wait]
+  nemuctl stop <name>
+  nemuctl delete <name>
+  nemuctl rename <name> <new name>
+  nemuctl status <name>
+  nemuctl snapshots <name>
+  nemuctl snapshot-save <name> <snapshot>
+  nemuctl snapshot-delete <name> <snapshot>
+  nemuctl shot <name> <out.png>
+  nemuctl install <name> <app.apk>
+  nemuctl apps <name>
+  nemuctl launch <name> <package>
+  nemuctl engine [<path>|auto]    show or pick the emulator build
+"""
+
+/// The command line after the command: positional words, `--flag`s and
+/// `--option value`s. Everything has to be used, so a typo is an error
+/// instead of a silent default.
+struct Arguments {
+    private var words: [String]
+
+    init(_ words: [String]) { self.words = words }
+
+    mutating func flag(_ name: String) -> Bool {
+        guard let i = words.firstIndex(of: name) else { return false }
+        words.remove(at: i)
+        return true
     }
-    return inst
+
+    mutating func option(_ name: String) throws -> String? {
+        guard let i = words.firstIndex(of: name) else { return nil }
+        guard i + 1 < words.count, !words[i + 1].hasPrefix("--") else {
+            throw NemuError.failed("\(name) needs a value.")
+        }
+        defer { words.removeSubrange(i...(i + 1)) }
+        return words[i + 1]
+    }
+
+    mutating func number(_ name: String) throws -> Int? {
+        guard let text = try option(name) else { return nil }
+        guard let value = Int(text) else { throw NemuError.failed("\(name) needs a number, not “\(text)”.") }
+        return value
+    }
+
+    /// The next positional word, or nil when there is none.
+    mutating func optionalWord() -> String? {
+        words.first?.hasPrefix("--") == false ? words.removeFirst() : nil
+    }
+
+    mutating func word(_ what: String) throws -> String {
+        guard let word = optionalWord() else { throw NemuError.failed("Missing \(what). See nemuctl without arguments.") }
+        return word
+    }
+
+    mutating func instance() throws -> Instance {
+        let name = try word("instance name")
+        guard let instance = InstanceStore.shared.get(name) else { throw NemuError.failed("No instance named \(name)") }
+        return Engine.refresh(instance)
+    }
+
+    mutating func hardware() throws -> PreferencesPatch {
+        try PreferencesPatch(cores: number("--cores"), memoryMB: number("--ram"), width: number("--width"),
+                             height: number("--height"), dpi: number("--dpi"), refreshRate: number("--hz"))
+    }
+
+    func finish() throws {
+        guard let extra = words.first else { return }
+        throw NemuError.failed("Unknown argument “\(extra)”.")
+    }
 }
 
-func printUsage() {
-    print("""
-    nemuctl — Android emulator instance manager
+func run(_ command: String, _ args: inout Arguments) throws {
+    let store = InstanceStore.shared
+    switch command {
+    case "list":
+        try args.finish()
+        let all = store.all.map(Engine.refresh)
+        if all.isEmpty { print("no instances") }
+        for i in all {
+            print("\(i.id)\t\(i.name)\t\(i.avdName)\t\(i.width)x\(i.height)\t\(i.cores)c/\(i.memoryMB)MB\t"
+                + "\(i.isRunning ? "running" : "stopped")\tport \(i.port)")
+        }
 
-      nemuctl list
-      nemuctl create <name> [--cores N] [--ram MB] [--width W] [--height H] [--dpi D] [--hz 60|90|120]
-      nemuctl config <name> [--cores N] [--ram MB] [--width W] [--height H] [--dpi D] [--hz 60|90|120]
-                         [--preset 720p|1080p|1440p]
-      nemuctl presets
-      nemuctl prefs <name>
-      nemuctl boot <name> [--windowed] [--cold] [--snapshot NAME] [--wait]
-      nemuctl stop <name>
-      nemuctl delete <name>
-      nemuctl rename <name> <new name>
-      nemuctl status <name>
-      nemuctl snapshots <name>
-      nemuctl snapshot-save <name> <snapshot>
-      nemuctl snapshot-delete <name> <snapshot>
-      nemuctl shot <name> <out.png>
-      nemuctl install <name> <app.apk>
-      nemuctl apps <name>
-      nemuctl launch <name> <package>
-      nemuctl engine [<path>|auto]    show or pick the emulator build
-    """)
-}
+    case "create":
+        let name = try args.word("name")
+        let hardware = try SettingsRequest(explicit: args.hardware()).resolve(over: .standard).preferences
+        try args.finish()
+        let i = try Engine.create(name: name, hardware: hardware)
+        print("created \(i.id) \(i.name) (\(i.avdName)), port \(i.port)")
 
-var args = Array(CommandLine.arguments.dropFirst())
-guard let command = args.first else { printUsage(); exit(1) }
-args.removeFirst()
+    case "presets":
+        try args.finish()
+        ResolutionPreset.all.forEach { print("\($0.name)\t\($0.label)") }
 
-func option(_ name: String) -> String? {
-    guard let idx = args.firstIndex(of: name), idx + 1 < args.count else { return nil }
-    return args[idx + 1]
-}
-
-switch command {
-case "list":
-    if store.all.isEmpty { print("no instances") }
-    for inst in store.all {
-        let state = Engine.refresh(inst).isRunning ? "running" : "stopped"
-        print("\(inst.id)\t\(inst.name)\t\(inst.avdName)\t\(inst.width)x\(inst.height)\t\(inst.cores)c/\(inst.memoryMB)MB\t\(state)\tport \(inst.port)")
-    }
-
-case "create":
-    guard let name = args.first, !name.hasPrefix("--") else { printUsage(); exit(1) }
-    do {
-        let inst = try Engine.create(
-            name: name,
-            cores: Int(option("--cores") ?? "4") ?? 4,
-            memoryMB: Int(option("--ram") ?? "4096") ?? 4096,
-            width: Int(option("--width") ?? "720") ?? 720,
-            height: Int(option("--height") ?? "1600") ?? 1600,
-            dpi: Int(option("--dpi") ?? "320") ?? 320,
-            refreshRate: Int(option("--hz") ?? "60") ?? 60
-        )
-        print("created \(inst.id) \(inst.name) (\(inst.avdName)), port \(inst.port)")
-    } catch {
-        FileHandle.standardError.write(Data("\(error.localizedDescription)\n".utf8))
-        exit(1)
-    }
-
-case "presets":
-    for preset in ResolutionPreset.all {
-        print("\(preset.name)\t\(preset.label)")
-    }
-
-case "prefs":
-    guard let inst = find(args[0]) else { exit(1) }
-    do {
-        let prefs = try InstancePreferences.load(inst)
+    case "prefs":
+        let instance = try args.instance()
+        try args.finish()
+        let prefs = try InstancePreferences.load(instance)
         print("cores:   \(prefs.cores)  (\(InstancePreferences.coreRange))")
         print("memory:  \(prefs.memoryMB) MB  (\(InstancePreferences.memoryRange))")
-        print("display: \(prefs.width)x\(prefs.height) @ \(prefs.dpi)  (w \(InstancePreferences.widthRange), h \(InstancePreferences.heightRange), dpi \(InstancePreferences.dpiRange))")
+        print("display: \(prefs.width)x\(prefs.height) @ \(prefs.dpi)  (w \(InstancePreferences.widthRange), "
+            + "h \(InstancePreferences.heightRange), dpi \(InstancePreferences.dpiRange))")
         print("refresh: \(prefs.refreshRate) Hz  (\(InstancePreferences.refreshRates))")
-    } catch {
-        FileHandle.standardError.write(Data("\(error.localizedDescription)\n".utf8))
-        exit(1)
-    }
 
-case "config":
-    guard let inst = find(args[0]) else { exit(1) }
-    var preset: ResolutionPreset?
-    if let wanted = option("--preset") {
-        guard let found = ResolutionPreset.named(wanted) else {
-            FileHandle.standardError.write(Data("Unknown preset \(wanted). Use nemuctl presets.\n".utf8))
-            exit(1)
+    case "config":
+        let instance = try args.instance()
+        let preset = try args.option("--preset").map { name in
+            guard let preset = ResolutionPreset.named(name) else {
+                throw NemuError.failed("Unknown preset \(name). Use nemuctl presets.")
+            }
+            return preset
         }
-        preset = found
-    }
-    do {
-        let current = try InstancePreferences.load(inst)
-        let request = SettingsRequest(
-            explicit: PreferencesPatch(
-                cores: option("--cores").flatMap { Int($0) },
-                memoryMB: option("--ram").flatMap { Int($0) },
-                width: option("--width").flatMap { Int($0) },
-                height: option("--height").flatMap { Int($0) },
-                dpi: option("--dpi").flatMap { Int($0) },
-                refreshRate: option("--hz").flatMap { Int($0) }),
-            preset: preset)
-        let (prefs, conflicts) = try request.resolve(over: current)
-        for conflict in conflicts {
-            print("conflict \(conflict.field.rawValue): explicit \(conflict.explicit) overrides preset \(conflict.preset)")
+        let request = try SettingsRequest(explicit: args.hardware(), preset: preset)
+        try args.finish()
+        let (prefs, conflicts) = try request.resolve(over: InstancePreferences.load(instance))
+        for c in conflicts {
+            print("conflict \(c.field.rawValue): explicit \(c.explicit) overrides preset \(c.preset)")
         }
-        let updated = try Engine.updateSettings(inst, to: prefs)
-        print("\(updated.name): \(updated.cores)c/\(updated.memoryMB)MB \(updated.width)x\(updated.height)@\(updated.dpi) \(prefs.refreshRate)Hz")
-    } catch {
-        FileHandle.standardError.write(Data("\(error.localizedDescription)\n".utf8))
-        exit(1)
-    }
+        let i = try Engine.updateSettings(instance, to: prefs)
+        print("\(i.name): \(i.cores)c/\(i.memoryMB)MB \(i.width)x\(i.height)@\(i.dpi) \(prefs.refreshRate)Hz")
 
-case "boot":
-    guard let inst = find(args[0]) else { exit(1) }
-    do {
-        let pid = try Engine.boot(inst, headless: !args.contains("--windowed"),
-                                  cold: args.contains("--cold"),
-                                  snapshot: option("--snapshot"))
-        print("booted pid \(pid) on \(inst.serial)")
-        if args.contains("--wait") {
-            Engine.runBootMonitor(inst)
-            print(LifecycleStore.shared.snapshot(inst.avdName).phase == .ready ? "ready" : "timeout")
-        } else {
-            spawnMonitor(named: inst.name)
+    case "boot":
+        let instance = try args.instance()
+        let windowed = args.flag("--windowed"), cold = args.flag("--cold"), wait = args.flag("--wait")
+        let snapshot = try args.option("--snapshot")
+        try args.finish()
+        let pid = try Engine.boot(instance, headless: !windowed, cold: cold, snapshot: snapshot)
+        print("booted pid \(pid) on \(instance.serial)")
+        guard wait else { return try spawnMonitor(of: instance) }
+        Engine.runBootMonitor(instance)
+        let life = LifecycleStore.shared.snapshot(instance.avdName)
+        guard life.phase == .ready else { throw NemuError.failed(life.statusLine()) }
+        print("ready")
+
+    case "monitor":
+        Engine.runBootMonitor(try args.instance())
+
+    case "stop":
+        let instance = try args.instance()
+        try args.finish()
+        Engine.stop(instance) { print($0) }
+        print("stopped \(instance.name)")
+
+    case "delete":
+        let instance = try args.instance()
+        try args.finish()
+        try Engine.delete(instance)
+        print("deleted \(instance.name)")
+
+    case "rename":
+        let instance = try args.instance(), name = try args.word("new name")
+        try args.finish()
+        print("renamed \(instance.name) -> \(try Engine.rename(instance, to: name).name)")
+
+    case "status":
+        let instance = try args.instance()
+        try args.finish()
+        printStatus(instance)
+
+    case "snapshots":
+        let infos = Engine.snapshotInfos(try args.instance())
+        try args.finish()
+        print(infos.isEmpty ? "no snapshots" : infos.map(\.label).joined(separator: "\n"))
+
+    case "snapshot-save":
+        let instance = try args.instance(), name = try args.word("snapshot name")
+        try args.finish()
+        try Engine.saveSnapshot(instance, name: name) { print($0) }
+
+    case "snapshot-delete":
+        let instance = try args.instance(), name = try args.word("snapshot name")
+        try args.finish()
+        try Engine.deleteSnapshot(instance, name: name) { print($0) }
+
+    case "shot":
+        let instance = try args.instance(), file = try args.word("output file")
+        try args.finish()
+        let png = try Actions.screenshotPNG(instance)
+        try png.write(to: URL(fileURLWithPath: file))
+        print("wrote \(file) (\(png.count) bytes)")
+
+    case "install":
+        let instance = try args.instance(), file = try args.word("app file")
+        try args.finish()
+        try Actions.install(instance, apk: URL(fileURLWithPath: file))
+        print("installed \(URL(fileURLWithPath: file).lastPathComponent)")
+
+    case "apps":
+        let instance = try args.instance()
+        try args.finish()
+        try Actions.adb(for: instance).thirdPartyPackages().forEach { print($0) }
+
+    case "launch":
+        let instance = try args.instance(), package = try args.word("package")
+        try args.finish()
+        try Actions.launch(instance, packageID: package)
+        print("launched \(package)")
+
+    case "engine":
+        if let choice = args.optionalWord() {
+            var settings = NemuSettings.load()
+            settings.enginePath = choice == "auto" ? nil : URL(fileURLWithPath: choice).standardizedFileURL.path
+            try settings.save()
         }
-    } catch {
-        FileHandle.standardError.write(Data("\(error.localizedDescription)\n".utf8))
-        exit(1)
+        try args.finish()
+        printEngines()
+
+    default:
+        throw NemuError.failed(usage)
     }
+}
 
-case "monitor":
-    guard let inst = find(args[0]) else { exit(1) }
-    Engine.runBootMonitor(inst)
-
-case "stop":
-    guard let inst = find(args[0]) else { exit(1) }
-    Engine.stop(inst) { phase in print(phase) }
-    print("stopped \(inst.name)")
-
-case "delete":
-    guard let inst = find(args[0]) else { exit(1) }
-    do {
-        try Engine.delete(inst)
-        print("deleted \(inst.name)")
-    } catch {
-        FileHandle.standardError.write(Data("delete failed: \(error.localizedDescription)\n".utf8))
-        exit(1)
-    }
-
-case "snapshot-save":
-    guard args.count >= 2, let inst = find(args[0]) else { printUsage(); exit(1) }
-    do {
-        try Engine.saveSnapshot(inst, name: args[1]) { print($0) }
-    } catch {
-        FileHandle.standardError.write(Data("snapshot save failed: \(error.localizedDescription)\n".utf8))
-        exit(1)
-    }
-
-case "snapshot-delete":
-    guard args.count >= 2, let inst = find(args[0]) else { printUsage(); exit(1) }
-    do {
-        try Engine.deleteSnapshot(inst, name: args[1]) { print($0) }
-    } catch {
-        FileHandle.standardError.write(Data("snapshot delete failed: \(error.localizedDescription)\n".utf8))
-        exit(1)
-    }
-
-case "snapshots":
-    guard let inst = find(args.first ?? "") else { exit(1) }
-    let infos = Engine.snapshotInfos(inst)
-    if infos.isEmpty { print("no snapshots") }
-    for info in infos { print(info.label) }
-
-case "rename":
-    guard args.count >= 2, let inst = find(args[0]) else { printUsage(); exit(1) }
-    do {
-        let updated = try Engine.rename(inst, to: args[1])
-        print("renamed \(inst.name) -> \(updated.name)")
-    } catch {
-        FileHandle.standardError.write(Data("rename failed: \(error.localizedDescription)\n".utf8))
-        exit(1)
-    }
-
-case "status":
-    guard let inst = find(args[0]) else { exit(1) }
-    let adb = Engine.adb(inst)
-    let booted = adb?.isBooted() ?? false
-    let running = Engine.refresh(inst).isRunning
-    LifecycleStore.shared.observe(inst.avdName, running: running,
-                                   grpcOpen: Engine.grpcReady(inst), booted: booted)
-    let life = LifecycleStore.shared.snapshot(inst.avdName)
-    print("running: \(running)")
-    print("booted:  \(adb?.isBooted() ?? false)")
+func printStatus(_ instance: Instance) {
+    let adb = Engine.adb(instance)
+    let booted = instance.isRunning && adb?.isBooted() == true
+    LifecycleStore.shared.observe(instance.avdName, running: instance.isRunning,
+                                  grpcOpen: Engine.grpcReady(instance), booted: booted)
+    let life = LifecycleStore.shared.snapshot(instance.avdName), steps = life.milestones
+    print("running: \(instance.isRunning)")
+    print("booted:  \(booted)")
     print("phase:   \(life.phase.rawValue)")
     print("progress: \(life.statusLine())")
     if let failure = life.failure {
         print("failure: \(failure.kind.rawValue) — \(failure.message)")
         print("recovery: \(failure.recovery.map(\.rawValue).joined(separator: ","))")
     }
-    if let s = life.milestones.seconds(from: life.milestones.spawnedAt, to: life.milestones.grpcReadyAt) {
-        print(String(format: "grpc:    %.2fs", s))
+    for (label, end) in [("grpc:    ", steps.grpcReadyAt), ("booted:  ", steps.bootCompletedAt),
+                         ("frame:   ", steps.firstFrameAt)] {
+        if let s = steps.seconds(from: steps.spawnedAt, to: end) { print(label + String(format: "%.2fs", s)) }
     }
-    if let b = life.milestones.seconds(from: life.milestones.spawnedAt, to: life.milestones.bootCompletedAt) {
-        print(String(format: "booted:  %.2fs", b))
-    }
-    if let f = life.milestones.seconds(from: life.milestones.spawnedAt, to: life.milestones.firstFrameAt) {
-        print(String(format: "frame:   %.2fs", f))
-    }
-    if let adb, adb.isBooted() {
+    if booted, let adb {
         print("model:   \((try? adb.shell("getprop ro.product.model")) ?? "")")
         print("android: \((try? adb.shell("getprop ro.build.version.release")) ?? "")")
     }
+}
 
-case "shot":
-    guard args.count >= 2, let inst = find(args[0]) else { exit(1) }
-    do {
-        let png = try Actions.screenshotPNG(inst)
-        try png.write(to: URL(fileURLWithPath: args[1]))
-        print("wrote \(args[1]) (\(png.count) bytes)")
-    } catch {
-        FileHandle.standardError.write(Data("screenshot failed: \(error.localizedDescription)\n".utf8))
-        exit(1)
-    }
-
-case "install":
-    guard args.count >= 2, let inst = find(args[0]) else { exit(1) }
-    let apk = URL(fileURLWithPath: args[1])
-    do {
-        let result = try Actions.install(inst, apk: apk)
-        print(result.combined)
-        exit(result.ok ? 0 : 1)
-    } catch {
-        FileHandle.standardError.write(Data("install failed: \(error.localizedDescription)\n".utf8))
-        exit(1)
-    }
-
-case "apps":
-    guard let inst = find(args[0]), let adb = Engine.adb(inst) else { exit(1) }
-    print((try? adb.thirdPartyPackages().joined(separator: "\n")) ?? "")
-
-case "launch":
-    guard args.count >= 2, let inst = find(args[0]) else { exit(1) }
-    let result = try? Actions.launch(inst, packageID: args[1])
-    print(result?.combined ?? "launch failed")
-
-case "engine":
-    if let choice = args.first {
-        var settings = NemuSettings.load()
-        settings.enginePath = choice == "auto" ? nil : URL(fileURLWithPath: choice).standardizedFileURL.path
-        do { try settings.save() } catch {
-            FileHandle.standardError.write(Data("\(error.localizedDescription)\n".utf8))
-            exit(1)
-        }
-    }
+func printEngines() {
     let current = EngineBinary.current
-    for engine in EngineBinary.installed + [current].compactMap({ $0 }).filter({ !EngineBinary.installed.contains($0) }) {
+    var engines = EngineBinary.installed
+    if let current, !engines.contains(current) { engines.insert(current, at: 0) }
+    if engines.isEmpty { print("no engine installed") }
+    for engine in engines {
         let note = engine.isSupported ? "" : "  (too old, needs \(EngineBinary.minimumVersion))"
         print("\(engine == current ? "*" : " ") \(engine.label)  \(engine.url.path)\(note)")
     }
-    if current == nil { print("no engine installed") }
-
-default:
-    printUsage()
-    exit(1)
 }
 
-private func spawnMonitor(named name: String) {
-    let exe = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL
-    guard exe.lastPathComponent == "nemuctl" else { return }
+/// Follows the boot after this command returned, so `status` has its progress.
+func spawnMonitor(of instance: Instance) throws {
+    guard let me = Bundle.main.executableURL else { return }
     let process = Process()
-    process.executableURL = exe
-    process.arguments = ["monitor", name]
+    process.executableURL = me
+    process.arguments = ["monitor", instance.id]
     process.standardOutput = FileHandle.nullDevice
     process.standardError = FileHandle.nullDevice
-    try? process.run()
+    try process.run()
+}
+
+var words = Array(CommandLine.arguments.dropFirst())
+do {
+    guard !words.isEmpty else { throw NemuError.failed(usage) }
+    let command = words.removeFirst()
+    var arguments = Arguments(words)
+    try run(command, &arguments)
+} catch {
+    FileHandle.standardError.write(Data("\(error.localizedDescription)\n".utf8))
+    exit(1)
 }

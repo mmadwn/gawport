@@ -31,15 +31,31 @@ public enum GuestEvent: Equatable, Sendable {
     }
 }
 
+/// Cuts a stream of data into lines. Used from one pipe's callbacks only.
+final class LineReader: @unchecked Sendable {
+    private var pending = Data()
+
+    func lines(adding data: Data) -> [String] {
+        pending.append(data)
+        var lines: [String] = []
+        while let end = pending.firstIndex(of: 0x0A) {
+            lines.append(String(decoding: pending[pending.startIndex..<end], as: UTF8.self)
+                .trimmingCharacters(in: .whitespacesAndNewlines))
+            pending.removeSubrange(pending.startIndex...end)
+        }
+        return lines
+    }
+}
+
 /// Follows the guest's log and reports events on the main queue until stopped.
 public final class GuestWatcher: @unchecked Sendable {
     private let adb: Adb
-    private let onEvent: @Sendable (GuestEvent) -> Void
+    private let onEvent: @MainActor @Sendable (GuestEvent) -> Void
     private let lock = NSLock()
     private var process: Process?
     private var stopped = false
 
-    public init(adb: Adb, onEvent: @escaping @Sendable (GuestEvent) -> Void) {
+    public init(adb: Adb, onEvent: @escaping @MainActor @Sendable (GuestEvent) -> Void) {
         self.adb = adb
         self.onEvent = onEvent
         start()
@@ -64,30 +80,23 @@ public final class GuestWatcher: @unchecked Sendable {
         let out = Pipe()
         p.standardOutput = out
         p.standardError = FileHandle.nullDevice
-        var pending = Data()
+        let reader = LineReader()
         out.fileHandleForReading.readabilityHandler = { [onEvent] handle in
             let data = handle.availableData
             guard !data.isEmpty else {
                 handle.readabilityHandler = nil
                 return
             }
-            pending.append(data)
-            while let end = pending.firstIndex(of: 0x0A) {
-                let line = String(decoding: pending[pending.startIndex..<end], as: UTF8.self)
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                pending.removeSubrange(pending.startIndex...end)
-                if let event = GuestEvent(logLine: line) {
-                    DispatchQueue.main.async { onEvent(event) }
-                }
+            for event in reader.lines(adding: data).compactMap(GuestEvent.init(logLine:)) {
+                DispatchQueue.main.async { onEvent(event) }
             }
         }
         // logcat ends when adb restarts or the guest is still coming up.
-        p.terminationHandler = { [weak self] _ in
-            DispatchQueue.global().asyncAfter(deadline: .now() + 2) { self?.start() }
-        }
-        process = (try? p.run()) == nil ? nil : p
-        if process == nil {
-            DispatchQueue.global().asyncAfter(deadline: .now() + 2) { [weak self] in self?.start() }
-        }
+        p.terminationHandler = { [weak self] _ in self?.restartSoon() }
+        if (try? p.run()) != nil { process = p } else { restartSoon() }
+    }
+
+    private func restartSoon() {
+        DispatchQueue.global().asyncAfter(deadline: .now() + 2) { [weak self] in self?.start() }
     }
 }

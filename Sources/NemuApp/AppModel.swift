@@ -1,0 +1,353 @@
+import AppKit
+import NemuCore
+
+/// Runs blocking work (adb, the engine, files) on its own thread, so it holds
+/// up neither the main thread nor Swift's small pool of concurrency threads.
+func background<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
+    try await withCheckedThrowingContinuation { continuation in
+        DispatchQueue.global(qos: .userInitiated).async {
+            continuation.resume(with: Result(catching: work))
+        }
+    }
+}
+
+/// Everything the main window shows and does. Work is tracked per instance, so
+/// one that is stopping does not block or cancel another.
+@MainActor
+final class AppModel: ObservableObject {
+    /// What was last seen of one instance.
+    struct Live: Equatable {
+        var isRunning = false
+        var life: LifecycleSnapshot
+        var apps: [String] = []
+        var snapshots: [Engine.SnapshotInfo] = []
+        var preview: Data?
+    }
+
+    /// Something that is being done to an instance.
+    struct Operation {
+        var title: String
+        let startedAt = Date()
+        /// Set when the operation can be cut short.
+        var cancel: CancelFlag?
+    }
+
+    final class CancelFlag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = false
+        var isSet: Bool {
+            get { lock.withLock { value } }
+            set { lock.withLock { value = newValue } }
+        }
+    }
+
+    struct Problem: Identifiable {
+        let id = UUID()
+        let title: String
+        let message: String
+    }
+
+    enum Sheet: Identifiable {
+        case create, hardware(Instance), rename(Instance), saveSnapshot(Instance)
+
+        var id: String {
+            switch self {
+            case .create: return "create"
+            case .hardware(let i): return "hardware\(i.id)"
+            case .rename(let i): return "rename\(i.id)"
+            case .saveSnapshot(let i): return "snapshot\(i.id)"
+            }
+        }
+    }
+
+    enum Confirmation: Identifiable {
+        case delete(Instance), forceStop(Instance), deleteSnapshot(Instance, String), emptyTrash
+
+        var id: String {
+            switch self {
+            case .delete(let i): return "delete\(i.id)"
+            case .forceStop(let i): return "force\(i.id)"
+            case .deleteSnapshot(let i, let name): return "snapshot\(i.id)\(name)"
+            case .emptyTrash: return "trash"
+            }
+        }
+    }
+
+    let list = InstanceListModel()
+    @Published private(set) var live: [String: Live] = [:]
+    @Published private(set) var operations: [String: Operation] = [:]
+    /// The outcome of the last operation, shown for a few seconds.
+    @Published private(set) var results: [String: String] = [:]
+    @Published private(set) var deleted: Engine.TrashRecord?
+    @Published var problem: Problem?
+    @Published var sheet: Sheet?
+    @Published var confirmation: Confirmation?
+
+    private(set) var players: [String: PlayerWindowController] = [:]
+    private var logs: [String: LogWindowController] = [:]
+    private var timer: Timer?
+    private var ticks = 0
+    private var probing = false
+
+    init() {
+        list.onChange = { [weak self] in self?.objectWillChange.send() }
+        list.reload()
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        }
+        tick()
+    }
+
+    var instances: [Instance] { list.instances }
+    var selected: Instance? { list.selected }
+
+    var selection: String? {
+        get { list.selectedID }
+        set {
+            list.select(newValue)
+            ticks = 0
+            tick()
+        }
+    }
+
+    func state(of instance: Instance) -> Live {
+        live[instance.id] ?? Live(life: LifecycleStore.shared.snapshot(instance.avdName))
+    }
+
+    // MARK: Watching
+
+    /// Follows every instance, and looks closer at the selected one: the CLI
+    /// and the player change them too.
+    private func tick() {
+        let instances = instances, selected = selection, turn = ticks
+        ticks += 1
+        guard !probing else { return }
+        probing = true
+        let old = live
+        Task {
+            let seen = try? await background {
+                Dictionary(uniqueKeysWithValues: instances.map { instance in
+                    (instance.id, Self.look(at: instance, before: old[instance.id],
+                                            closely: instance.id == selected, turn: turn))
+                })
+            }
+            probing = false
+            // Publishing redraws the window, so only do it for news.
+            if let seen, seen != live { live = seen }
+        }
+    }
+
+    private nonisolated static func look(at instance: Instance, before: Live?, closely: Bool, turn: Int) -> Live {
+        let instance = Engine.refresh(instance)
+        var now = before ?? Live(life: LifecycleStore.shared.snapshot(instance.avdName))
+        now.isRunning = instance.isRunning
+        let adb = instance.isRunning ? Engine.adb(instance) : nil
+        if turn % 3 == 0 {
+            // Fills in what a process that did not launch it cannot know.
+            LifecycleStore.shared.observe(instance.avdName, running: instance.isRunning,
+                                          grpcOpen: instance.isRunning && Engine.grpcReady(instance),
+                                          booted: adb?.isBooted() == true)
+        }
+        now.life = LifecycleStore.shared.snapshot(instance.avdName)
+        guard now.isRunning, now.life.phase == .ready, let adb else {
+            now.apps = []
+            now.preview = nil
+            if closely, turn % 5 == 0 { now.snapshots = Engine.snapshotInfos(instance) }
+            return now
+        }
+        guard closely else { return now }
+        if turn % 3 == 0 { now.preview = (try? adb.screenshotPNG()) ?? now.preview }
+        if turn % 15 == 0 { now.apps = (try? adb.thirdPartyPackages()) ?? now.apps }
+        if turn % 15 == 0 { now.snapshots = Engine.snapshotInfos(instance) }
+        return now
+    }
+
+    private func refresh() {
+        ticks = 0
+        list.reload()
+        tick()
+    }
+
+    // MARK: Operations
+
+    /// Runs blocking work on an instance and shows its progress, then its
+    /// result or what went wrong.
+    private func perform(_ title: String, on instance: Instance, cancel: CancelFlag? = nil,
+                         failure: String, _ work: @escaping @Sendable (_ progress: @escaping (String) -> Void) throws -> String?) {
+        guard operations[instance.id] == nil else { return }
+        operations[instance.id] = Operation(title: title, cancel: cancel)
+        results[instance.id] = nil
+        let id = instance.id
+        Task {
+            do {
+                let result = try await background {
+                    try work { step in
+                        Task { @MainActor [weak self] in self?.operations[id]?.title = step }
+                    }
+                }
+                operations[id] = nil
+                if let result { show(result, for: id) }
+            } catch {
+                operations[id] = nil
+                problem = Problem(title: failure, message: error.localizedDescription)
+            }
+            refresh()
+        }
+    }
+
+    private func show(_ result: String, for id: String) {
+        results[id] = result
+        Task {
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            if results[id] == result { results[id] = nil }
+        }
+    }
+
+    func isBusy(_ instance: Instance) -> Bool { operations[instance.id] != nil }
+
+    func cancel(_ instance: Instance) {
+        operations[instance.id]?.cancel?.isSet = true
+        operations[instance.id]?.title = "cancelling"
+    }
+
+    func boot(_ instance: Instance, cold: Bool = false, snapshot: String? = nil) {
+        perform("starting", on: instance, failure: "Could not start \(instance.name)") { _ in
+            _ = try Engine.boot(instance, cold: cold, snapshot: snapshot)
+            return nil
+        }
+    }
+
+    func stop(_ instance: Instance, discard: Bool = false) {
+        let cancel = CancelFlag()
+        perform("stopping", on: instance, cancel: discard ? nil : cancel, failure: "Could not stop \(instance.name)") { progress in
+            Engine.stop(instance, progress: progress, discardState: discard, shouldCancel: { cancel.isSet })
+            return discard ? "force stopped" : "stopped"
+        }
+    }
+
+    func create(name: String, hardware: InstancePreferences) async throws {
+        let instance = try await background { try Engine.create(name: name, hardware: hardware) }
+        list.reload()
+        selection = instance.id
+    }
+
+    func updateHardware(of instance: Instance, to hardware: InstancePreferences) throws {
+        try Engine.updateSettings(instance, to: hardware)
+        refresh()
+    }
+
+    func rename(_ instance: Instance, to name: String) throws {
+        try Engine.rename(instance, to: name)
+        refresh()
+    }
+
+    func saveSnapshot(of instance: Instance, name: String) {
+        perform("saving snapshot", on: instance, failure: "Could not save the snapshot") { progress in
+            try Engine.saveSnapshot(instance, name: name, progress: progress)
+            return "saved snapshot \(name)"
+        }
+    }
+
+    func deleteSnapshot(_ name: String, of instance: Instance) {
+        perform("deleting snapshot", on: instance, failure: "Could not delete the snapshot") { progress in
+            try Engine.deleteSnapshot(instance, name: name, progress: progress)
+            return "deleted snapshot \(name)"
+        }
+    }
+
+    func install(_ files: [URL], on instance: Instance) {
+        guard let file = files.first else { return }
+        perform("installing \(file.lastPathComponent)", on: instance,
+                failure: "Could not install \(file.lastPathComponent)") { _ in
+            try Actions.install(instance, apk: file)
+            return "installed \(file.lastPathComponent)"
+        }
+    }
+
+    func chooseAppToInstall(on instance: Instance) {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = InstallableApp.types
+        if panel.runModal() == .OK { install(panel.urls, on: instance) }
+    }
+
+    func launch(_ package: String, on instance: Instance) {
+        Task {
+            do {
+                try await background { try Actions.launch(instance, packageID: package) }
+                openPlayer(instance)
+            } catch {
+                problem = Problem(title: "Could not open \(package)", message: error.localizedDescription)
+            }
+        }
+    }
+
+    // MARK: Delete and undo
+
+    private static let undoSeconds: UInt64 = 60
+
+    func delete(_ instance: Instance) {
+        let cancel = CancelFlag(), record = Box<Engine.TrashRecord>()
+        perform("deleting", on: instance, cancel: cancel, failure: "Could not delete \(instance.name)") { progress in
+            record.value = try Engine.delete(instance, progress: progress, shouldCancel: { cancel.isSet })
+            Task { @MainActor [weak self] in self?.offerUndo(record.value) }
+            return nil
+        }
+    }
+
+    private final class Box<T>: @unchecked Sendable { var value: T? }
+
+    private func offerUndo(_ record: Engine.TrashRecord?) {
+        guard let record else { return }
+        players[record.instance.id]?.close()
+        deleted = record
+        Task {
+            try? await Task.sleep(nanoseconds: Self.undoSeconds * 1_000_000_000)
+            if deleted?.avdTrash == record.avdTrash { deleted = nil }
+        }
+    }
+
+    func undoDelete() {
+        guard let record = deleted else { return }
+        deleted = nil
+        Task {
+            do {
+                guard try await background({ try Engine.restore(record) }) else {
+                    throw NemuError.failed("Another instance took its place. The files are still in the Trash.")
+                }
+                refresh()
+                selection = record.instance.id
+            } catch {
+                problem = Problem(title: "Could not restore \(record.instance.name)", message: error.localizedDescription)
+            }
+        }
+    }
+
+    func emptyTrash() {
+        deleted = nil
+        Task {
+            do { _ = try await background { try Engine.emptyTrash() } } catch {
+                problem = Problem(title: "Could not empty the Trash", message: error.localizedDescription)
+            }
+        }
+    }
+
+    // MARK: Windows
+
+    func openPlayer(_ instance: Instance) {
+        if let player = players[instance.id] { return player.show() }
+        let player = PlayerWindowController(instance: instance)
+        player.onClose = { [weak self] in self?.players[instance.id] = nil }
+        players[instance.id] = player
+        player.show()
+    }
+
+    var keyPlayer: PlayerWindowController? { players.values.first { $0.window?.isKeyWindow == true } }
+
+    func showLog(_ instance: Instance) {
+        let window = logs[instance.id] ?? LogWindowController(instance: instance)
+        window.onClose = { [weak self] in self?.logs[instance.id] = nil }
+        logs[instance.id] = window
+        window.showWindow(nil)
+        window.window?.makeKeyAndOrderFront(nil)
+    }
+}

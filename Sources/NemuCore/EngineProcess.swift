@@ -29,9 +29,10 @@ public enum EngineProcess {
     static func engineArguments(_ pid: Int32) -> [String]? {
         // A child that exited but was not reaped would still answer.
         guard pidAlive(pid) else { return nil }
-        var path = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
-        guard proc_pidpath(pid, &path, UInt32(path.count)) > 0 else { return nil }
-        let name = (String(cString: path) as NSString).lastPathComponent
+        var path = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
+        let length = Int(proc_pidpath(pid, &path, UInt32(path.count)))
+        guard length > 0 else { return nil }
+        let name = (String(decoding: path[..<length], as: UTF8.self) as NSString).lastPathComponent
         guard name == "emulator" || name.hasPrefix("qemu-system-") else { return nil }
         return arguments(pid)
     }

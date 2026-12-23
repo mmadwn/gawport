@@ -10,7 +10,7 @@ public enum InstancePhase: String, Codable, Sendable {
     case failed
 }
 
-public struct BootMilestones: Codable, Sendable {
+public struct BootMilestones: Codable, Equatable, Sendable {
     public var spawnedAt: Date?
     public var grpcReadyAt: Date?
     public var bootCompletedAt: Date?
@@ -79,7 +79,7 @@ public struct LaunchFailure: Codable, Sendable, Equatable {
     }
 }
 
-public struct LifecycleSnapshot: Codable, Sendable {
+public struct LifecycleSnapshot: Codable, Equatable, Sendable {
     public var avd: String
     public var phase: InstancePhase
     public var milestones: BootMilestones
@@ -186,6 +186,13 @@ public final class LifecycleStore: @unchecked Sendable {
             snap.phase = .stopped
             snap.failure = nil
         }
+    }
+
+    /// Drops the record of a deleted instance.
+    public func forget(_ avd: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        try? FileManager.default.removeItem(at: url(avd))
     }
 
     /// Reconciles the stored phase with a live probe. Safe to call from any

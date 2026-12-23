@@ -40,8 +40,9 @@ func runAsStubEngineIfAsked() {
 }
 
 /// A throwaway home and SDK for `nemuctl`, so a test exercises the same path a
-/// user does without an emulator or the real instance list.
-final class Sandbox {
+/// user does without an emulator or the real instance list. Commands may run
+/// on another thread; nothing else changes after set-up.
+final class Sandbox: @unchecked Sendable {
     let home: URL
     let sdk: URL
     private let fm = FileManager.default
@@ -74,6 +75,8 @@ final class Sandbox {
         script("platform-tools/adb", """
         case "$*" in
           *sys.boot_completed*) echo 1 ;;
+          *monkey*missing*) echo "No activities found to run, monkey aborted."; exit 252 ;;
+          *install*bad.apk*) echo "Failure [INSTALL_PARSE_FAILED_NOT_APK]"; exit 1 ;;
           *"emu kill"*) kill "$(cat "$HOME/engine-pid")" ;;
         esac
         """)
@@ -119,7 +122,7 @@ final class Sandbox {
     @discardableResult
     func ctl(_ args: String..., timeout: TimeInterval = 120) -> Output {
         let nemuctl = Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent("nemuctl")
-        let env = ["HOME": home.path, "CFFIXED_USER_HOME": home.path, "ANDROID_SDK_ROOT": sdk.path,
+        let env = ["HOME": home.path, "CFFIXED_USER_HOME": home.path, "ANDROID_SDK_ROOT": sdk.path, "ANDROID_HOME": sdk.path,
                    "JAVA_HOME": sdk.appendingPathComponent("java").path].merging(env) { $1 }
         guard let r = try? Shell.run(nemuctl, args, env: env, timeout: timeout) else { return Output() }
         return Output(status: r.status, out: r.out, combined: r.combined)

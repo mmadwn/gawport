@@ -86,10 +86,10 @@ func testStoreKeepsOtherWriters() {
     box.addInstance(1, name: "One")
     // A slow stop holds its copy of the list while another process adds to it.
     box.ctl("boot", "One")
-    let stop = DispatchGroup()
-    DispatchQueue.global().async(group: stop) { box.ctl("stop", "One") }
+    let stop = Thread { box.ctl("stop", "One") }
+    stop.start()
     box.ctl("create", "Two")
-    stop.wait()
+    while !stop.isFinished { usleep(50_000) }
     let list = box.ctl("list").out
     expect(list.contains("One") && list.contains("Two"), "both writers' instances survive: \(list)")
 }

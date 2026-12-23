@@ -4,23 +4,24 @@ import NIO
 import SwiftProtobuf
 import NemuCore
 
-/// Thin client for the emulator's on-device gRPC service.
-/// Frames arrive as raw RGBA8888 and are handed to the caller on a background queue.
+/// Client for a running engine's gRPC service. Lives on the main actor; frames
+/// arrive as raw RGBA8888 on a background thread. `shutdown` has to be called.
+@MainActor
 public final class EmulatorLink {
     /// One streamed frame. `mapped` is the zero-copy mmap region; `rgba` is
     /// the protobuf fallback used when MMAP transport is unavailable.
-    public struct Frame {
+    public struct Frame: Sendable {
         public let mapped: MappedFrameBuffer?
         public let rgba: Data?
         public let width: Int
         public let height: Int
     }
 
-    public typealias FrameHandler = (_ frame: Frame) -> Void
+    public typealias FrameHandler = @Sendable (_ frame: Frame) -> Void
 
     public let port: Int
     /// The engine went away. Not called after `shutdown`.
-    public var onDisconnect: (@Sendable () -> Void)?
+    public var onDisconnect: (() -> Void)?
     private let group: EventLoopGroup
     private let channel: ClientConnection
     private let client: Android_Emulation_Control_EmulatorControllerNIOClient
@@ -70,11 +71,6 @@ public final class EmulatorLink {
         }
     }
 
-    public func stop() {
-        stream?.cancel(promise: nil)
-        stream = nil
-    }
-
     /// Puts a finger on the panel, moves it, or lifts it. A held finger stays
     /// down until it is lifted here.
     public func touch(x: Int, y: Int, down: Bool, finger: Int32) {
@@ -113,37 +109,39 @@ public final class EmulatorLink {
     }
 
     /// Puts text on the guest's clipboard; `then` runs once it is there.
-    public func setClipboard(_ text: String, then: @escaping @Sendable () -> Void) {
+    public func setClipboard(_ text: String, then: @escaping @MainActor @Sendable () -> Void) {
         var clip = Android_Emulation_Control_ClipData()
         clip.text = text
-        client.setClipboard(clip).response.whenSuccess { _ in then() }
+        client.setClipboard(clip).response.whenSuccess { _ in Task { @MainActor in then() } }
     }
 
     /// Reports text copied in the guest. On connecting, the engine repeats a
     /// clipboard it already had; that is not a copy and is left out.
-    public func watchClipboard(_ onCopy: @escaping @Sendable (String) -> Void) {
+    public func watchClipboard(_ onCopy: @escaping @MainActor @Sendable (String) -> Void) {
         client.getClipboard(Google_Protobuf_Empty()).response.whenComplete { [weak self] current in
-            guard let self else { return }
-            var old = (try? current.get())?.text
-            let call = self.client.streamClipboard(Google_Protobuf_Empty()) { clip in
+            let old = (try? current.get())?.text
+            Task { @MainActor in self?.streamClipboard(after: old, onCopy) }
+        }
+    }
+
+    private func streamClipboard(after old: String?, _ onCopy: @escaping @MainActor @Sendable (String) -> Void) {
+        var old = old
+        let call = client.streamClipboard(Google_Protobuf_Empty()) { clip in
+            Task { @MainActor in
                 if clip.text != old { onCopy(clip.text) }
                 old = nil
             }
-            self.clipboard = call
-            // This stream lasts as long as the engine does.
-            call.status.whenComplete { [weak self] _ in self?.onDisconnect?() }
         }
+        clipboard = call
+        // This stream lasts as long as the engine does.
+        call.status.whenComplete { [weak self] _ in Task { @MainActor in self?.onDisconnect?() } }
     }
 
     public func shutdown() {
         onDisconnect = nil
-        stop()
+        stream?.cancel(promise: nil)
         clipboard?.cancel(promise: nil)
         input?.sendEnd(promise: nil)
-    }
-
-    deinit {
-        stream?.cancel(promise: nil)
         let group = group
         channel.close().whenComplete { _ in group.shutdownGracefully { _ in } }
     }

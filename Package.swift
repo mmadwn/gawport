@@ -1,5 +1,7 @@
-// swift-tools-version: 6.0
+// swift-tools-version: 6.2
 import PackageDescription
+
+let strict: [SwiftSetting] = [.treatAllWarnings(as: .error)]
 
 let package = Package(
     name: "Nemu",
@@ -7,22 +9,14 @@ let package = Package(
     products: [
         .executable(name: "nemuctl", targets: ["nemuctl"]),
         .executable(name: "NemuApp", targets: ["NemuApp"]),
-        .library(name: "NemuCore", targets: ["NemuCore"]),
     ],
     dependencies: [
         .package(url: "https://github.com/grpc/grpc-swift.git", exact: "1.24.2"),
         .package(url: "https://github.com/apple/swift-protobuf.git", exact: "1.28.2"),
     ],
     targets: [
-        .target(
-            name: "NemuCore",
-            swiftSettings: [.swiftLanguageMode(.v5)]
-        ),
-        .target(
-            name: "NemuInput",
-            dependencies: ["NemuCore"],
-            swiftSettings: [.swiftLanguageMode(.v5)]
-        ),
+        .target(name: "NemuCore", swiftSettings: strict),
+        .target(name: "NemuInput", dependencies: ["NemuCore"], swiftSettings: strict),
         .target(
             name: "NemuGRPC",
             dependencies: [
@@ -30,22 +24,10 @@ let package = Package(
                 .product(name: "GRPC", package: "grpc-swift"),
                 .product(name: "SwiftProtobuf", package: "swift-protobuf"),
             ],
-            swiftSettings: [.swiftLanguageMode(.v5)]
+            swiftSettings: strict
         ),
-        .executableTarget(
-            name: "nemuctl",
-            dependencies: ["NemuCore", "NemuGRPC"],
-            swiftSettings: [.swiftLanguageMode(.v5)]
-        ),
-        .executableTarget(
-            name: "NemuApp",
-            dependencies: ["NemuCore", "NemuGRPC", "NemuInput"],
-            swiftSettings: [.swiftLanguageMode(.v5)]
-        ),
-        .executableTarget(
-            name: "NemuTests",
-            dependencies: ["NemuCore", "NemuInput", "nemuctl"],
-            swiftSettings: [.swiftLanguageMode(.v5)]
-        ),
+        .executableTarget(name: "nemuctl", dependencies: ["NemuCore"], swiftSettings: strict),
+        .executableTarget(name: "NemuApp", dependencies: ["NemuCore", "NemuGRPC", "NemuInput"], swiftSettings: strict),
+        .executableTarget(name: "NemuTests", dependencies: ["NemuCore", "NemuInput", "nemuctl"], swiftSettings: strict),
     ]
 )

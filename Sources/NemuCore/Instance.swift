@@ -83,7 +83,7 @@ public struct ResolutionPreset: Sendable {
     }
 }
 
-public final class InstanceStore {
+public final class InstanceStore: @unchecked Sendable {
     public static let shared = InstanceStore()
     private let lock = NSLock()
     private var items: [Instance] = []

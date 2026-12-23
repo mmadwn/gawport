@@ -39,7 +39,7 @@ What does not:
 ## Requirements
 
 - macOS 13 or later on Apple silicon. Instances use the arm64 system image.
-- A Swift 6 toolchain. The Xcode Command Line Tools are enough; Xcode is not
+- A Swift 6.2 toolchain. The Xcode Command Line Tools are enough; Xcode is not
   needed.
 - The Android SDK, found through `ANDROID_SDK_ROOT`, `ANDROID_HOME` or
   `~/Library/Android/sdk`, with:
@@ -94,7 +94,7 @@ the fork is retired; its build scripts are kept in `tools/engine-fork/`.
 ## How it works
 
 ```
-NemuApp (AppKit) ──┐
+NemuApp (GUI) ─────┐
                    ├── NemuCore ── spawns emulator / qemu-system-aarch64 (gRPC + token)
 nemuctl (CLI) ─────┘                    │
                                         │ gRPC: EmulatorController
@@ -110,7 +110,8 @@ NemuGRPC ── streamScreenshot (MMAP) ────┘
   and the player wraps that region in an `MTLBuffer` without a copy. When the
   row stride is not aligned, or `NEMU_NO_MMAP` is set, it falls back to
   uploading the protobuf payload.
-- `NemuInput` holds the keymap model; the AppKit overlay lives in `NemuApp`.
+- `NemuInput` turns mouse and keyboard into touches and keys, with or without a
+  keymap; `DisplayGeometry` in `NemuCore` maps both to the guest's panel.
 - `nemuctl` and `NemuApp` share `NemuCore`, so the GUI picks up instances the
   CLI boots or stops.
 - `tools/gpu-offbench/` holds the offscreen GPU benchmarks behind the numbers in

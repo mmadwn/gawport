@@ -1,0 +1,64 @@
+import AppKit
+import NemuCore
+import SwiftUI
+
+@main
+struct NemuApp: App {
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
+    @StateObject private var model = AppModel()
+
+    var body: some Scene {
+        Window("Nemu", id: "main") {
+            MainView()
+                .environmentObject(model)
+                .frame(minWidth: 760, minHeight: 480)
+                .onAppear(perform: openRequestedPlayer)
+        }
+        .defaultSize(width: 1020, height: 680)
+        .commands { NemuCommands(model: model) }
+
+        Settings { SettingsView() }
+    }
+
+    /// `NemuApp --player <name>` goes straight to one instance.
+    private func openRequestedPlayer() {
+        let arguments = CommandLine.arguments
+        guard let i = arguments.firstIndex(of: "--player"), i + 1 < arguments.count,
+              let instance = InstanceStore.shared.get(arguments[i + 1]) else { return }
+        model.selection = instance.id
+        model.openPlayer(instance)
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// SwiftUI opens the window once the app is active, which a binary started
+    /// from a shell is not.
+    func applicationDidFinishLaunching(_ notification: Notification) { NSApp.activate(ignoringOtherApps: true) }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+}
+
+private struct NemuCommands: Commands {
+    @ObservedObject var model: AppModel
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("New Instance…") { model.sheet = .create }.keyboardShortcut("n")
+        }
+        CommandMenu("Instance") {
+            if let instance = model.selected {
+                InstanceActions(model: model, instance: instance)
+            }
+            Divider()
+            Button("Empty Nemu Items from Trash…") { model.confirmation = .emptyTrash }
+        }
+        CommandGroup(before: .toolbar) {
+            Button("Edit Game Controls") { model.keyPlayer?.toggleKeymapEditor() }.keyboardShortcut("k")
+            Button("Toggle Player Full Screen") {
+                (model.keyPlayer ?? model.players.values.first)?.toggleFullscreen()
+            }
+            .keyboardShortcut("f", modifiers: [.command, .control])
+            Divider()
+        }
+    }
+}
