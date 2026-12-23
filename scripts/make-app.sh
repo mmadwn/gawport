@@ -15,6 +15,8 @@ APP="build/Gawport.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN/GawportApp" "$BIN/gawport" "$APP/Contents/MacOS/"
+# The linker lists every object file, with its folder, for the debugger.
+strip -S "$APP/Contents/MacOS/"*
 cp -R Resources/*.lproj Resources/Gawport.icns "$APP/Contents/Resources/"
 # The standard About panel shows this file.
 python3 -I scripts/make-credits.py .build/checkouts "$APP/Contents/Resources/Credits.html"
@@ -48,7 +50,8 @@ PLIST
 codesign --force --sign - "$APP/Contents/MacOS/gawport"
 codesign --force --sign - "$APP"
 codesign --verify --deep --strict "$APP"
-if strings "$APP/Contents/MacOS/"* | grep -qF "$PWD"; then
+# Not through a pipe: strings skips the symbol table, and pipefail turns its broken pipe into "none".
+if LC_ALL=C grep -rqF -e "$HOME" -e "$PWD" "$APP"; then
     echo "$APP contains paths of this Mac" >&2
     exit 1
 fi
