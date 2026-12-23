@@ -66,6 +66,8 @@ public struct Keymap: Codable, Equatable {
         }
     }
 
+    /// Whether keys play instead of type.
+    public var isOn = true
     public var stick: Stick?
     public var buttons: [Button]
     /// Mouse button or wheel direction -> key used by stick/buttons, e.g. "right": "j".
@@ -82,16 +84,24 @@ public struct Keymap: Codable, Equatable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.isOn = try c.decodeIfPresent(Bool.self, forKey: .isOn) ?? true
         self.stick = try c.decodeIfPresent(Stick.self, forKey: .stick)
         self.buttons = try c.decodeIfPresent([Button].self, forKey: .buttons) ?? Keymap().buttons
         self.mouse = try c.decodeIfPresent([String: String].self, forKey: .mouse) ?? [:]
+    }
+
+    public static func mouseButtonName(_ number: Int) -> String? {
+        [2: "middle", 3: "back", 4: "forward"][number]
     }
 
     public static func load(for avd: String) -> Keymap {
         let url = NemuPaths.keymapFile(avd)
         guard let data = try? Data(contentsOf: url),
               let map = try? JSONDecoder().decode(Keymap.self, from: data) else {
-            return Keymap()
+            // Until someone sets controls up, a keyboard is for typing.
+            var unset = Keymap()
+            unset.isOn = false
+            return unset
         }
         return map
     }

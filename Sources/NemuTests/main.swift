@@ -75,6 +75,17 @@ func testPreferences() {
     expect(cfg["hw.gpu.enabled"] == "yes", "prefs write keeps other keys")
 }
 
+func testRefreshRate() {
+    var cfg = ConfigFile(contents: "")
+    let fast = try? InstancePreferences(cores: 4, memoryMB: 4096, width: 720, height: 1600, dpi: 320, refreshRate: 120)
+    fast?.write(to: &cfg)
+    expect(cfg["hw.lcd.vsync"] == "120", "the refresh rate reaches the engine")
+    expect((try? InstancePreferences(cores: 4, memoryMB: 4096, width: 720, height: 1600, dpi: 320, refreshRate: 75)) == nil,
+           "an unsupported rate is rejected")
+    expect(Adb.displayState(from: "Physical size: 720x1600\nOverride size: 1600x720\n  Display{#0 state=ON size=1600x720 ROTATION_90}")
+        .map { $0.size == PixelSize(1600, 720) && $0.rotation == 1 } == true, "size override and rotation are read")
+}
+
 func testSettingsRequest() {
     guard let base = try? InstancePreferences(cores: 4, memoryMB: 4096,
                                               width: 720, height: 1600, dpi: 320) else {
@@ -407,6 +418,13 @@ func testLifecycle() {
 
 testLifecycle()
 testConfigFile()
+testDisplayGeometry()
+testStreamSize()
+testGuestEvents()
+testPointer()
+testTyping()
+testGameControls()
+testRefreshRate()
 testPreferences()
 testSettingsRequest()
 testInstanceListModel()

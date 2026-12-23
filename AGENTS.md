@@ -39,11 +39,13 @@ harness and ceilings).
   anyone on the network can see and control the guest.
 - **Only `snapshots/default_boot` is Nemu's to delete.** Every other snapshot was named by the user.
 - **Trust a PID only through `EngineProcess`.** Stored PIDs outlive a restart of the Mac.
-- **Landscape preset** is `wm size <h>x<w>` on the guest, not host rotation. The client reshapes
-  from `wm size` and crops composed panel frames to the logical display.
-- **Mmap stream:** frame width must keep the row stride 16-byte aligned (the client caps width to a
-  multiple of 36); a frame whose size equals the requested panel box is the composed panel, not a
-  captured layer.
+- **The stream is the panel as mounted**, so a landscape app arrives sideways. `DisplayGeometry` is
+  the only place that turns it; drawing and touch both use it.
+- **Mmap stream:** a texture can only view rows that are multiples of 16 bytes; `streamSize` keeps
+  widths a multiple of 4 pixels.
+- **120 FPS needs two settings:** `hw.lcd.vsync` and `cmd game set --fps` per game (Android 15+).
+- **Never send typed text through the gRPC `text` field:** the engine leaves a key stuck down after
+  a shifted digit. Send key codes.
 - **Keep the AVD `target=` rewrite in `Engine.create`.** `avdmanager` writes `target=android-0`,
   which makes the emulator silently fall back to TCG (software CPU) instead of HVF.
 - **Don't hand-edit `Sources/NemuGRPC/Generated/`.** Regenerate from `emulator_controller.proto` with

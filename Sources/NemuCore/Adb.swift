@@ -52,6 +52,28 @@ public struct Adb {
         return isBooted()
     }
 
+    /// The size before rotation (`wm size`) and the rotation in quarter turns.
+    public func displayState() -> (size: PixelSize, rotation: Int)? {
+        guard let out = try? shell("wm size; dumpsys window | grep -m1 'Display{#0'", timeout: Self.probeTimeout)
+        else { return nil }
+        return Self.displayState(from: out)
+    }
+
+    public static func displayState(from output: String) -> (size: PixelSize, rotation: Int)? {
+        var size: PixelSize?
+        var rotation = 0
+        for line in output.split(whereSeparator: \.isNewline) {
+            // "Physical size: 720x1600", then "Override size: ..." when set.
+            if let value = line.range(of: " size: ") {
+                let sides = line[value.upperBound...].split(separator: "x").compactMap { Int($0) }
+                if sides.count == 2, sides.allSatisfy({ $0 > 0 }) { size = PixelSize(sides[0], sides[1]) }
+            } else if let r = line.range(of: "ROTATION_") {
+                rotation = (Int(line[r.upperBound...].prefix { $0.isNumber }) ?? 0) / 90 % 4
+            }
+        }
+        return size.map { ($0, rotation) }
+    }
+
     public func screenshotPNG() throws -> Data {
         try shellData("screencap -p", timeout: Self.probeTimeout)
     }
@@ -80,14 +102,5 @@ public struct Adb {
 
     public func kill() {
         _ = try? run(["emu", "kill"])
-    }
-
-    public func tap(x: Int, y: Int) throws {
-        _ = try shell("input tap \(x) \(y)")
-    }
-
-    public func text(_ value: String) throws {
-        let escaped = value.replacingOccurrences(of: " ", with: "%s")
-        _ = try shell("input text \(escaped)")
     }
 }

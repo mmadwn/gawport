@@ -522,6 +522,10 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
         settingsFields = [coresField, ramField, widthField, heightField, dpiField]
         defer { settingsFields = [] }
 
+        let ratePopup = NSPopUpButton(frame: .zero, pullsDown: false)
+        ratePopup.addItems(withTitles: InstancePreferences.refreshRates.map { "\($0) Hz" })
+        ratePopup.selectItem(at: InstancePreferences.refreshRates.firstIndex(of: current.refreshRate) ?? 0)
+
         let presetPopup = NSPopUpButton(frame: .zero, pullsDown: false)
         presetPopup.addItem(withTitle: "Custom")
         for preset in ResolutionPreset.all {
@@ -544,10 +548,11 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
             [NSTextField(labelWithString: "Width"), widthField],
             [NSTextField(labelWithString: "Height"), heightField],
             [NSTextField(labelWithString: "DPI"), dpiField],
+            [NSTextField(labelWithString: "Refresh rate"), ratePopup],
         ])
         grid.rowSpacing = 6
         grid.columnSpacing = 12
-        grid.frame = NSRect(x: 0, y: 0, width: 320, height: 170)
+        grid.frame = NSRect(x: 0, y: 0, width: 320, height: 200)
         grid.column(at: 0).width = 110
 
         let dialog = NSAlert()
@@ -558,13 +563,14 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
         dialog.addButton(withTitle: "Cancel")
         guard dialog.runModal() == .alertFirstButtonReturn else { return }
         do {
-            let updated = try Engine.updateSettings(
-                inst,
+            let request = SettingsRequest(explicit: PreferencesPatch(
                 cores: Int(coresField.stringValue),
                 memoryMB: Int(ramField.stringValue),
                 width: Int(widthField.stringValue),
                 height: Int(heightField.stringValue),
-                dpi: Int(dpiField.stringValue))
+                dpi: Int(dpiField.stringValue),
+                refreshRate: InstancePreferences.refreshRates[ratePopup.indexOfSelectedItem]))
+            let updated = try Engine.updateSettings(inst, to: request.resolve(over: current).preferences)
             refreshList()
             if let row = instances.firstIndex(where: { $0.id == updated.id }) {
                 instanceTable.selectRowIndexes([row], byExtendingSelection: false)
@@ -906,6 +912,10 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
         logWindow = controller
         controller.showWindow(nil)
         controller.window?.makeKeyAndOrderFront(nil)
+    }
+
+    @objc func editKeymap() {
+        players.values.first { $0.window?.isKeyWindow == true }?.toggleKeymapEditor()
     }
 
     @objc func togglePlayerFullscreen() {
@@ -1372,6 +1382,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                 keyEquivalent: "f")
         fsItem.keyEquivalentModifierMask = [.command, .control]
         viewMenu.addItem(fsItem)
+        let keymapItem = NSMenuItem(title: "Edit Game Controls",
+                                    action: #selector(MainController.editKeymap), keyEquivalent: "k")
+        keymapItem.target = controller
+        viewMenu.addItem(keymapItem)
         viewItem.submenu = viewMenu
         main.addItem(viewItem)
         NSApp.mainMenu = main

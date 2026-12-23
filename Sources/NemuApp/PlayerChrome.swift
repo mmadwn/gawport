@@ -7,12 +7,12 @@ final class ChromeButton: NSButton {
 
     init(symbol: String, label: String) {
         super.init(frame: .zero)
-        image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+        show(symbol: symbol, label: label)
         imagePosition = .imageOnly
+        // Keys belong to the guest, also after a click here.
+        refusesFirstResponder = true
         isBordered = false
         bezelStyle = .regularSquare
-        toolTip = label
-        setAccessibilityLabel(label)
         wantsLayer = true
         layer?.cornerRadius = 7
         layer?.cornerCurve = .continuous
@@ -24,6 +24,12 @@ final class ChromeButton: NSButton {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    func show(symbol: String, label: String) {
+        image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+        toolTip = label
+        setAccessibilityLabel(label)
+    }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -62,19 +68,51 @@ final class ChromeButton: NSButton {
     }
 }
 
+enum PlayerControl: Int, CaseIterable {
+    case back, home, recents, volumeDown, volumeUp, screenshot, power, rotate, gameControls, fullscreen
+
+    var label: String {
+        switch self {
+        case .back: return "Back"
+        case .home: return "Home"
+        case .recents: return "Recents"
+        case .volumeDown: return "Volume Down"
+        case .volumeUp: return "Volume Up"
+        case .screenshot: return "Screenshot"
+        case .power: return "Power"
+        case .rotate: return "Rotate"
+        case .gameControls: return "Game Controls"
+        case .fullscreen: return "Fullscreen (⌃⌘F)"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .back: return "arrow.left"
+        case .home: return "house"
+        case .recents: return "square.on.square"
+        case .volumeDown: return "speaker.minus"
+        case .volumeUp: return "speaker.plus"
+        case .screenshot: return "camera"
+        case .power: return "power"
+        case .rotate: return "rotate.right"
+        case .gameControls: return "gamecontroller"
+        case .fullscreen: return "arrow.up.left.and.arrow.down.right"
+        }
+    }
+}
+
 /// Floating control strip over the video surface: instance identity on the
 /// left, device controls in the middle, fullscreen on the right.
 final class PlayerChrome: NSVisualEffectView {
-    var onControl: ((Int) -> Void)?
-    var onFullscreen: (() -> Void)?
+    var onControl: ((PlayerControl) -> Void)?
     var onHover: ((Bool) -> Void)?
     private var tracking: NSTrackingArea?
 
     private let nameLabel = NSTextField(labelWithString: "")
     private let detailLabel = NSTextField(labelWithString: "")
     private let statusDot = NSView()
-    private var fullscreenButton: ChromeButton?
-    private var controls: [ChromeButton] = []
+    private var buttons: [PlayerControl: ChromeButton] = [:]
 
     init(name: String, detail: String) {
         super.init(frame: .zero)
@@ -116,35 +154,22 @@ final class PlayerChrome: NSVisualEffectView {
         identity.spacing = 8
         identity.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
-        let nav = group([("arrow.left", "Back", 158),
-                         ("house", "Home", 102),
-                         ("square.on.square", "Recents", 580)])
-        let sound = group([("speaker.minus", "Volume Down", 114),
-                           ("speaker.plus", "Volume Up", 115)])
-        let tools = group([("camera", "Screenshot", -1),
-                           ("power", "Power", -2),
-                           ("rotate.right", "Rotate", -3)])
+        let nav = group([.back, .home, .recents])
+        let sound = group([.volumeDown, .volumeUp])
+        let tools = group([.gameControls, .screenshot, .rotate, .power])
+        let fullscreen = group([.fullscreen])
 
-        let fullscreen = ChromeButton(symbol: "arrow.up.left.and.arrow.down.right",
-                                      label: "Fullscreen")
-        fullscreen.target = self
-        fullscreen.action = #selector(fullscreenTapped)
-        fullscreenButton = fullscreen
-
-        let spacer = NSView()
-        spacer.setContentHuggingPriority(.init(1), for: .horizontal)
-
-        let row = NSStackView(views: [
-            identity, spacer,
-            nav, separator(),
-            sound, separator(),
-            tools, separator(),
-            fullscreen,
-        ])
+        // A portrait phone is narrow: rather than widen the window, the row
+        // drops what matters least first.
+        let row = NSStackView(views: [identity, nav, sound, tools, fullscreen])
         row.orientation = .horizontal
         row.alignment = .centerY
-        row.spacing = 6
+        row.spacing = 12
         row.translatesAutoresizingMaskIntoConstraints = false
+        row.setClippingResistancePriority(.defaultLow, for: .horizontal)
+        for (view, priority) in [(identity, 600), (sound, 700), (tools, 800), (fullscreen, 900)] as [(NSView, Float)] {
+            row.setVisibilityPriority(.init(priority), for: view)
+        }
         addSubview(row)
         NSLayoutConstraint.activate([
             row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
@@ -169,39 +194,23 @@ final class PlayerChrome: NSVisualEffectView {
     override func mouseEntered(with event: NSEvent) { onHover?(true) }
     override func mouseExited(with event: NSEvent) { onHover?(false) }
 
-    private func group(_ specs: [(String, String, Int)]) -> NSStackView {
+    private func group(_ controls: [PlayerControl]) -> NSStackView {
         let stack = NSStackView()
         stack.orientation = .horizontal
         stack.spacing = 2
-        for (symbol, label, tag) in specs {
-            let button = ChromeButton(symbol: symbol, label: label)
-            button.tag = tag
+        for control in controls {
+            let button = ChromeButton(symbol: control.symbol, label: control.label)
+            button.tag = control.rawValue
             button.target = self
             button.action = #selector(controlTapped(_:))
-            controls.append(button)
+            buttons[control] = button
             stack.addArrangedSubview(button)
         }
         return stack
     }
 
-    private func separator() -> NSView {
-        let line = NSView()
-        line.wantsLayer = true
-        line.layer?.backgroundColor = NSColor.separatorColor.withAlphaComponent(0.5).cgColor
-        line.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            line.widthAnchor.constraint(equalToConstant: 1),
-            line.heightAnchor.constraint(equalToConstant: 18),
-        ])
-        return line
-    }
-
     @objc private func controlTapped(_ sender: NSButton) {
-        onControl?(sender.tag)
-    }
-
-    @objc private func fullscreenTapped() {
-        onFullscreen?()
+        PlayerControl(rawValue: sender.tag).map { onControl?($0) }
     }
 
     func update(detail: String, streaming: Bool) {
@@ -211,11 +220,14 @@ final class PlayerChrome: NSVisualEffectView {
     }
 
     func setFullscreen(_ active: Bool) {
-        fullscreenButton?.image = NSImage(
-            systemSymbolName: active ? "arrow.down.right.and.arrow.up.left"
-                                     : "arrow.up.left.and.arrow.down.right",
-            accessibilityDescription: active ? "Exit Fullscreen" : "Fullscreen")
-        fullscreenButton?.toolTip = active ? "Exit fullscreen (Esc)" : "Fullscreen (⌃⌘F)"
-        fullscreenButton?.setAccessibilityLabel(active ? "Exit Fullscreen" : "Fullscreen")
+        buttons[.fullscreen]?.show(
+            symbol: active ? "arrow.down.right.and.arrow.up.left" : PlayerControl.fullscreen.symbol,
+            label: active ? "Exit Fullscreen (Esc)" : PlayerControl.fullscreen.label)
+    }
+
+    func setGameControls(on: Bool) {
+        buttons[.gameControls]?.show(symbol: on ? "gamecontroller.fill" : "gamecontroller",
+                                     label: on ? "Game Controls On: keys play" : "Game Controls Off: keys type")
+        buttons[.gameControls]?.contentTintColor = on ? .controlAccentColor : nil
     }
 }

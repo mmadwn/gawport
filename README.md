@@ -20,16 +20,18 @@ What works, with the evidence in `docs/PERFORMANCE.md` and the git history.
   Vulkan compute stress on the other) ran 900 s with no crashes.
 - Quick-boot snapshots, named snapshots, APK install, app launch, logcat and a
   log viewer.
-- Keyboard-to-touch keymaps per instance, fullscreen, Android hardware buttons,
-  screenshots.
+- A player that follows the guest: landscape games turn the window, the stream
+  carries as many pixels as the window shows, and 120 Hz instances run games at
+  up to 120 FPS.
+- The Mac keyboard types into Android, with the clipboard shared both ways.
+  Game controls map keys and mouse buttons to touches, per instance.
 - Guest Vulkan through gfxstream, on KosmicKrisp (macOS 26) or MoltenVK. The
   Godot 4.3 and 4.7 `3d/platformer` demos hold 60 FPS at 1600x720.
 
 What does not:
 
 - No uncapped frame rate. Vsync cannot be turned off on this stack, so games
-  stop at 60 FPS (see "Why uncapped FPS is not reachable" in
-  `docs/PERFORMANCE.md`).
+  stop at the instance's refresh rate: 60, 90 or 120.
 - Godot 4.7 games fail on MoltenVK, so they need macOS 26: their scene shader
   binds 17 samplers and MoltenVK allows 16 (godotengine/godot#123421).
 - There is no prebuilt release and no signed app. You build it yourself.
@@ -115,8 +117,8 @@ NemuGRPC ── streamScreenshot (MMAP) ────┘
   `docs/PERFORMANCE.md`.
 
 Useful environment variables: `NEMU_STREAM_STATS=1` logs FPS and frame-time
-percentiles every second, `NEMU_STREAM_WIDTH` overrides the stream width,
-`NEMU_NO_AUDIO=1` and `NEMU_NO_SNAPSHOT=1` turn those off.
+percentiles every second, `NEMU_NO_AUDIO=1` and `NEMU_NO_SNAPSHOT=1` turn those
+off.
 
 ## Related
 

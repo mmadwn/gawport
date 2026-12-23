@@ -30,11 +30,30 @@ public enum Actions {
         _ = try adb(for: instance).shell("input keyevent \(androidKey)")
     }
 
-    public static func tap(_ instance: Instance, x: Int, y: Int) throws {
-        _ = try adb(for: instance).shell("input tap \(x) \(y)")
+    /// Turns the whole display. Upright, apps choose their own orientation;
+    /// landscape is forced, because most launchers and many apps refuse it.
+    public static func rotate(_ instance: Instance, landscape: Bool) throws {
+        let adb = try adb(for: instance)
+        let sideways = landscape == (instance.width < instance.height)
+        // Earlier versions faked landscape with a display size override.
+        _ = try adb.shell("wm size reset; " + (sideways
+            ? "wm fixed-to-user-rotation enabled; wm user-rotation lock 1"
+            : "wm fixed-to-user-rotation default; wm user-rotation free 0"), timeout: Adb.probeTimeout)
     }
+}
 
-    public static func setDisplaySize(_ instance: Instance, width: Int, height: Int) throws {
-        _ = try adb(for: instance).shell("wm size \(width)x\(height)")
+/// Where the app keeps pictures of the guest.
+public enum Screenshots {
+    public static func save(_ png: Data, of name: String) throws -> URL {
+        let folder = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Pictures/Nemu Screenshots")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let file = "\(name.replacingOccurrences(of: "/", with: "-"))-\(formatter.string(from: Date())).png"
+        let url = folder.appendingPathComponent(file)
+        try png.write(to: url)
+        return url
     }
 }
