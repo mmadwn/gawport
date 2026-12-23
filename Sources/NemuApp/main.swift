@@ -963,7 +963,7 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
         guard let inst = selected else { return }
         let alert = NSAlert()
         alert.messageText = "Delete \(inst.name)?"
-        alert.informativeText = "Its disk moves to the Trash, and Undo restores it for a minute."
+        alert.informativeText = "Its disk moves to the Trash and stays there until you empty it. Undo works for a minute, while Nemu is open."
         alert.addButton(withTitle: "Delete")
         alert.addButton(withTitle: "Cancel")
         if alert.runModal() == .alertFirstButtonReturn {
@@ -1234,8 +1234,6 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
         }
     }
 
-    var hasPendingUndo: Bool { lastTrash != nil }
-
     private func alert(_ title: String, _ message: String) {
         let a = NSAlert()
         a.messageText = title
@@ -1286,25 +1284,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
-
-    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard controller?.hasPendingUndo == true else { return .terminateNow }
-        let alert = NSAlert()
-        alert.messageText = "Quit Nemu?"
-        alert.informativeText = "Deleted AVDs in the Trash are removed permanently when Nemu quits."
-        alert.addButton(withTitle: "Quit and Empty")
-        alert.addButton(withTitle: "Cancel")
-        return alert.runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
-    }
-
-    func applicationWillTerminate(_ notification: Notification) {
-        // Quitting is the last chance to reclaim deleted AVDs, so drop only the
-        // Nemu-owned Trash entries; other Trash files stay.
-        if let removed = try? Engine.emptyTrash() {
-            FileHandle.standardError.write(
-                "emptied \(removed) Nemu items from the Trash on quit\n".data(using: .utf8)!)
-        }
-    }
 
     private func buildMenu() {
         let main = NSMenu()

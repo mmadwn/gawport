@@ -14,8 +14,9 @@ It is a personal project and it is experimental. Every measurement in
 What works, with the evidence in `docs/PERFORMANCE.md` and the git history.
 The measurements were taken with the patched engine described below.
 
-- Create, boot, cold-boot, stop and delete instances. Deleted instances go to
-  the Trash and can be undone.
+- Create, boot, cold-boot, stop and delete instances. The disk of a deleted
+  instance stays in the Trash until you empty it, and Undo restores the last
+  deleted instance for a minute.
 - Several instances at once. A two-instance soak (a GLES racing game on one, a
   Vulkan compute stress on the other) ran 900 s with no crashes.
 - Quick-boot snapshots, named snapshots, APK install, app launch, logcat and a
