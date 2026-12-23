@@ -28,6 +28,7 @@ The engine is a separate local AOSP checkout (default `../nemu-engine`, override
 ./scripts/make-app.sh       # swift build release + assemble build/Nemu.app (ad-hoc signed)
 swift build                 # compile only
 swift run NemuTests         # unit checks (no XCTest: CLT-only machines)
+./scripts/check.sh          # the merge gate; CI runs the same script
 swift build -c release --product NemuApp
 ```
 
