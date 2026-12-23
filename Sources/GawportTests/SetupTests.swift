@@ -61,15 +61,13 @@ func testUnpackingGoogleArchives() {
     }
 }
 
-/// Offers adb for download from a server on this Mac, in Google's own format. Runs after `testDelete`, in the
-/// throwaway home that it leaves the process with.
+/// Offers adb for download from a server on this Mac, in Google's own format.
 private final class Offer {
     let package: SdkPackage, server: FlakyServer
     private let content = Data((0..<400_000).map { _ in UInt8.random(in: 0...255) })
     private let box = Sandbox()
 
     init?(_ trouble: FlakyServer.Trouble) {
-        guard Sdk.managed.path.contains("/gawport-home-") else { expect(false, "downloads go to a throwaway home"); return nil }
         try? FileManager.default.createDirectory(at: box.home.appendingPathComponent("platform-tools"), withIntermediateDirectories: true)
         try? content.write(to: box.home.appendingPathComponent("platform-tools/adb"))
         _ = try? Shell.run(URL(fileURLWithPath: "/bin/sh"), ["-c", "cd '\(box.home.path)' && zip -qr a.zip platform-tools && gzip -kn a.zip"])
@@ -143,8 +141,6 @@ func testSetupFailures() async {
             if case .installing = setup.phase { try? await Task.sleep(for: .milliseconds(50)) } else { return }
         }
     }
-    // `testDelete` took it away, and the free space is that of its volume.
-    try? FileManager.default.createDirectory(at: FileManager.default.homeDirectoryForCurrentUser, withIntermediateDirectories: true)
     let nowhere = URL(string: "http://127.0.0.1:9/")!
     let huge = Setup(showing: .ready, packages: [Offer.package(bytes: 1 << 58, sha1: "00", at: nowhere)!])
     await run(huge)

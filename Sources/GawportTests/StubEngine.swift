@@ -20,8 +20,9 @@ func runAsStubEngineIfAsked() {
         try? (env["ANDROID_EMU_VK_SELECT_ICD"] ?? "").write(toFile: home + "/engine-icd", atomically: true, encoding: .utf8)
         try? (env["TMPDIR"] ?? "").write(toFile: home + "/engine-tmpdir", atomically: true, encoding: .utf8)
         try? (env["DYLD_LIBRARY_PATH"] ?? "").write(toFile: home + "/engine-dyld", atomically: true, encoding: .utf8)
-        try? args.joined(separator: "\n").write(toFile: home + "/engine-args", atomically: true, encoding: .utf8)
         try? String(getpid()).write(toFile: home + "/engine-pid", atomically: true, encoding: .utf8)
+        // The last one: whoever sees it finds the others too.
+        try? args.joined(separator: "\n").write(toFile: home + "/engine-args", atomically: true, encoding: .utf8)
     }
     if let port = value("-grpc").flatMap(UInt16.init) {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
@@ -47,11 +48,11 @@ func runAsStubEngineIfAsked() {
 final class Sandbox: @unchecked Sendable {
     let home: URL
     let sdk: URL
-    private let fm = FileManager.default
+    private let fm = FileManager.default, isOwn: Bool
 
+    /// Without a home it makes one of its own, which goes when it goes.
     init(home: URL? = nil) {
-        // Its home goes when it goes.
-        precondition(home.map { $0.path.contains("/gawport-home-") } ?? true, "a sandbox is never made around a real home")
+        isOwn = home == nil
         self.home = home ?? fm.temporaryDirectory.resolvingSymlinksInPath()
             .appendingPathComponent("gawport-sandbox-\(UUID().uuidString)")
         sdk = self.home.appendingPathComponent("sdk")
@@ -90,20 +91,15 @@ final class Sandbox: @unchecked Sendable {
         """)
     }
 
-    deinit { try? fm.removeItem(at: home) }
+    deinit { if isOwn { try? fm.removeItem(at: home) } }
 
     var support: URL { home.appendingPathComponent("Library/Application Support/Gawport") }
     var instances: URL { support.appendingPathComponent("instances.json") }
     var avdRoot: URL { home.appendingPathComponent(".android/avd") }
     /// How the engine was launched; waits for it to come up.
     var engineArguments: [String] {
-        for _ in 0..<100 {
-            if let text = try? String(contentsOf: home.appendingPathComponent("engine-args"), encoding: .utf8) {
-                return text.components(separatedBy: "\n")
-            }
-            usleep(100_000)
-        }
-        return []
+        wait { exists("engine-args") }
+        return (try? String(contentsOf: home.appendingPathComponent("engine-args"), encoding: .utf8))?.components(separatedBy: "\n") ?? []
     }
 
     func setEngineVersion(_ version: String) {

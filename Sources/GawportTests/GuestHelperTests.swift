@@ -109,7 +109,7 @@ func testWallpaperIsGivenOnce() {
     let chosen = Sandbox.withHelper()
     chosen.file("wallpaper-id", "3\n")
     chosen.ctl("boot", "One")
-    for _ in 0..<100 where !chosen.read("Library/Application Support/Gawport/instances.json").contains("hasWallpaper") { usleep(100_000) }
+    wait { chosen.read("Library/Application Support/Gawport/instances.json").contains("hasWallpaper") }
     chosen.ctl("stop", "One")
     chosen.ctl("boot", "One", "--wait")
     expect(chosen.asked("wallpaper") == 1 && chosen.asked("set-wallpaper") == 0, "a picture that somebody chose stays: \(chosen.read("adb-log"))")

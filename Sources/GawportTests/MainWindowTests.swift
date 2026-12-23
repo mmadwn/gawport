@@ -62,12 +62,6 @@ func testStagePlan() {
     }
 }
 
-/// Whether the model would work in the throwaway home that `testDelete` leaves the process with. The home
-/// comes first: the paths are settled by the first question for them, and before that test for the real one.
-private var isInThrowawayHome: Bool {
-    FileManager.default.homeDirectoryForCurrentUser.path.contains("/gawport-home-") && GawportPaths.support.path.contains("/gawport-home-")
-}
-
 /// The main window with these devices, laid out and never shown.
 @MainActor
 private func window(_ model: AppModel) -> NSWindow {
@@ -97,7 +91,6 @@ func testLongNames() {
 /// The note about a deleted device lies on top of the list, so the list has to end above it.
 @MainActor
 func testEveryRowCanBeReached() {
-    guard isInThrowawayHome else { return expect(false, "the window looks for apps in a throwaway home") }
     let many = (1...30).map { device($0, "Device \($0)") }
     /// How far above the window's lower edge the last row ends once the list is scrolled down.
     func room(_ deleted: Engine.TrashRecord?) -> CGFloat? {
@@ -118,27 +111,20 @@ func testEveryRowCanBeReached() {
 
 // MARK: The real model with a stand-in engine
 
-/// Everything the app does with a device, in the throwaway home that `testDelete` leaves the process
-/// with. The windows are made and never shown.
+/// Everything the app does with a device, in the home of the tests. The windows are made and never shown.
 @MainActor
 private final class Desk {
-    let box: Sandbox
-    private let before = ["HOME", "ANDROID_SDK_ROOT", "ANDROID_HOME"].map { ($0, ProcessInfo.processInfo.environment[$0]) }
+    let box = Sandbox(home: FileManager.default.homeDirectoryForCurrentUser)
 
-    init?() {
-        guard isInThrowawayHome else { expect(false, "devices are made in a throwaway home"); return nil }
-        let home = FileManager.default.homeDirectoryForCurrentUser
+    init() {
         NSApplication.shared.setActivationPolicy(.prohibited)
-        box = Sandbox(home: home)
-        // `testDelete` took this folder away, and it is only made once.
-        try? FileManager.default.createDirectory(at: box.support.appendingPathComponent("lifecycle"), withIntermediateDirectories: true)
-        for (key, path) in [("HOME", home.path), ("ANDROID_SDK_ROOT", box.sdk.path), ("ANDROID_HOME", box.sdk.path)] { setenv(key, path, 1) }
+        for key in ["ANDROID_SDK_ROOT", "ANDROID_HOME"] { setenv(key, box.sdk.path, 1) }
     }
 
     func leave(_ model: AppModel) async {
-        for instance in model.instances { Engine.stop(instance, discardState: true) }
+        for instance in InstanceStore.shared.all { _ = try? Engine.delete(instance) }
         for player in model.players.values { player.close() }
-        for (key, value) in before { if let value { setenv(key, value, 1) } else { unsetenv(key) } }
+        for key in ["ANDROID_SDK_ROOT", "ANDROID_HOME"] { unsetenv(key) }
     }
 
     func open() -> AppModel {
@@ -162,7 +148,7 @@ private final class Desk {
 /// After the download came a form, then Boot, then Open Player.
 @MainActor
 func testFirstDeviceStartsByItself() async {
-    guard let desk = Desk() else { return }
+    let desk = Desk()
     let files = FileManager.default, elsewhere = desk.box.home.appendingPathComponent("not-yet")
     try? files.moveItem(at: desk.box.sdk, to: elsewhere)
     let model = desk.open()
@@ -184,7 +170,7 @@ func testFirstDeviceStartsByItself() async {
 
 @MainActor
 func testStartOpensTheWindow() async {
-    guard let desk = Desk() else { return }
+    let desk = Desk()
     desk.box.addInstance(1, name: "One")
     let booting = desk.box.file("booting"), model = desk.open()
     guard let device = model.instances.first else { return expect(false, "the device is listed") }
@@ -218,7 +204,7 @@ func testStartOpensTheWindow() async {
 
 @MainActor
 func testAppOnAStoppedDevice() async {
-    guard let desk = Desk() else { return }
+    let desk = Desk()
     desk.box.addInstance(2, name: "Two")
     let model = desk.open(), game = app("Game", "com.ex.game")
     guard let device = model.instances.first(where: { $0.id == "2" }) else { return expect(false, "the device is listed") }
@@ -237,7 +223,7 @@ func testAppOnAStoppedDevice() async {
 /// A stopped phone was a black box.
 @MainActor
 func testLastPicture() async {
-    guard let desk = Desk() else { return }
+    let desk = Desk()
     desk.box.addInstance(3, name: "Three")
     let png = NSBitmapImageRep(cgImage: Wallpaper.image(width: 72, height: 160)).representation(using: .png, properties: [:])!
     try? png.write(to: desk.box.home.appendingPathComponent("screen.png"))

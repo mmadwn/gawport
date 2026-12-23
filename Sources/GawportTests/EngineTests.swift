@@ -1,4 +1,5 @@
 import Foundation
+import GawportCore
 
 // Findings E7 and E8 of the 2026-12-23 audit.
 
@@ -9,8 +10,14 @@ func testOldEngineIsRefused() {
     let refused = box.ctl("boot", "One")
     expect(!refused.ok && refused.combined.contains("37.2.12"),
            "an engine with the streaming crash is refused with the version to get: \(refused.combined)")
+    let accepted = ["37.2.11", "37.2.12", "37.10.0", "38.0.0"].filter { version in
+        box.setEngineVersion(version)
+        return EngineBinary(url: box.sdk.appendingPathComponent("emulator/emulator")).isSupported
+    }
+    expect(accepted == ["37.2.12", "37.10.0", "38.0.0"], "versions compare as numbers: \(accepted)")
     box.setEngineVersion("37.10.0")
-    expect(box.ctl("boot", "One", "--wait").out.hasSuffix("ready"), "versions compare as numbers")
+    let started = box.ctl("boot", "One")
+    expect(!started.combined.contains("37.2.12"), "and a boot takes one that is new enough: \(started.combined)")
     box.ctl("stop", "One")
 }
 
@@ -46,13 +53,7 @@ func testApprovalIsAskedFor() {
     box.addInstance(1, name: "One")
     let unapproved = box.file("unapproved")
     box.ctl("boot", "One")
-    func status(contains text: String) -> Bool {
-        for _ in 0..<40 {
-            if box.ctl("status", "One").out.contains(text) { return true }
-            usleep(250_000)
-        }
-        return false
-    }
+    func status(contains text: String) -> Bool { wait { box.ctl("status", "One").out.contains(text) } }
     expect(status(contains: "choose Allow"), "a guest that waits for approval says what to do: \(box.ctl("status", "One").out)")
     try? FileManager.default.removeItem(at: unapproved)
     expect(status(contains: "phase:   ready"), "and is ready once it is given")
@@ -67,10 +68,10 @@ func testAndroidAnswersBeforeItIsUp() {
     let booting = box.file("booting")
     func life() -> String { (try? String(contentsOf: box.support.appendingPathComponent("lifecycle/gawport_1.json"), encoding: .utf8)) ?? "" }
     box.ctl("boot", "One")
-    for _ in 0..<40 where !life().contains("adbReadyAt") { usleep(250_000) }
+    wait { life().contains("adbReadyAt") }
     expect(life().contains("adbReadyAt") && !life().contains("bootCompletedAt"), "the step is seen while Android starts: \(life())")
     try? FileManager.default.removeItem(at: booting)
-    for _ in 0..<40 where !life().contains("bootCompletedAt") { usleep(250_000) }
+    wait { life().contains("bootCompletedAt") }
     expect(box.ctl("status", "One").out.contains("phase:   ready"), "and the start goes on to its end")
     box.ctl("stop", "One")
 }

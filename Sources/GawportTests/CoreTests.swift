@@ -273,22 +273,8 @@ func testEngineProcess() {
     expect(EngineProcess.find(name) == nil, "an instance does not match a longer name")
 }
 
-/// Leaves the process pointed at a throwaway home without adb, so run it last.
 func testDelete() {
-    let fm = FileManager.default
-    let home = fm.temporaryDirectory.appendingPathComponent("gawport-home-\(UUID().uuidString)")
-    defer { try? fm.removeItem(at: home) }
-    try? fm.createDirectory(at: home, withIntermediateDirectories: true)
-    let env = ["CFFIXED_USER_HOME": home.path, "ANDROID_SDK_ROOT": home.path, "ANDROID_HOME": home.path]
-    for (key, value) in env { setenv(key, value, 1) }
-    guard fm.homeDirectoryForCurrentUser.path == home.path,
-          [GawportPaths.instances, GawportPaths.logs, GawportPaths.avdRoot].allSatisfy({ $0.path.hasPrefix(home.path) }),
-          Sdk.adb == nil else {
-        expect(false, "paths are redirected to the throwaway home")
-        return
-    }
-
-    let store = InstanceStore.shared
+    let fm = FileManager.default, store = InstanceStore.shared
     func instance(_ id: String, withFiles: Bool = true) -> Instance {
         let avd = "gawport_test-\(UUID().uuidString)"
         let inst = Instance(id: id, name: avd, avdName: avd, port: 5690,
@@ -306,16 +292,13 @@ func testDelete() {
         do { try body(); return false } catch { return true }
     }
 
-    let trash = home.appendingPathComponent(".Trash")
+    let trash = fm.homeDirectoryForCurrentUser.appendingPathComponent(".Trash")
     let stuck = instance("1")
     try? Data().write(to: trash)  // a file where the folder has to be
     expect(fails { try Engine.delete(stuck) } && store.get("1") != nil && fm.fileExists(atPath: stuck.avdDir.path),
            "a failed delete throws and keeps the instance")
-    let gawport = Bundle.main.executableURL?.deletingLastPathComponent()
-        .appendingPathComponent("gawport") ?? home
-    func cli(_ args: String...) -> CommandResult? {
-        try? Shell.run(gawport, args, env: env, timeout: 30)
-    }
+    let gawport = Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent("gawport")
+    func cli(_ args: String...) -> CommandResult? { try? Shell.run(gawport, args, timeout: 30) }
     let refused = cli("delete", stuck.name)
     expect(refused?.status == 1 && refused?.out == "" && refused?.err.isEmpty == false,
            "gawport reports a failed delete and exits 1")
@@ -355,6 +338,8 @@ func testDelete() {
     let deleted = cli("delete", fine.name)
     expect(deleted?.status == 0 && deleted?.out == "deleted \(fine.name)"
            && !fm.fileExists(atPath: fine.avdDir.path), "gawport deletes and exits 0")
+    // The other tests start without a device.
+    for left in store.all { expect(!fails { try Engine.delete(left) }, "\(left.name) goes") }
 }
 
 func testKeymap() {
