@@ -99,9 +99,12 @@ behind. In Finder, Go › Go to Folder… takes you to each place:
 | `~/Gawport Shared` | shared folders |
 | `~/Library/Preferences/com.mmadwn.gawport.plist`, `~/Library/Caches/com.mmadwn.gawport`, `~/Library/HTTPStorages/com.mmadwn.gawport` | what macOS keeps for the app |
 
-The emulator also keeps small files in `~/.android` and
-`~/.emulator_console_auth_token`. Android Studio uses the same ones, so leave
-them if you have it. Backups are where you saved them.
+The emulator also leaves small files of its own: in `~/.android`,
+`~/.emulator_console_auth_token`, `~/Library/Caches/qemu-system-aarch64`,
+`~/Library/Caches/TemporaryItems/avd`, `~/Library/HTTPStorages/qemu-system-aarch64`
+and `~/Library/Preferences/com.android.Emulator.plist`. Android Studio's emulator
+uses the same ones, so leave them if you have it. Backups are where you saved
+them.
 
 ## Build
 

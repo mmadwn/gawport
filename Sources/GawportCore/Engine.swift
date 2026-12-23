@@ -38,10 +38,11 @@ public enum Engine {
     /// Creates an AVD: a text file that names it and one that describes it. The
     /// engine makes the disks on first boot, and they only grow as they fill.
     public static func create(name: String, hardware: InstancePreferences = .standard, driver: GraphicsDriver = .automatic,
-                              systemImage: String = playImage, storageGB: Int = 16) throws -> Instance {
+                              systemImage: String = playImage, storageGB: Int = 16,
+                              macOS: Int = GraphicsDriver.thisMacOS) throws -> Instance {
         let name = try validName(name)
         try hardware.validate()
-        try driver.validate()
+        try driver.validate(onMacOS: macOS)
         guard storageSizes.contains(storageGB) else {
             throw GawportError.failed("Storage is \(storageSizes.map(String.init).joined(separator: ", ")) GB.")
         }
@@ -121,12 +122,12 @@ public enum Engine {
     /// snapshots stay, and load again once the same hardware is set.
     @discardableResult
     public static func updateSettings(_ instance: Instance, to wanted: InstancePreferences,
-                                      driver: GraphicsDriver? = nil) throws -> Instance {
+                                      driver: GraphicsDriver? = nil, macOS: Int = GraphicsDriver.thisMacOS) throws -> Instance {
         if EngineProcess.pid(of: instance) != nil {
             throw GawportError.failed(tr("Stop \(instance.name) before changing hardware settings."))
         }
         try wanted.validate()
-        try driver?.validate()
+        try driver?.validate(onMacOS: macOS)
         if let driver, driver != instance.graphicsDriver ?? .automatic {
             InstanceStore.shared.update(instance.id) { $0.graphicsDriver = driver }
             // The saved state holds the other driver's objects.
@@ -208,7 +209,7 @@ public enum Engine {
         // takes them from its own, wherever `gawport` was started.
         childEnv["TMPDIR"] = NSTemporaryDirectory()
         childEnv.merge(engine.environment) { mine, _ in mine }
-        childEnv.merge(instance.graphicsDriver?.environment ?? [:]) { $1 }
+        childEnv.merge(instance.graphicsDriver?.environment() ?? [:]) { $1 }
 
         try GawportPaths.ensure()
         if portIsOpen(instance.grpcPort) {

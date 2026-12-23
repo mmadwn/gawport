@@ -45,12 +45,12 @@ Saat pertama dibuka, Gawport mengunduh Android Emulator dan image Android
 Yang diperlukan: Mac dengan Apple silicon, macOS 13 atau lebih baru, dan ruang
 kosong sekitar 12 GB. Disarankan memori 16 GB. Gawport baru diuji di macOS 26.5,
 di Apple M5 dengan memori 16 GB. macOS yang lebih lama dan Mac dengan memori
-8 GB belum diuji. Mac Intel tidak bisa.
+8 GB belum diuji. Mac Intel tidak didukung.
 
 Yang keluar dari Mac Anda: Gawport sendiri tidak mengirim apa pun. Emulator
-Google menanyakan versi baru ke Google, dan dijalankan dengan data pemakaian
-dimatikan. Android di dalamnya berhubungan dengan Google seperti perangkat
-Android biasa.
+Google menanyakan versi baru ke Google, dan dijalankan dengan pengiriman data
+pemakaian dimatikan. Android di dalamnya berhubungan dengan Google seperti
+perangkat Android biasa.
 
 Kalau ada masalah: Bantuan > Laporkan Masalah... membuka formulirnya, dan
 Bantuan > Salin Detail Sistem menyalin baris yang diminta di sana.
