@@ -17,9 +17,9 @@ free space. 16 GB of memory is recommended. Gawport was only tested on macOS
 26.5, on an Apple M5 with 16 GB. Older versions of macOS and Macs with 8 GB are
 untested. Intel Macs do not work.
 
-What leaves your Mac: Gawport itself sends nothing. Google's emulator is started
-with usage data switched off. Android inside talks to Google like any Android
-device.
+What leaves your Mac: Gawport itself sends nothing. Google's emulator asks
+Google for newer versions, and is started with usage data switched off. Android
+inside talks to Google like any Android device.
 
 If something goes wrong: Help > Report a Problem... opens the form, and Help >
 Copy System Details puts the line it asks for on the clipboard.
@@ -48,8 +48,9 @@ di Apple M5 dengan memori 16 GB. macOS yang lebih lama dan Mac dengan memori
 8 GB belum diuji. Mac Intel tidak bisa.
 
 Yang keluar dari Mac Anda: Gawport sendiri tidak mengirim apa pun. Emulator
-Google dijalankan dengan data pemakaian dimatikan. Android di dalamnya
-berhubungan dengan Google seperti perangkat Android biasa.
+Google menanyakan versi baru ke Google, dan dijalankan dengan data pemakaian
+dimatikan. Android di dalamnya berhubungan dengan Google seperti perangkat
+Android biasa.
 
 Kalau ada masalah: Bantuan > Laporkan Masalah... membuka formulirnya, dan
 Bantuan > Salin Detail Sistem menyalin baris yang diminta di sana.
