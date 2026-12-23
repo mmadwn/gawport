@@ -46,10 +46,11 @@ final class PlayerSurface: NSView {
         ])
         renderer.onFirstFrame = { [weak self] in self?.message.isHidden = true }
         input.onAimChange = { [weak self] isAiming in
-            // The pointer stays put and out of sight while the mouse turns the
-            // view. Elsewhere, its clicks would go to another app.
-            if isAiming, let middle = self?.middle { CGWarpMouseCursorPosition(middle) }
+            // The pointer stays put and out of sight while the mouse turns the view.
             CGAssociateMouseAndMouseCursorPosition(isAiming ? 0 : 1)
+            // Over the player, or its clicks go to another app. In the other
+            // order, this jump turns the view too.
+            if isAiming, let middle = self?.middle { CGWarpMouseCursorPosition(middle) }
             isAiming ? NSCursor.hide() : NSCursor.unhide()
         }
     }
