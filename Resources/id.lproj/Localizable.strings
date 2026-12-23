@@ -323,7 +323,10 @@
 "Engine exited during boot" = "Engine berhenti saat dinyalakan";
 "Boot timed out" = "Terlalu lama menyala";
 "Launch failed" = "Gagal dinyalakan";
-"adb is unavailable" = "adb tidak tersedia";
+"Nemu cannot talk to Android" = "Nemu tidak bisa berbicara dengan Android";
+"adb is not installed." = "adb belum terpasang.";
+"Android asks whether this Mac may control it. Open the player and choose Allow." = "Android bertanya apakah Mac ini boleh mengendalikannya. Buka player, lalu pilih Allow.";
+"running" = "berjalan";
 "boot timed out after 240 s" = "tidak menyala dalam 240 detik";
 "it left no output" = "tidak ada catatan yang tertinggal";
 "gRPC port %@ is already in use" = "Port gRPC %@ sudah dipakai";

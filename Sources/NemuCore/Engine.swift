@@ -406,32 +406,39 @@ public enum Engine {
 
     /// Blocking form used by `nemuctl monitor` and `boot --wait`.
     public static func runBootMonitor(_ instance: Instance) {
-            let avd = instance.avdName
-            let deadline = Date().addingTimeInterval(240)
-            var grpcSeen = false
-            var adb: Adb?
-            while Date() < deadline {
-                if EngineProcess.find(avd) == nil {
-                    LifecycleStore.shared.fail(avd, .engineExited, lastWords(instance))
+        let avd = instance.avdName
+        var deadline = Date().addingTimeInterval(240)
+        var grpcSeen = false, asked = false
+        while Date() < deadline {
+            if EngineProcess.find(avd) == nil {
+                LifecycleStore.shared.fail(avd, .engineExited, lastWords(instance))
+                return
+            }
+            if !grpcSeen, portIsOpen(instance.grpcPort) {
+                grpcSeen = true
+                LifecycleStore.shared.grpcReady(avd)
+            }
+            if grpcSeen {
+                guard let adb = Adb(serial: instance.serial) else {
+                    LifecycleStore.shared.fail(avd, .adbUnavailable, tr("adb is not installed."))
                     return
                 }
-                if !grpcSeen, portIsOpen(instance.grpcPort) {
-                    grpcSeen = true
-                    LifecycleStore.shared.grpcReady(avd)
-                    adb = Adb(serial: instance.serial)
-                }
-                if grpcSeen, let adb, adb.isBooted() {
+                if adb.isBooted() {
                     prepareGuest(adb)
                     LifecycleStore.shared.bootCompleted(avd)
                     return
                 }
-                if grpcSeen, adb == nil {
-                    LifecycleStore.shared.fail(avd, .adbUnavailable, tr("adb is unavailable"))
-                    return
+                if !asked, adb.needsApproval {
+                    // Up to the user now, so wait longer than for a boot.
+                    asked = true
+                    deadline = Date().addingTimeInterval(1800)
+                    LifecycleStore.shared.fail(avd, .adbUnavailable,
+                                               tr("Android asks whether this Mac may control it. Open the player and choose Allow."))
                 }
-                Thread.sleep(forTimeInterval: 1)
             }
-            LifecycleStore.shared.fail(avd, .bootTimeout, tr("boot timed out after 240 s"))
+            Thread.sleep(forTimeInterval: 1)
+        }
+        if !asked { LifecycleStore.shared.fail(avd, .bootTimeout, tr("boot timed out after 240 s")) }
     }
 
     /// Settings that keep a fresh Android from getting in the way of a player:

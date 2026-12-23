@@ -65,6 +65,7 @@ final class Sandbox: @unchecked Sendable {
         // A booted guest; `emu kill` ends the engine the way the console does.
         script("platform-tools/adb", """
         echo "$*" >> "$HOME/adb-log"
+        [ -e "$HOME/unapproved" ] && { echo "error: device unauthorized." >&2; exit 1; }
         case "$*" in
           *sys.boot_completed*) echo 1 ;;
           *monkey*missing*) echo "No activities found to run, monkey aborted."; exit 252 ;;
