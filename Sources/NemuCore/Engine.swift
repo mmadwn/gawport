@@ -22,7 +22,7 @@ public enum Engine {
 
     static func allocatePort(excluding: Set<Int>) -> Int {
         var port = 5572
-        while port < 5700 {
+        while port <= 5682 {  // the last console port adb looks at
             if !excluding.contains(port), portIsFree(port) { return port }
             port += 2
         }
@@ -56,19 +56,16 @@ public enum Engine {
             throw NemuError.failed("System image not installed: \(systemImage).\nInstall it with sdkmanager first.")
         }
 
+        // A name that has files on disk is taken, listed or not: they may be
+        // the only copy of someone's instance. Hence no --force either.
         let existing = InstanceStore.shared.all
-        let nextID = (existing.compactMap { Int($0.id) }.max() ?? 0) + 1
-        let id = String(nextID)
+        let taken = avdIDsOnDisk().union(existing.compactMap { Int($0.id) })
+        let id = String((taken.max() ?? 0) + 1)
         let avdName = "nemu_\(id)"
-
-        // Replace leftovers with the same AVD name.
-        try? FileManager.default.removeItem(at: NemuPaths.avdRoot.appendingPathComponent("\(avdName).avd"))
-        try? FileManager.default.removeItem(at: NemuPaths.avdRoot.appendingPathComponent("\(avdName).ini"))
-        _ = try? Shell.run(avdmanager, ["delete", "avd", "-n", avdName], env: ["JAVA_HOME": javaHome.path])
 
         let result = try Shell.run(
             avdmanager,
-            ["create", "avd", "-n", avdName, "-k", systemImage, "-d", device, "--force"],
+            ["create", "avd", "-n", avdName, "-k", systemImage, "-d", device],
             env: ["JAVA_HOME": javaHome.path],
             input: "no\n"
         )
@@ -89,6 +86,7 @@ public enum Engine {
         var cfg = try ConfigFile(contents: String(contentsOf: configURL, encoding: .utf8))
         cfg["avd.id"] = avdName
         cfg["avd.name"] = avdName
+        cfg["avd.ini.displayname"] = name
         prefs.write(to: &cfg)
         cfg["hw.gpu.enabled"] = "yes"
         cfg["hw.gpu.mode"] = "host"
@@ -111,17 +109,28 @@ public enum Engine {
             systemImage: systemImage, device: device,
             createdAt: Date(), lastPid: 0
         )
-        InstanceStore.shared.upsert(instance)
+        InstanceStore.shared.add(instance)
         return instance
     }
 
+    /// Numbers of the `nemu_<n>` AVDs that have files, whether listed or not.
+    static func avdIDsOnDisk() -> Set<Int> {
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: NemuPaths.avdRoot.path)) ?? []
+        return Set(files.compactMap { file in
+            let url = URL(fileURLWithPath: file)
+            guard ["avd", "ini"].contains(url.pathExtension), file.hasPrefix("nemu_") else { return nil }
+            return Int(url.deletingPathExtension().lastPathComponent.dropFirst("nemu_".count))
+        })
+    }
+
     /// Updates hardware settings for a stopped instance. Changes apply on the
-    /// next boot; any change invalidates the existing snapshot.
+    /// next boot. The quick boot state no longer fits and is dropped; named
+    /// snapshots stay, and load again once the same hardware is set.
     @discardableResult
     public static func updateSettings(_ instance: Instance, cores: Int? = nil,
                                       memoryMB: Int? = nil, width: Int? = nil,
                                       height: Int? = nil, dpi: Int? = nil) throws -> Instance {
-        if instance.isRunning {
+        if EngineProcess.pid(of: instance) != nil {
             throw NemuError.failed("Stop \(instance.name) before changing hardware settings.")
         }
         let current = try InstancePreferences.load(instance)
@@ -136,11 +145,8 @@ public enum Engine {
         var cfg = try ConfigFile(contents: String(contentsOf: instance.configFile, encoding: .utf8))
         updatedPrefs.write(to: &cfg)
         try cfg.write(to: instance.configFile)
-        // Hardware changes no longer match the saved device state.
-        try? FileManager.default.removeItem(at: instance.avdDir.appendingPathComponent("snapshots"))
-        let updated = updatedPrefs.applied(to: instance)
-        InstanceStore.shared.upsert(updated)
-        return updated
+        dropQuickBoot(instance)
+        return InstanceStore.shared.update(instance.id) { $0 = updatedPrefs.applied(to: $0) } ?? instance
     }
 
     // MARK: - Boot / stop
@@ -153,7 +159,7 @@ public enum Engine {
         let env = ProcessInfo.processInfo.environment
         let engineURL = env["NEMU_ENGINE_BIN"].map { URL(fileURLWithPath: $0) } ?? Sdk.emulator
         guard let emulator = engineURL else { throw NemuError.missingTool("emulator") }
-        if instance.isRunning { throw NemuError.alreadyRunning }
+        guard EngineProcess.pid(of: instance) == nil else { throw NemuError.alreadyRunning }
 
         // The emulator registers with the adb server at launch; without a live
         // server it comes up unreachable (no console port, no adb device).
@@ -161,12 +167,8 @@ public enum Engine {
             _ = try? Shell.run(adb, ["start-server"])
         }
 
-        // A killed instance can leave its AVD lock behind; a live one must keep it.
-        if !avdProcessRunning(instance.avdName) {
-            for lock in ["multiinstance.lock", "hardware-qemu.ini.lock"] {
-                try? FileManager.default.removeItem(at: instance.avdDir.appendingPathComponent(lock))
-            }
-        }
+        // A killed engine can leave its AVD lock behind.
+        removeLocks(instance)
 
         var args = [
             "-avd", instance.avdName,
@@ -176,6 +178,8 @@ public enum Engine {
             "-netdelay", "none",
             "-netspeed", "full",
             "-grpc", String(instance.grpcPort),
+            // Without this the port answers anyone on the network.
+            "-grpc-use-token",
         ]
         // Snapshots are enabled by default: the guest resumes from the last
         // clean shutdown and saves again on the next stop.
@@ -185,6 +189,13 @@ public enum Engine {
             // Boot without restoring, but still save a fresh snapshot on exit.
             args.append("-no-snapshot-load")
         } else if let snapshot, !snapshot.isEmpty {
+            // The engine silently cold boots when it cannot load a snapshot.
+            guard let info = snapshotInfos(instance).first(where: { $0.name == snapshot }) else {
+                throw NemuError.failed("\(instance.name) has no snapshot named \(snapshot).")
+            }
+            guard info.fitsHardware else {
+                throw NemuError.failed("Snapshot \(snapshot) was saved with other hardware settings. Restore them to use it.")
+            }
             args.append(contentsOf: ["-snapshot", snapshot])
         }
         if headless { args.append("-no-window") }
@@ -206,7 +217,7 @@ public enum Engine {
         }
 
         try NemuPaths.ensure()
-        if !avdProcessRunning(instance.avdName), portIsOpen(instance.grpcPort) {
+        if portIsOpen(instance.grpcPort) {
             let message = "gRPC port \(instance.grpcPort) is already in use"
             LifecycleStore.shared.fail(instance.avdName, .portInUse, message)
             throw NemuError.failed(message)
@@ -223,9 +234,7 @@ public enum Engine {
         }
         monitorBoot(instance)
 
-        var updated = instance
-        updated.lastPid = pid
-        InstanceStore.shared.upsert(updated)
+        InstanceStore.shared.update(instance.id) { $0.lastPid = pid }
         return pid
     }
 
@@ -279,150 +288,122 @@ public enum Engine {
         return pid
     }
 
-    /// PID of the actual qemu process for an AVD. The SDK `emulator` wrapper
-    /// exits after spawning qemu, so its PID cannot be used for liveness.
-    /// The name must match whole: `stop` kills this PID, and nemu_1 is a prefix
-    /// of nemu_12.
-    public static func runningEnginePid(_ avdName: String) -> Int32? {
-        let result = try? Shell.run(URL(fileURLWithPath: "/usr/bin/pgrep"),
-                                    ["-f", "qemu-system-aarch64.*-avd \(avdName)( |$)"])
-        guard let out = result?.out else { return nil }
-        for line in out.split(separator: "\n") {
-            if let pid = Int32(line.trimmingCharacters(in: .whitespaces)), pid > 0 {
-                return pid
-            }
+    /// What a client needs to reach a running engine.
+    public struct GrpcAccess: Sendable {
+        public let port: Int
+        /// Nil for an engine that was started without one.
+        public let token: String?
+    }
+
+    /// Nil until the engine accepts connections. The token comes from the file
+    /// it publishes for this user only.
+    public static func grpcAccess(_ instance: Instance) -> GrpcAccess? {
+        guard let pid = EngineProcess.pid(of: instance), portIsOpen(instance.grpcPort) else { return nil }
+        let file = NemuPaths.engineHome
+            .appendingPathComponent("Library/Caches/TemporaryItems/avd/running/pid_\(pid).ini")
+        guard let published = try? ConfigFile(url: file) else { return nil }
+        return GrpcAccess(port: instance.grpcPort, token: published["grpc.token"])
+    }
+
+    private static func removeLocks(_ instance: Instance) {
+        for lock in ["multiinstance.lock", "hardware-qemu.ini.lock"] {
+            try? FileManager.default.removeItem(at: instance.avdDir.appendingPathComponent(lock))
         }
-        return nil
     }
 
-    static func avdProcessRunning(_ avdName: String) -> Bool {
-        runningEnginePid(avdName) != nil
+    /// Drops the state of the last shutdown. Snapshots the user named are theirs.
+    private static func dropQuickBoot(_ instance: Instance) {
+        try? FileManager.default.removeItem(
+            at: instance.avdDir.appendingPathComponent("snapshots/default_boot"))
     }
 
+    /// Stops the engine. Returns true when `shouldCancel` cut it short: before
+    /// the kill with `discardState`, otherwise by killing without a save.
     @discardableResult
     public static func stop(_ instance: Instance, progress: ((String) -> Void)? = nil,
                             discardState: Bool = false,
                             shouldCancel: (() -> Bool)? = nil) -> Bool {
-        LifecycleStore.shared.stopping(instance.avdName)
-        let logPath = instance.logFile.path
-        let startSize = (try? FileManager.default.attributesOfItem(atPath: logPath)[.size] as? Int) ?? 0
-        var logOffset = startSize
         var phase = "stopping"
         func report(_ next: String) {
             guard next != phase else { return }
             phase = next
             progress?(next)
         }
+        func finish() {
+            removeLocks(instance)
+            InstanceStore.shared.update(instance.id) { $0.lastPid = 0 }
+            LifecycleStore.shared.stopped(instance.avdName)
+            report("stopped")
+        }
+        guard let pid = EngineProcess.pid(of: instance) else {
+            finish()
+            return false
+        }
+
+        LifecycleStore.shared.stopping(instance.avdName)
+        var logOffset = (try? FileManager.default.attributesOfItem(
+            atPath: instance.logFile.path)[.size] as? Int) ?? 0
         func scanLog() {
             guard let handle = try? FileHandle(forReadingFrom: instance.logFile) else { return }
             defer { try? handle.close() }
-            do {
-                try handle.seek(toOffset: UInt64(logOffset))
-                guard let data = try handle.readToEnd() else { return }
-                logOffset += data.count
-                guard let text = String(data: data, encoding: .utf8) else { return }
-                if text.contains("Saving with gfxstream") {
-                    report("saving snapshot")
-                } else if text.contains("Not saving state") || text.contains("Deleting snapshot") {
-                    report("snapshot skipped")
-                }
-            } catch {}
-        }
-
-        var pid = instance.lastPid
-        if !pidAlive(pid), let live = runningEnginePid(instance.avdName) {
-            pid = live
-        }
-        var forced = false
-        var cancelled = false
-
-        if discardState {
-            // Deleting the instance: skip the snapshot write it would never
-            // load, and kill only after the guest filesystem is flushed.
-            report("discarding state")
-            if let adb = Adb(serial: instance.serial) {
-                _ = try? adb.shell("sync")
+            guard (try? handle.seek(toOffset: UInt64(logOffset))) != nil,
+                  let data = try? handle.readToEnd() else { return }
+            logOffset += data.count
+            let text = String(decoding: data, as: UTF8.self)
+            if text.contains("Saving with gfxstream") {
+                report("saving snapshot")
+            } else if text.contains("Not saving state") || text.contains("Deleting snapshot") {
+                report("snapshot skipped")
             }
+        }
+        func alive() -> Bool { EngineProcess.isEngine(pid, avd: instance.avdName) }
+        /// True once the engine is gone; false on timeout or cancel.
+        func waitForExit(_ seconds: Int, cancellable: Bool = true) -> Bool {
+            for _ in 0..<(seconds * 4) {
+                if !alive() { return true }
+                if cancellable, shouldCancel?() == true { return false }
+                scanLog()
+                usleep(250_000)
+            }
+            return !alive()
+        }
+        func forceKill() {
+            if alive() { kill(pid, SIGKILL) }
+            _ = waitForExit(10, cancellable: false)
+            // Its last state may be half written, and is older than the disk.
+            dropQuickBoot(instance)
+        }
+
+        let adb = Adb(serial: instance.serial)
+        // Flush the guest filesystem first, so installs survive a kill.
+        _ = try? adb?.shell("sync", timeout: Adb.probeTimeout)
+        var cancelled = false
+        if discardState {
+            report("discarding state")
             if shouldCancel?() == true {
                 report("delete cancelled")
+                LifecycleStore.shared.bootCompleted(instance.avdName)
                 return true
             }
-            if pidAlive(pid) {
-                kill(pid, SIGKILL)
-                for _ in 0..<40 {
-                    if !pidAlive(pid) { break }
-                    usleep(250_000)
-                }
-                forced = true
-            }
+            forceKill()
         } else {
-            if let adb = Adb(serial: instance.serial) {
-                // Flush the guest filesystem before shutdown so installs
-                // survive even if the snapshot save is interrupted.
-                _ = try? adb.shell("sync")
-                report("flushing disk")
-                adb.kill()
-            }
+            report("flushing disk")
+            adb?.kill()
             report("waiting for shutdown")
-            if pidAlive(pid) {
-                // A graceful stop also writes the quick boot snapshot (RAM +
-                // disk metadata). Saving can take well over 15 s for a 3-4 GB
-                // guest, so give it up to a minute before escalating.
-                for _ in 0..<240 {
-                    if !pidAlive(pid) { break }
-                    if shouldCancel?() == true { cancelled = true; break }
-                    scanLog()
-                    usleep(250_000)
-                }
-                if cancelled {
-                    report("cancelling")
-                    kill(pid, SIGKILL)
-                    forced = true
-                    for _ in 0..<40 {
-                        if !pidAlive(pid) { break }
-                        usleep(250_000)
-                    }
-                } else if pidAlive(pid) {
-                    kill(pid, SIGTERM)
-                    for _ in 0..<120 {
-                        if !pidAlive(pid) { break }
-                        if shouldCancel?() == true { cancelled = true; break }
-                        scanLog()
-                        usleep(250_000)
-                    }
-                    if cancelled {
-                        report("cancelling")
-                        kill(pid, SIGKILL)
-                        forced = true
-                        for _ in 0..<40 {
-                            if !pidAlive(pid) { break }
-                            usleep(250_000)
-                        }
-                    } else if pidAlive(pid) {
-                        report("forcing shutdown")
-                        kill(pid, SIGKILL)
-                        forced = true
-                    }
-                }
+            // A graceful stop also writes the quick boot snapshot (RAM + disk
+            // metadata), which can take well over 15 s for a 3-4 GB guest.
+            var exited = waitForExit(60)
+            if !exited, shouldCancel?() != true {
+                kill(pid, SIGTERM)
+                exited = waitForExit(30)
+            }
+            if !exited {
+                cancelled = shouldCancel?() == true
+                report(cancelled ? "cancelling" : "forcing shutdown")
+                forceKill()
             }
         }
-
-        if forced {
-            // A snapshot killed mid-write must not be restored next boot.
-            try? FileManager.default.removeItem(at: instance.avdDir.appendingPathComponent("snapshots"))
-        }
-        for lock in ["multiinstance.lock", "hardware-qemu.ini.lock"] {
-            try? FileManager.default.removeItem(at: instance.avdDir.appendingPathComponent(lock))
-        }
-        var updated = instance
-        updated.lastPid = 0
-        InstanceStore.shared.upsert(updated)
-        report("stopped")
-        if cancelled {
-            if pidAlive(pid) { LifecycleStore.shared.bootCompleted(instance.avdName) }
-        } else {
-            LifecycleStore.shared.stopped(instance.avdName)
-        }
+        finish()
         return cancelled
     }
 
@@ -438,7 +419,7 @@ public enum Engine {
             var grpcSeen = false
             var adb: Adb?
             while Date() < deadline {
-                if !avdProcessRunning(avd) {
+                if EngineProcess.find(avd) == nil {
                     LifecycleStore.shared.fail(avd, .engineExited, "engine exited during boot")
                     return
                 }
@@ -523,7 +504,7 @@ public enum Engine {
         }
         var restored = instance
         restored.lastPid = 0
-        InstanceStore.shared.upsert(restored)
+        InstanceStore.shared.add(restored)
         progress?("restored")
         return true
     }
@@ -574,8 +555,7 @@ public enum Engine {
 
     /// Runs one command through the emulator console and returns its output.
     private static func consoleCommand(_ instance: Instance, _ command: String) throws -> String {
-        let tokenURL = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".emulator_console_auth_token")
+        let tokenURL = NemuPaths.engineHome.appendingPathComponent(".emulator_console_auth_token")
         guard let token = try? String(contentsOf: tokenURL, encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines), !token.isEmpty else {
             throw NSError(domain: "Nemu", code: 3, userInfo: [
@@ -632,11 +612,15 @@ public enum Engine {
         public let name: String
         public let bytes: UInt64
         public let modified: Date?
+        /// False when it was saved with other hardware settings: the engine
+        /// refuses such a snapshot until they are set back.
+        public let fitsHardware: Bool
 
-        public init(name: String, bytes: UInt64, modified: Date?) {
+        public init(name: String, bytes: UInt64, modified: Date?, fitsHardware: Bool = true) {
             self.name = name
             self.bytes = bytes
             self.modified = modified
+            self.fitsHardware = fitsHardware
         }
 
         public var sizeLabel: String {
@@ -646,6 +630,7 @@ public enum Engine {
         }
 
         public var label: String {
+            let sizeLabel = self.sizeLabel + (fitsHardware ? "" : " · other hardware")
             guard let modified else { return name + " — " + sizeLabel }
             let formatter = DateFormatter()
             formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -680,13 +665,21 @@ public enum Engine {
                 }
             }
             infos.append(SnapshotInfo(name: name, bytes: bytes,
-                                      modified: newest ?? (attrs?[.modificationDate] as? Date)))
+                                      modified: newest ?? (attrs?[.modificationDate] as? Date),
+                                      fitsHardware: fitsHardware(instance, snapshot: dir.appendingPathComponent(name))))
         }
         return infos.sorted { $0.name < $1.name }
     }
 
-    public static func snapshotNames(_ instance: Instance) -> [String] {
-        snapshotInfos(instance).map { $0.name }
+    /// Every snapshot carries the `hardware.ini` it was saved with.
+    private static func fitsHardware(_ instance: Instance, snapshot: URL) -> Bool {
+        guard let now = try? InstancePreferences.load(instance),
+              let saved = try? String(contentsOf: snapshot.appendingPathComponent("hardware.ini"), encoding: .utf8)
+        else { return true }
+        let cfg = ConfigFile(contents: saved.replacingOccurrences(of: " = ", with: "="))
+        return [("hw.cpu.ncore", now.cores), ("hw.ramSize", now.memoryMB), ("hw.lcd.width", now.width),
+                ("hw.lcd.height", now.height), ("hw.lcd.density", now.dpi)]
+            .allSatisfy { key, value in cfg[key].flatMap(Int.init).map { $0 == value } ?? true }
     }
 
     @discardableResult
@@ -696,10 +689,12 @@ public enum Engine {
             throw NSError(domain: "Nemu", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: "Name cannot be empty"])
         }
-        var updated = instance
-        updated.name = name
-        InstanceStore.shared.upsert(updated)
-        return updated
+        // Also in the AVD, so the name survives a lost instance list.
+        if var cfg = try? ConfigFile(url: instance.configFile) {
+            cfg["avd.ini.displayname"] = name
+            try? cfg.write(to: instance.configFile)
+        }
+        return InstanceStore.shared.update(instance.id) { $0.name = name } ?? instance
     }
 
     // MARK: - Convenience
@@ -708,9 +703,7 @@ public enum Engine {
 
     public static func refresh(_ instance: Instance) -> Instance {
         var copy = instance
-        if !pidAlive(copy.lastPid) {
-            copy.lastPid = runningEnginePid(instance.avdName) ?? 0
-        }
+        copy.lastPid = EngineProcess.pid(of: instance) ?? 0
         return copy
     }
 }

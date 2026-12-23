@@ -29,14 +29,17 @@ public final class EmulatorLink {
     private var frameBuffer: MappedFrameBuffer?
     private var pendingTouchCalls: [UnaryCall<Android_Emulation_Control_TouchEvent, Google_Protobuf_Empty>] = []
 
-    public init?(port: Int) {
-        self.port = port
+    public init(_ access: Engine.GrpcAccess) {
+        self.port = access.port
         self.group = PlatformSupport.makeEventLoopGroup(loopCount: 1)
         self.channel = ClientConnection.insecure(group: group)
             .withConnectionTimeout(minimum: .seconds(2))
             .withMaximumReceiveMessageLength(64 * 1024 * 1024)
             .connect(host: "127.0.0.1", port: port)
-        self.client = Android_Emulation_Control_EmulatorControllerNIOClient(channel: channel)
+        var options = CallOptions()
+        if let token = access.token { options.customMetadata.add(name: "authorization", value: "Bearer \(token)") }
+        self.client = Android_Emulation_Control_EmulatorControllerNIOClient(
+            channel: channel, defaultCallOptions: options)
     }
 
     public func start(width: Int, height: Int, useMMAP: Bool = true,

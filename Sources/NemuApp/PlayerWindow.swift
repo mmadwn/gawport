@@ -30,6 +30,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     private var landscapeOverride = false
     private var lastDisplaySize = (0, 0)
     private var recordedFirstFrame = false
+    private var closed = false
 
     init(instance: Instance) {
         self.instance = instance
@@ -61,16 +62,11 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
             self?.window?.styleMask.contains(.fullScreen) ?? false
         }
 
-        guard let link = EmulatorLink(port: instance.grpcPort) else {
-            surface.showMessage("gRPC unavailable")
-            return
+        surface.onTouch = { [weak self] x, y, pressure, identifier in
+            self?.link?.touch(x: x, y: y, pressure: pressure, identifier: identifier)
         }
-        self.link = link
-        surface.onTouch = { [weak link] x, y, pressure, identifier in
-            link?.touch(x: x, y: y, pressure: pressure, identifier: identifier)
-        }
-        surface.onKey = { [weak link] code in
-            link?.key(keyCode: code)
+        surface.onKey = { [weak self] code in
+            self?.link?.key(keyCode: code)
         }
         surface.keymap = Keymap.load(for: instance.avdName)
         surface.onSaveKeymap = { [weak self] in
@@ -89,27 +85,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         let streamHeight = instance.height * streamWidth / max(instance.width, 1)
         surface.panelStreamSize = (streamWidth, streamHeight)
         streamSize = (streamWidth, streamHeight)
-        link.start(width: streamWidth, height: streamHeight) { [weak self] frame in
-            guard let self else { return }
-            if ProcessInfo.processInfo.environment["NEMU_INPUT_DEBUG"] != nil,
-               Date().timeIntervalSince(self.lastFrameLog) >= 1 {
-                self.lastFrameLog = Date()
-                FileHandle.standardError.write("stream frame=\(frame.width)x\(frame.height) rot=\(frame.rotation)\n".data(using: .utf8)!)
-            }
-            self.surface.submit(frame: frame)
-            if !self.recordedFirstFrame {
-                self.recordedFirstFrame = true
-                LifecycleStore.shared.firstFrame(self.instance.avdName)
-            }
-            let now = DispatchTime.now().uptimeNanoseconds
-            self.statsLock.lock()
-            self.frames += 1
-            if self.lastFrameAt != 0 {
-                self.intervals.append(Double(now - self.lastFrameAt) / 1e6)
-            }
-            self.statsLock.unlock()
-            self.lastFrameAt = now
-        }
+        connect()
 
         fpsTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             guard let self else { return }
@@ -136,7 +112,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
                     }
                     let jank = Double(sorted.filter { $0 > 25 }.count) / Double(sorted.count) * 100
                     let line = String(format: "STREAM %dx%d fps=%d p50=%.1f p95=%.1f p99=%.1f max=%.1f jank=%.0f%% n=%d\n",
-                                      streamWidth, streamHeight, self.fps,
+                                      self.streamSize.width, self.streamSize.height, self.fps,
                                       pct(0.5), pct(0.95), pct(0.99), sorted.last ?? 0, jank, sorted.count)
                     FileHandle.standardError.write(line.data(using: .utf8)!)
                 }
@@ -151,6 +127,49 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    /// The engine publishes its access token only once gRPC is up, so a player
+    /// opened during boot waits for it.
+    private func connect() {
+        let instance = instance
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            var access: Engine.GrpcAccess?
+            while access == nil, self != nil, EngineProcess.pid(of: instance) != nil {
+                access = Engine.grpcAccess(instance)
+                if access == nil { Thread.sleep(forTimeInterval: 0.5) }
+            }
+            DispatchQueue.main.async {
+                guard let self, !self.closed else { return }
+                guard let access else { return self.surface.showMessage("The engine is not running") }
+                self.startStream(EmulatorLink(access))
+            }
+        }
+    }
+
+    private func startStream(_ link: EmulatorLink) {
+        self.link = link
+        link.start(width: streamSize.width, height: streamSize.height) { [weak self] frame in
+            guard let self else { return }
+            if ProcessInfo.processInfo.environment["NEMU_INPUT_DEBUG"] != nil,
+               Date().timeIntervalSince(self.lastFrameLog) >= 1 {
+                self.lastFrameLog = Date()
+                FileHandle.standardError.write("stream frame=\(frame.width)x\(frame.height) rot=\(frame.rotation)\n".data(using: .utf8)!)
+            }
+            self.surface.submit(frame: frame)
+            if !self.recordedFirstFrame {
+                self.recordedFirstFrame = true
+                LifecycleStore.shared.firstFrame(self.instance.avdName)
+            }
+            let now = DispatchTime.now().uptimeNanoseconds
+            self.statsLock.lock()
+            self.frames += 1
+            if self.lastFrameAt != 0 {
+                self.intervals.append(Double(now - self.lastFrameAt) / 1e6)
+            }
+            self.statsLock.unlock()
+            self.lastFrameAt = now
+        }
+    }
 
     @objc private func toggleFullscreenAction() {
         toggleFullscreen()
@@ -377,6 +396,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        closed = true
         onClose?()
         fpsTimer?.invalidate()
         fpsTimer = nil
@@ -515,6 +535,9 @@ final class PlayerSurface: NSView {
 
 
     override var acceptsFirstResponder: Bool { true }
+    /// With several players open, a click plays in the one under the pointer
+    /// instead of only raising its window.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override var isOpaque: Bool { true }
 
     func showMessage(_ text: String) {

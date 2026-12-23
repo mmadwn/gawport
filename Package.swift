@@ -26,6 +26,7 @@ let package = Package(
         .target(
             name: "NemuGRPC",
             dependencies: [
+                "NemuCore",
                 .product(name: "GRPC", package: "grpc-swift"),
                 .product(name: "SwiftProtobuf", package: "swift-protobuf"),
             ],

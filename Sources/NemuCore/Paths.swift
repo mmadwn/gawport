@@ -62,6 +62,12 @@ public enum NemuPaths {
     public static var keymaps: URL { support.appendingPathComponent("keymaps") }
     public static var avdRoot: URL { FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".android/avd") }
 
+    /// The engine resolves its own files from $HOME.
+    static var engineHome: URL {
+        ProcessInfo.processInfo.environment["HOME"].map { URL(fileURLWithPath: $0) }
+            ?? FileManager.default.homeDirectoryForCurrentUser
+    }
+
     public static func ensure() throws {
         for dir in [support, logs, keymaps] {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

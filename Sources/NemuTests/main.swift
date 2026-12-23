@@ -4,6 +4,8 @@ import NemuInput
 
 /// Minimal dependency-free test runner: CLT-only machines have no XCTest or
 /// Testing module, so the checks live in an executable and CI runs it.
+runAsStubEngineIfAsked()
+
 var failures = 0
 var checks = 0
 
@@ -237,21 +239,20 @@ func testShell() {
     expect(pid > 0 && kill(pid, 0) != 0, "a timed-out command is killed")
 }
 
-func testRunningEnginePid() {
-    // A shell that only carries an engine-like command line.
+func testEngineProcess() {
+    let box = Sandbox()
     let name = "nemu_\(UUID().uuidString)"
     let engine = Process()
-    engine.executableURL = URL(fileURLWithPath: "/bin/sh")
-    engine.arguments = ["-c", "read _", "qemu-system-aarch64", "-avd", "\(name)2", "-port", "1"]
-    let input = Pipe()
-    engine.standardInput = input
+    engine.executableURL = box.sdk.appendingPathComponent("emulator/emulator")
+    engine.arguments = ["-avd", "\(name)2", "-port", "5600"]
+    engine.environment = ["HOME": box.home.path]
     guard (try? engine.run()) != nil else { return expect(false, "the stand-in engine starts") }
     defer {
-        try? input.fileHandleForWriting.close()
+        engine.terminate()
         engine.waitUntilExit()
     }
-    expect(Engine.runningEnginePid("\(name)2") == engine.processIdentifier, "a running engine is found")
-    expect(Engine.runningEnginePid(name) == nil, "an instance does not match a longer name")
+    expect(EngineProcess.find("\(name)2") == engine.processIdentifier, "a running engine is found")
+    expect(EngineProcess.find(name) == nil, "an instance does not match a longer name")
 }
 
 /// Leaves the process pointed at a throwaway home without adb, so run it last.
@@ -280,7 +281,7 @@ func testDelete() {
             try? fm.createDirectory(at: inst.avdDir, withIntermediateDirectories: true)
             try? Data().write(to: inst.avdIni)
         }
-        store.upsert(inst)
+        store.add(inst)
         return inst
     }
     func fails(_ body: () throws -> Void) -> Bool {
@@ -413,7 +414,12 @@ testPresets()
 testSnapshotInfo()
 testAdbParsing()
 testShell()
-testRunningEnginePid()
+testEngineProcess()
+testEngineRequiresToken()
+testBrokenStoreKeepsDisks()
+testStoredPidIsVerified()
+testNamedSnapshotsSurvive()
+testStoreKeepsOtherWriters()
 testDelete()
 
 print("\(checks) checks, \(failures) failure(s)")
