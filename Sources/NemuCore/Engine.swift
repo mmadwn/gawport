@@ -700,7 +700,7 @@ public enum Engine {
             .allSatisfy { key, value in cfg[key].flatMap(InstancePreferences.megabytes).map { $0 == value } ?? true }
     }
 
-    private static func validName(_ raw: String) throws -> String {
+    static func validName(_ raw: String) throws -> String {
         let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { throw NemuError.failed("Name cannot be empty") }
         return name

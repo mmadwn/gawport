@@ -19,12 +19,17 @@ nemuctl — Android emulator instance manager
   nemuctl stop <name>
   nemuctl delete <name>
   nemuctl rename <name> <new name>
+  nemuctl clone <name> <new name>
+  nemuctl backup <name> <file>
+  nemuctl restore <file> [<new name>]
   nemuctl status <name>
   nemuctl snapshots <name>
   nemuctl snapshot-save <name> <snapshot>
   nemuctl snapshot-delete <name> <snapshot>
   nemuctl shot <name> <out.png>
-  nemuctl install <name> <app.apk>
+  nemuctl record <name> <out.mp4> [--seconds N]
+  nemuctl notifications <name>
+  nemuctl install <name> <file>   .apk, .apks, .apkm or .xapk
   nemuctl apps <name>
   nemuctl launch <name> <package>
   nemuctl uninstall <name> <package>
@@ -239,6 +244,37 @@ func run(_ command: String, _ args: inout Arguments) async throws {
         try args.finish()
         print("renamed \(instance.name) -> \(try Engine.rename(instance, to: name).name)")
 
+    case "clone":
+        let instance = try args.instance(), name = try args.word("new name")
+        try args.finish()
+        let copy = try Engine.clone(instance, named: name)
+        print("cloned \(instance.name) -> \(copy.name) (\(copy.avdName)), port \(copy.port)")
+
+    case "backup":
+        let instance = try args.instance(), file = URL(fileURLWithPath: try args.word("backup file"))
+        try args.finish()
+        try Engine.backUp(instance, to: file)
+        print("backed up \(instance.name) to \(file.path)")
+
+    case "restore":
+        let file = URL(fileURLWithPath: try args.word("backup file")), name = args.optionalWord()
+        try args.finish()
+        let i = try Engine.restoreBackup(file, named: name)
+        print("restored \(i.name) (\(i.avdName)), port \(i.port)")
+
+    case "record":
+        let instance = try args.instance(), file = URL(fileURLWithPath: try args.word("output file"))
+        let seconds = try args.number("--seconds") ?? 10
+        try args.finish()
+        guard (1...3600).contains(seconds) else { throw NemuError.failed("--seconds runs from 1 to 3600.") }
+        try Actions.record(instance, seconds: seconds, to: file)
+        print("recorded \(seconds) s to \(file.path)")
+
+    case "notifications":
+        let instance = try args.instance()
+        try args.finish()
+        for n in try Actions.notifications(instance) { print("\(n.package)\t\(n.title)\t\(n.text)") }
+
     case "status":
         let instance = try args.instance()
         try args.finish()
@@ -269,7 +305,7 @@ func run(_ command: String, _ args: inout Arguments) async throws {
     case "install":
         let instance = try args.instance(), file = try args.word("app file")
         try args.finish()
-        try Actions.install(instance, apk: URL(fileURLWithPath: file))
+        try AppPackage.install(URL(fileURLWithPath: file), on: instance)
         print("installed \(URL(fileURLWithPath: file).lastPathComponent)")
 
     case "apps":

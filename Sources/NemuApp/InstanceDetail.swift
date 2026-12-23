@@ -3,11 +3,10 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum InstallableApp {
-    static let extensions = ["apk"]
-    static let types = extensions.compactMap { UTType(filenameExtension: $0) }
+    static let types = AppPackage.extensions.compactMap { UTType(filenameExtension: $0) }
 
     static func filter(_ files: [URL]) -> [URL] {
-        files.filter { extensions.contains($0.pathExtension.lowercased()) }
+        files.filter { AppPackage.extensions.contains($0.pathExtension.lowercased()) }
     }
 }
 

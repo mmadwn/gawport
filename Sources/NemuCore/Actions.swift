@@ -12,11 +12,6 @@ public enum Actions {
         return adb
     }
 
-    public static func install(_ instance: Instance, apk: URL) throws {
-        let result = try adb(for: instance).install(apk: apk)
-        guard result.ok else { throw NemuError.failed(result.combined) }
-    }
-
     public static func uninstall(_ instance: Instance, packageID: String) throws {
         let result = try adb(for: instance).uninstall(package: packageID)
         guard result.ok, result.out.contains("Success") else { throw NemuError.failed(result.combined) }

@@ -285,7 +285,7 @@ final class AppModel: ObservableObject {
         guard let file = files.first else { return }
         perform("installing \(file.lastPathComponent)", on: instance,
                 failure: "Could not install \(file.lastPathComponent)") { _ in
-            try Actions.install(instance, apk: file)
+            try AppPackage.install(file, on: instance)
             return "installed \(file.lastPathComponent)"
         }
     }
