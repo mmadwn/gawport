@@ -155,10 +155,9 @@ final class AppModel: ObservableObject {
         let old = live
         Task {
             let seen = try? await offMain {
-                Dictionary(uniqueKeysWithValues: instances.map { instance in
-                    (instance.id, Self.look(at: instance, before: old[instance.id],
-                                            closely: instance.id == selected, turn: turn))
-                })
+                instances.reduce(into: [String: Live]()) { seen, instance in
+                    seen[instance.id] = Self.look(at: instance, before: old[instance.id], closely: instance.id == selected, turn: turn)
+                }
             }
             probing = false
             // Publishing redraws the window, so only do it for news.

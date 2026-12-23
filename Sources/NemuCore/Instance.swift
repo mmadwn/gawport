@@ -116,8 +116,13 @@ public final class InstanceStore: @unchecked Sendable {
         return items.first { $0.id == id || $0.name == id }
     }
 
+    /// Without a list yet, the one that is rebuilt from the disk already has
+    /// the files of this instance, hence the replacing.
     public func add(_ instance: Instance) {
-        write { $0.append(instance) }
+        write { items in
+            items.removeAll { $0.id == instance.id }
+            items.append(instance)
+        }
     }
 
     /// Changes one instance in place. Works on the list as it is on disk now,
@@ -171,7 +176,8 @@ public final class InstanceStore: @unchecked Sendable {
             diskStamp = (date, size)
             if let data = try? Data(contentsOf: NemuPaths.instances),
                let decoded = try? decoder.decode([Instance].self, from: data) {
-                items = decoded
+                var seen = Set<String>()
+                items = decoded.filter { seen.insert($0.id).inserted }
                 return
             }
         }

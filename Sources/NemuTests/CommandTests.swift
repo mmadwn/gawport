@@ -81,6 +81,8 @@ func testPerformanceSettings() {
 func testCreatedFiles() {
     let box = Sandbox()
     expect(box.ctl("create", "Tab", "--device", "pixel_tablet", "--storage", "32", "--hz", "120").ok, "an instance is created")
+    let list = box.ctl("list").out
+    expect(list.split(separator: "\n").count == 1 && list.contains("\tTab\t"), "the very first one is listed once: \(list)")
     let config = (try? String(contentsOf: box.avdRoot.appendingPathComponent("nemu_1.avd/config.ini"), encoding: .utf8)) ?? ""
     for line in ["hw.lcd.width=2560", "hw.lcd.height=1600", "hw.lcd.vsync=120", "disk.dataPartition.size=32G", "avd.ini.displayname=Tab",
                  "image.sysdir.1=system-images/android-36.1/google_apis_playstore/arm64-v8a/", "hw.cpu.arch=arm64"] {

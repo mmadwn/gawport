@@ -139,7 +139,7 @@ private struct Sidebar: View {
         }
         .toolbar {
             Button { model.sheet = .create } label: { Label("New Instance", systemImage: "plus") }
-                .help("New instance")
+                .help("New instance").disabled(model.needsSetup)
         }
     }
 }

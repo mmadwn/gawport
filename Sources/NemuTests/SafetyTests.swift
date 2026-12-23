@@ -108,3 +108,11 @@ func testOtherHomesAreLeftAlone() {
     expect(other.ctl("list").out.contains("\trunning\t"), "and they still see it")
     other.ctl("stop", "Theirs")
 }
+
+/// Lists written by 0.2.0 drafts could hold the first instance twice.
+func testRepeatedEntriesAreDropped() {
+    let box = Sandbox()
+    box.addInstance(1, name: "One")
+    box.addInstance(1, name: "One")
+    expect(box.ctl("list").out.split(separator: "\n").count == 1, "an entry counts once")
+}
