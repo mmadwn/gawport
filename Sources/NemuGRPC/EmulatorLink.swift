@@ -119,17 +119,20 @@ public final class EmulatorLink {
         client.setClipboard(clip).response.whenSuccess { _ in then() }
     }
 
-    /// Reports text copied in the guest. The engine repeats the current
-    /// clipboard on connecting; that one is not a copy and is left out.
+    /// Reports text copied in the guest. On connecting, the engine repeats a
+    /// clipboard it already had; that is not a copy and is left out.
     public func watchClipboard(_ onCopy: @escaping @Sendable (String) -> Void) {
-        var isFirst = true
-        let call = client.streamClipboard(Google_Protobuf_Empty()) { clip in
-            if !isFirst { onCopy(clip.text) }
-            isFirst = false
+        client.getClipboard(Google_Protobuf_Empty()).response.whenComplete { [weak self] current in
+            guard let self else { return }
+            var old = (try? current.get())?.text
+            let call = self.client.streamClipboard(Google_Protobuf_Empty()) { clip in
+                if clip.text != old { onCopy(clip.text) }
+                old = nil
+            }
+            self.clipboard = call
+            // This stream lasts as long as the engine does.
+            call.status.whenComplete { [weak self] _ in self?.onDisconnect?() }
         }
-        clipboard = call
-        // This stream lasts as long as the engine does.
-        call.status.whenComplete { [weak self] _ in self?.onDisconnect?() }
     }
 
     public func shutdown() {
