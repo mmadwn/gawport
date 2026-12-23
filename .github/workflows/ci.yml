@@ -14,7 +14,12 @@ jobs:
   build:
     # The engine is a local checkout and is not built here; this gate covers
     # the Swift client and the app-bundle assembly.
-    runs-on: macos-latest
+    # A version label: jobs on macos-latest never got a runner after 2026-12-14.
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -29,11 +34,5 @@ jobs:
       - name: Toolchain
         run: swift --version
 
-      - name: Unit checks
-        run: swift run NemuTests
-
-      - name: Build (release)
-        run: swift build -c release
-
-      - name: Assemble app bundle
-        run: ./scripts/make-app.sh
+      - name: Check
+        run: ./scripts/check.sh
