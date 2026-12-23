@@ -262,7 +262,7 @@ func testEngineProcess() {
     let engine = Process()
     engine.executableURL = box.sdk.appendingPathComponent("emulator/emulator")
     engine.arguments = ["-avd", "\(name)2", "-port", "5600"]
-    engine.environment = ["HOME": box.home.path]
+    engine.environment = ["HOME": box.home.path, "ANDROID_AVD_HOME": NemuPaths.avdRoot.path]
     guard (try? engine.run()) != nil else { return expect(false, "the stand-in engine starts") }
     defer {
         engine.terminate()

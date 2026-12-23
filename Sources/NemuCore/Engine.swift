@@ -23,7 +23,7 @@ public enum Engine {
     static func allocatePort(excluding: Set<Int>) -> Int {
         var port = 5572
         while port <= 5682 {  // the last console port adb looks at
-            if !excluding.contains(port), portIsFree(port) { return port }
+            if !excluding.contains(port), portIsFree(port), portIsFree(port + 1000) { return port }
             port += 2
         }
         return 5572

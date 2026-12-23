@@ -98,6 +98,12 @@ final class Sandbox: @unchecked Sendable {
     /// Extra environment for the next commands.
     var env: [String: String] = [:]
 
+    /// PID of the engine that was started last.
+    var enginePid: Int32? {
+        _ = engineArguments
+        return (try? String(contentsOf: home.appendingPathComponent("engine-pid"), encoding: .utf8)).flatMap(Int32.init)
+    }
+
     private func script(_ path: String, _ body: String) {
         let url = sdk.appendingPathComponent(path)
         try? "#!/bin/sh\n\(body)\n".write(to: url, atomically: true, encoding: .utf8)
@@ -120,7 +126,7 @@ final class Sandbox: @unchecked Sendable {
     }
 
     /// Puts an instance on disk without going through `create`.
-    func addInstance(_ id: Int, name: String, lastPid: Int32 = 0) {
+    func addInstance(_ id: Int, name: String, lastPid: Int32 = 0, port: Int? = nil) {
         let avd = avdRoot.appendingPathComponent("nemu_\(id).avd")
         try? fm.createDirectory(at: avd, withIntermediateDirectories: true)
         try? "hw.cpu.ncore=4\nhw.ramSize=2048\n".write(
@@ -128,7 +134,7 @@ final class Sandbox: @unchecked Sendable {
         try? "path=\(avd.path)\n".write(
             to: avdRoot.appendingPathComponent("nemu_\(id).ini"), atomically: true, encoding: .utf8)
         var list = (try? JSONSerialization.jsonObject(with: Data(contentsOf: instances))) as? [[String: Any]] ?? []
-        list.append(["id": String(id), "name": name, "avdName": "nemu_\(id)", "port": 5600 + id * 2,
+        list.append(["id": String(id), "name": name, "avdName": "nemu_\(id)", "port": port ?? 5600 + id * 2,
                      "cores": 4, "memoryMB": 2048, "width": 720, "height": 1600, "dpi": 320,
                      "systemImage": "system-images;android-36.1;google_apis_playstore;arm64-v8a",
                      "device": "medium_phone", "createdAt": "2026-01-01T00:00:00Z", "lastPid": Int(lastPid)])

@@ -23,7 +23,9 @@ public enum GuestEvent: Equatable, Sendable {
         } else if let r = line.range(of: "wm_set_resumed_activity: [") {
             // [0,com.example/.MainActivity,reason]; the buffer may cut the end.
             let fields = line[r.upperBound...].split(separator: ",")
-            guard fields.count > 1, let package = fields[1].split(separator: "/").first else { return nil }
+            // Apps can write to this log too, and the name becomes a file's.
+            guard fields.count > 1, let package = fields[1].split(separator: "/").first,
+                  package.range(of: "^[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+$", options: .regularExpression) != nil else { return nil }
             self = .app(String(package))
         } else {
             return nil

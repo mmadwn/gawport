@@ -337,6 +337,7 @@
 "“%@” is damaged or not an app archive." = "“%@” rusak atau bukan arsip aplikasi.";
 "The archive has no app for this phone in it." = "Tidak ada aplikasi untuk ponsel ini di dalam arsip.";
 "“%@” is not a Nemu backup." = "“%@” bukan cadangan Nemu.";
+"This backup refers to files outside of it, so it was not restored." = "Cadangan ini menunjuk ke file di luar dirinya, jadi tidak dipulihkan.";
 "The archive could not be read." = "Arsip tidak bisa dibaca.";
 "Stop %@ first: a disk that is in use cannot be copied safely." = "Matikan %@ dulu: disk yang sedang dipakai tidak bisa disalin dengan aman.";
 "Stop %@ before changing hardware settings." = "Matikan %@ sebelum mengubah hardware.";

@@ -27,6 +27,7 @@ The engine is the user's own SDK emulator, 37.2.12 or later; it is never bundled
 swift build                 # compile only
 swift run NemuTests         # unit checks (no XCTest: CLT-only machines)
 ./scripts/check.sh          # the merge gate; CI runs the same script
+./scripts/make-dmg.sh       # gate, then the disk image; releases stay drafts until the owner says so
 swift build -c release --product NemuApp
 ```
 
@@ -48,8 +49,12 @@ the core get a check there. What a player shows still has to be seen in the runn
 - **120 FPS needs two settings:** `hw.lcd.vsync` and `cmd game set --fps` per game (Android 15+).
 - **Never send typed text through the gRPC `text` field:** the engine leaves a key stuck down after
   a shifted digit. Send key codes.
-- **Keep the AVD `target=` rewrite in `Engine.create`.** `avdmanager` writes `target=android-0`,
-  which makes the emulator silently fall back to TCG (software CPU) instead of HVF.
+- **An AVD's `.ini` needs `target=android-<release>`.** Without it the emulator silently runs the
+  guest without virtualization. `Engine.writeIni` is the only writer.
+- **Every text people see goes through `tr` or a SwiftUI literal** and has an entry in
+  `Resources/id.lproj`; `testTranslations` fails otherwise.
+- **Nothing of Google's goes into the bundle or the DMG.** `SdkInstaller` downloads it on the user's
+  Mac after they accept the terms.
 - **Don't hand-edit `Sources/NemuGRPC/Generated/`.** Regenerate from `emulator_controller.proto` with
   protoc plugins that match the pinned grpc-swift / swift-protobuf versions.
 - Public repo: no personal paths, emails, hosts, or credentials.
