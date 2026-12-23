@@ -45,9 +45,34 @@ extension Engine {
                   FileManager.default.fileExists(atPath: avd.appendingPathComponent("config.ini").path) else {
                 throw NemuError.failed(tr("“\(file.lastPathComponent)” is not a Nemu backup."))
             }
-            return try adopt(name: name ?? original.name, like: original) { folder in
-                try FileManager.default.moveItem(at: avd, to: folder)
-            }
+            try refuseOutsideReferences(in: avd)
+            return try adopt(name: name ?? original.name, like: original) { folder in try copy(avd, to: folder) }
+        }
+    }
+
+    /// A backup may come from someone else. A link, or a disk that continues in
+    /// a file outside its folder, would let the guest read this Mac's files.
+    static func refuseOutsideReferences(in avd: URL) throws {
+        let refusal = NemuError.failed(tr("This backup refers to files outside of it, so it was not restored."))
+        let all = FileManager.default.enumerator(at: avd, includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey])
+        while let file = all?.nextObject() as? URL {
+            let kind = try file.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey])
+            if kind.isDirectory == true { continue }
+            guard kind.isRegularFile == true else { throw refusal }
+            let handle = try FileHandle(forReadingFrom: file)
+            defer { try? handle.close() }
+            // qcow2: magic, version, offset and length of the backing file's
+            // name; from version 3 on, bit 2 at 72 means "data is elsewhere".
+            guard let header = try handle.read(upToCount: 80), header.starts(with: [0x51, 0x46, 0x49, 0xFB]), header.count == 80
+            else { continue }
+            func number(_ range: Range<Int>) -> UInt64 { header[range].reduce(0) { $0 << 8 | UInt64($1) } }
+            if number(4..<8) >= 3, number(72..<80) & 4 != 0 { throw refusal }
+            let offset = number(8..<16), length = number(16..<20)
+            guard offset > 0 else { continue }
+            guard length < 1024 else { throw refusal }
+            try handle.seek(toOffset: offset)
+            let name = String(decoding: try handle.read(upToCount: Int(length)) ?? Data(), as: UTF8.self)
+            guard !name.contains("/"), !name.contains(":") else { throw refusal }
         }
     }
 

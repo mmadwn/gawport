@@ -25,7 +25,7 @@ struct InstanceDetail: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             header
-            if let failure = state.life.failure, !state.isRunning { FailureNote(instance: instance, failure: failure) }
+            if let failure = state.life.failure, state.life.phase == .failed { FailureNote(instance: instance, failure: failure) }
             HStack(alignment: .top, spacing: 20) {
                 preview
                 VStack(spacing: 12) {
@@ -89,13 +89,13 @@ struct InstanceDetail: View {
             }
         } else if let result = model.results[instance.id] {
             Text(result)
-        } else if state.isRunning, !isReady {
+        } else if state.isRunning, state.life.phase != .failed, !isReady {
             HStack(spacing: 6) {
                 ProgressView().controlSize(.small)
                 TimelineView(.periodic(from: .now, by: 1)) { Text(state.life.statusLine(now: $0.date)).monospacedDigit() }
             }
         } else {
-            Text(state.isRunning ? state.life.statusLine() : tr("stopped"))
+            Text(isReady ? state.life.statusLine() : state.isRunning ? tr("running") : tr("stopped"))
         }
     }
 

@@ -50,9 +50,12 @@ struct DeviceTab: View {
                 }
                 Section("Battery") {
                     Slider(value: $battery, in: 0...100) { Text("Level · \(Int(battery))%").monospacedDigit() } onEditingChanged: {
-                        if !$0 { setBattery() }
+                        if !$0 { setBattery(isCharging) }
                     }
-                    Toggle("Charging", isOn: $isCharging).onChange(of: isCharging) { _ in setBattery() }
+                    Toggle("Charging", isOn: Binding { isCharging } set: { isOn in
+                        isCharging = isOn
+                        setBattery(isOn)
+                    })
                 }
                 Section("Network") {
                     Toggle("Airplane mode", isOn: Binding { isAirplane } set: { isOn in
@@ -118,12 +121,9 @@ struct DeviceTab: View {
         } catch { note = Note(text: error.localizedDescription, isFailure: true) }
     }
 
-    private func setBattery() {
+    private func setBattery(_ isCharging: Bool) {
         let wanted = EmulatorLink.Battery(level: Int(battery), isCharging: isCharging)
-        talk(nil) { link in
-            // Showing the guest's own value moves the controls too.
-            if try await link.battery() != wanted { try await link.setBattery(wanted) }
-        }
+        talk(nil) { try await $0.setBattery(wanted) }
     }
 
     private func setProxy() {

@@ -38,3 +38,24 @@ func testCrashReasonIsShown() {
     let status = box.ctl("status", "One").out
     expect(status.contains("Library not loaded: @rpath/libfoo.dylib"), "a failed boot says why: \(status)")
 }
+
+/// Seen in a fresh account: Android asked to allow this Mac, and the app only
+/// said "booting" until it gave up.
+func testApprovalIsAskedFor() {
+    let box = Sandbox()
+    box.addInstance(1, name: "One")
+    let unapproved = box.file("unapproved")
+    box.ctl("boot", "One")
+    func status(contains text: String) -> Bool {
+        for _ in 0..<40 {
+            if box.ctl("status", "One").out.contains(text) { return true }
+            usleep(250_000)
+        }
+        return false
+    }
+    expect(status(contains: "choose Allow"), "a guest that waits for approval says what to do: \(box.ctl("status", "One").out)")
+    try? FileManager.default.removeItem(at: unapproved)
+    expect(status(contains: "phase:   ready"), "and is ready once it is given")
+    expect(!box.ctl("status", "One").out.contains("failure"), "without the failure lingering")
+    box.ctl("stop", "One")
+}

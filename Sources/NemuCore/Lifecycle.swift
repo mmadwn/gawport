@@ -61,7 +61,7 @@ public struct LaunchFailure: Codable, Sendable, Equatable {
         case .engineExited, .bootTimeout:
             recovery = [.retry, .coldBoot, .openLog]
         case .adbUnavailable:
-            recovery = [.retry, .openLog]
+            recovery = [.openLog]
         case .unknown:
             recovery = [.retry, .openLog]
         }
@@ -73,7 +73,7 @@ public struct LaunchFailure: Codable, Sendable, Equatable {
         case .portInUse: return tr("gRPC port is busy")
         case .engineExited: return tr("Engine exited during boot")
         case .bootTimeout: return tr("Boot timed out")
-        case .adbUnavailable: return tr("adb is unavailable")
+        case .adbUnavailable: return tr("Nemu cannot talk to Android")
         case .unknown: return tr("Launch failed")
         }
     }
@@ -165,6 +165,7 @@ public final class LifecycleStore: @unchecked Sendable {
     public func bootCompleted(_ avd: String) {
         mutate(avd) { snap in
             snap.phase = .ready
+            snap.failure = nil
             if snap.milestones.bootCompletedAt == nil { snap.milestones.bootCompletedAt = Date() }
         }
     }

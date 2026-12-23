@@ -1,7 +1,8 @@
 import NemuCore
 import SwiftUI
 
-/// Hardware of a new instance, or of an existing one.
+/// Hardware of a new instance, or of an existing one. Raw numbers only show
+/// once someone asks for them.
 struct InstanceForm: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -12,69 +13,87 @@ struct InstanceForm: View {
     @State private var driver = GraphicsDriver.automatic
     @State private var image = Engine.playImage
     @State private var images: [SystemImage] = []
-    /// Nil uses the numbers below instead of a real phone's screen.
-    @State private var device: DeviceModel?
     @State private var storage = 16
+    @State private var customScreen = false
+    @State private var customPower = false
     @State private var failure: String?
     @State private var isWorking = false
 
-    private var presetName: Binding<String> {
-        Binding { draft.preset?.name ?? "" } set: { draft.preset = ResolutionPreset.named($0) }
+    /// "preset 720p", "device pixel_9", or "" for numbers of one's own.
+    private var screen: Binding<String> {
+        Binding {
+            if customScreen { return "" }
+            if let preset = draft.preset { return "preset " + preset.name }
+            return DeviceModel.all.first { draft.shows($0) }.map { "device " + $0.id } ?? ""
+        } set: { choice in
+            customScreen = choice.isEmpty
+            if let preset = ResolutionPreset.all.first(where: { choice == "preset " + $0.name }) { draft.preset = preset }
+            if let device = DeviceModel.all.first(where: { choice == "device " + $0.id }) { draft.show(device) }
+        }
+    }
+
+    private var profile: Binding<PerformanceProfile?> {
+        Binding { customPower ? nil : PerformanceProfile.allCases.first { draft.has($0) } } set: { choice in
+            customPower = choice == nil
+            if let choice { draft.apply(choice) }
+        }
     }
 
     var body: some View {
         VStack(spacing: 0) {
             Form {
                 if instance == nil {
-                    TextField("Name", text: $name)
                     Section {
+                        TextField("Name", text: $name)
                         Picker("Android", selection: $image) {
                             ForEach(images, id: \.id) { image in
                                 Text(verbatim: "\(image.release) · " + (image.hasPlayStore ? "Play Store" : tr("root, no Play Store"))).tag(image.id)
                             }
-                        }
-                        Picker("Screen", selection: $device) {
-                            Text("Custom").tag(DeviceModel?.none)
-                            ForEach(DeviceModel.all, id: \.id) { Text($0.name).tag(DeviceModel?.some($0)) }
                         }
                         Picker("Storage", selection: $storage) {
                             ForEach(Engine.storageSizes, id: \.self) { Text(verbatim: "\($0) GB").tag($0) }
                         }
                     }
                 }
-                if device == nil {
-                    Section("Display") {
-                        Picker("Resolution", selection: presetName) {
-                            if draft.preset == nil { Text("Custom").tag("") }
-                            ForEach(ResolutionPreset.all, id: \.name) { Text($0.label).tag($0.name) }
-                        }
+                Section {
+                    Picker("Screen", selection: screen) {
+                        Text("Custom").tag("")
+                        Divider()
+                        ForEach(ResolutionPreset.all, id: \.name) { Text(verbatim: $0.label).tag("preset " + $0.name) }
+                        Divider()
+                        ForEach(DeviceModel.all, id: \.id) { Text(verbatim: $0.name).tag("device " + $0.id) }
+                    }
+                    if screen.wrappedValue.isEmpty {
                         number("Width", $draft.width, InstancePreferences.widthRange)
                         number("Height", $draft.height, InstancePreferences.heightRange)
                         number("Density (DPI)", $draft.dpi, InstancePreferences.dpiRange)
                     }
-                }
-                Section("Performance") {
                     Picker("Refresh rate", selection: $draft.refreshRate) {
                         ForEach(InstancePreferences.refreshRates, id: \.self) { Text(verbatim: "\($0) Hz").tag($0) }
                     }
-                    LabeledContent("Profile") {
-                        ForEach(PerformanceProfile.allCases, id: \.self) { profile in
-                            Button(profile.title) { draft.apply(profile) }.help(profile.explanation)
-                        }
-                    }
-                    number("CPU cores", $draft.cores, InstancePreferences.coreRange)
-                    number("Memory (MB)", $draft.memoryMB, InstancePreferences.memoryRange)
                 }
                 Section {
+                    Picker("Performance", selection: profile) {
+                        ForEach(PerformanceProfile.allCases, id: \.self) { Text($0.title).tag(PerformanceProfile?.some($0)) }
+                        Divider()
+                        Text("Custom").tag(PerformanceProfile?.none)
+                    }
+                    if profile.wrappedValue == nil {
+                        number("CPU cores", $draft.cores, InstancePreferences.coreRange)
+                        number("Memory (MB)", $draft.memoryMB, InstancePreferences.memoryRange)
+                    }
                     Picker("Graphics driver", selection: $driver) {
                         ForEach(GraphicsDriver.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
                 } footer: {
-                    Text(driver.explanation).foregroundStyle(.secondary)
-                }
-                if instance != nil {
-                    Text("Changes apply on the next boot, which will be a cold boot. Named snapshots only load with the hardware they were saved with.")
-                        .font(.callout).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 4) {
+                        if let profile = profile.wrappedValue { Text(profile.explanation) }
+                        Text(driver.explanation)
+                        if instance != nil {
+                            Text("Changes apply on the next boot, which will be a cold boot. Named snapshots only load with the hardware they were saved with.")
+                        }
+                    }
+                    .font(.callout).foregroundStyle(.secondary)
                 }
                 if let failure { Label(failure, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red) }
             }
@@ -100,7 +119,6 @@ struct InstanceForm: View {
                 image = images.first?.id ?? Engine.playImage
             }
         }
-
     }
 
     /// The allowed range is part of the label, before anyone gets it wrong.
@@ -117,8 +135,7 @@ struct InstanceForm: View {
         Task {
             defer { isWorking = false }
             do {
-                var hardware = try draft.parsed()
-                if let device { hardware = device.applied(to: hardware) }
+                let hardware = try draft.parsed()
                 if let instance {
                     try model.updateHardware(of: instance, to: hardware, driver: driver)
                 } else {

@@ -74,7 +74,6 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     func show() {
         window?.makeKeyAndOrderFront(nil)
         window?.makeFirstResponder(surface)
-        NSApp.activate(ignoringOtherApps: true)
     }
 
     // MARK: Connection
@@ -400,8 +399,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
             Task {
                 do {
                     let file = try await recorder.finish(link)
-                    flash(tr("Saved \(file.lastPathComponent)"))
-                    NSWorkspace.shared.activateFileViewerSelecting([file])
+                    flash(tr("Saved \(file.lastPathComponent) in Movies › Nemu Recordings"))
                 } catch { flash(tr("Recording failed: \(error.localizedDescription)")) }
             }
         } else if let link {

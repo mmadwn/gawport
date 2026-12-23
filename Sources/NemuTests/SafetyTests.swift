@@ -93,3 +93,26 @@ func testStoreKeepsOtherWriters() {
     let list = box.ctl("list").out
     expect(list.contains("One") && list.contains("Two"), "both writers' instances survive: \(list)")
 }
+
+/// Two homes can both have a `nemu_1`: the owner's, and a test's.
+func testOtherHomesAreLeftAlone() {
+    let mine = Sandbox(), other = Sandbox()
+    other.addInstance(1, name: "Theirs", port: 5650)
+    mine.addInstance(1, name: "Mine")
+    other.ctl("boot", "Theirs")
+    guard let pid = other.enginePid else { return expect(false, "the other engine starts") }
+    expect(mine.ctl("list").out.contains("\tstopped\t"), "someone else's nemu_1 is not mine")
+    mine.ctl("stop", "Mine")
+    mine.ctl("delete", "Mine")
+    expect(kill(pid, 0) == 0, "stopping and deleting mine leaves theirs running")
+    expect(other.ctl("list").out.contains("\trunning\t"), "and they still see it")
+    other.ctl("stop", "Theirs")
+}
+
+/// Lists written by 0.2.0 drafts could hold the first instance twice.
+func testRepeatedEntriesAreDropped() {
+    let box = Sandbox()
+    box.addInstance(1, name: "One")
+    box.addInstance(1, name: "One")
+    expect(box.ctl("list").out.split(separator: "\n").count == 1, "an entry counts once")
+}

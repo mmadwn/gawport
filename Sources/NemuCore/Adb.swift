@@ -34,6 +34,11 @@ public struct Adb: Sendable {
         return r.out.trimmingCharacters(in: .whitespacesAndNewlines) == "1"
     }
 
+    /// Android wants someone to confirm this Mac's key on its screen first.
+    var needsApproval: Bool {
+        (try? run(["get-state"], timeout: Self.probeTimeout))?.err.contains("unauthorized") == true
+    }
+
     /// The size before rotation (`wm size`) and the rotation in quarter turns.
     public func displayState() -> (size: PixelSize, rotation: Int)? {
         guard let out = try? shell("wm size; dumpsys window | grep -m1 'Display{#0'", timeout: Self.probeTimeout)

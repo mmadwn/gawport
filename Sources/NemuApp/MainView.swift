@@ -8,7 +8,9 @@ struct MainView: View {
         NavigationSplitView {
             Sidebar().navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 340)
         } detail: {
-            if let instance = model.selected {
+            if model.needsSetup {
+                ScrollView { SetupView { model.setupFinished() }.padding(32) }.frame(maxWidth: .infinity)
+            } else if let instance = model.selected {
                 InstanceDetail(instance: instance, state: model.state(of: instance))
             } else {
                 EmptyDetail()
@@ -137,7 +139,7 @@ private struct Sidebar: View {
         }
         .toolbar {
             Button { model.sheet = .create } label: { Label("New Instance", systemImage: "plus") }
-                .help("New instance")
+                .help("New instance").disabled(model.needsSetup)
         }
     }
 }

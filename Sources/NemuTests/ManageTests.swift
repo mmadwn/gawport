@@ -56,9 +56,31 @@ func testCopies() {
     expect(box.ctl("restore", file.path, "Back").ok && box.ctl("list").out.contains("\tBack\t"), "and comes back")
     expect(read(".android/avd/nemu_3.avd/userdata-qemu.img.qcow2") == "my saves", "with its disk")
     expect(read(".android/avd/nemu_3.avd/config.ini")?.contains("/etc/hosts") == false, "a backup cannot point at other files on the Mac")
+    /// A backup whose disk continues in `backing`, or that holds a link.
+    func forged(_ name: String, backing: String?) -> String {
+        let folder = box.home.appendingPathComponent("forged-\(name)")
+        _ = try? Shell.run(URL(fileURLWithPath: "/usr/bin/aa"), ["extract", "-d", folder.path, "-i", file.path])
+        if let backing {
+            var disk = Data([0x51, 0x46, 0x49, 0xFB, 0, 0, 0, 3]) + Data(repeating: 0, count: 7) + [104, 0, 0, 0, UInt8(backing.utf8.count)]
+            disk += Data(repeating: 0, count: 104 - disk.count) + Data(backing.utf8)
+            try? disk.write(to: folder.appendingPathComponent("avd/userdata-qemu.img.qcow2"))
+        } else {
+            try? FileManager.default.createSymbolicLink(atPath: folder.path + "/avd/cache.img", withDestinationPath: "/etc/hosts")
+        }
+        let out = box.home.appendingPathComponent("\(name).nemubackup").path
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        _ = try? Shell.run(URL(fileURLWithPath: "/usr/bin/aa"), ["archive", "-d", folder.path, "-o", out])
+        return out
+    }
+    expect(box.ctl("restore", forged("honest", backing: "userdata-qemu.img"), "Honest").ok, "a disk may continue next to itself")
+    box.ctl("delete", "Honest")
+    for (name, backing) in [("disk", "/etc/hosts"), ("up", "../../secret"), ("remote", "nbd://host/x"), ("link", nil)] {
+        expect(box.ctl("restore", forged(name, backing: backing)).combined.contains("outside"), "a backup cannot reach out: \(name)")
+    }
+
     let bad = box.file("bad.nemubackup", "no")
     let before = box.ctl("list").out
-    expect(!box.ctl("restore", bad.path).ok && box.ctl("list").out == before && !box.exists(".android/avd/nemu_4.avd"),
+    expect(!box.ctl("restore", bad.path).ok && box.ctl("list").out == before && !box.exists(".android/avd/nemu_5.avd"),
            "a broken backup leaves nothing behind")
 
     box.ctl("boot", "Two")

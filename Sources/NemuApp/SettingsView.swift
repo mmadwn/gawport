@@ -6,6 +6,7 @@ import SwiftUI
 struct SettingsView: View {
     @State private var settings = NemuSettings.load()
     @State private var failure: String?
+    @State private var isUpdating = false
 
     /// A picked binary stays listed even when it is not in an SDK.
     private var engines: [EngineBinary] {
@@ -41,7 +42,10 @@ struct SettingsView: View {
                         Text("None found").foregroundStyle(.secondary)
                     }
                 }
-                Button("Choose a local build…", action: choose)
+                HStack {
+                    Button("Download Latest…") { isUpdating = true }
+                    Button("Choose a local build…", action: choose)
+                }
             } header: {
                 Text("Android Emulator")
             } footer: {
@@ -53,6 +57,7 @@ struct SettingsView: View {
                     Text("Changes apply the next time an instance boots.").foregroundStyle(.secondary)
                 }
             }
+            ImagesSection()
             Section {
                 Toggle("Slow down instances in the background", isOn: $settings.slowsBackground)
             } header: {
@@ -66,6 +71,13 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .frame(width: 520)
         .fixedSize(horizontal: false, vertical: true)
+        .sheet(isPresented: $isUpdating) {
+            VStack(alignment: .trailing) {
+                SetupView(only: ["emulator"]) { isUpdating = false }
+                Button("Close") { isUpdating = false }.keyboardShortcut(.cancelAction)
+            }
+            .padding(24).frame(width: 600)
+        }
         .onChange(of: settings) { new in
             do { try new.save(); failure = nil } catch { failure = error.localizedDescription }
         }

@@ -56,5 +56,6 @@ func testGuestEvents() {
     expect(GuestEvent(logLine: ime + "onRequestShow at ORIGIN_SERVER reason X fromUser false") == nil, "a request is not a change")
     let app = "12-23 11:28:43.316   723  1755 I wm_set_resumed_activity: [0,org.example.game/com.godot.game.GodotApp,realStart"
     expect(GuestEvent(logLine: app) == .app("org.example.game"), "the front app is read from the log")
+    expect(GuestEvent(logLine: app.replacingOccurrences(of: "org.example.game", with: "..")) == nil, "a name that is no package is not")
     expect(GuestEvent(logLine: "--------- beginning of main") == nil, "other lines are ignored")
 }

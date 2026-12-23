@@ -2,6 +2,9 @@ import Foundation
 
 runAsStubEngineIfAsked()
 
+// Stand-in engines use fixed ports, so two runs take turns.
+flock(open("/tmp/nemu-tests.lock", O_RDWR | O_CREAT, 0o666), LOCK_EX)
+
 testKeymap()
 testLifecycle()
 testConfigFile()
@@ -27,11 +30,14 @@ testEngineProcess()
 testEngineRequiresToken()
 testBrokenStoreKeepsDisks()
 testStoredPidIsVerified()
+testOtherHomesAreLeftAlone()
+testRepeatedEntriesAreDropped()
 testNamedSnapshotsSurvive()
 testStoreKeepsOtherWriters()
 testOldEngineIsRefused()
 testLocalBuildFindsItsLibraries()
 testCrashReasonIsShown()
+testApprovalIsAskedFor()
 testBadArguments()
 testCreatedFiles()
 testLeftoversCanBeDeleted()
@@ -44,6 +50,8 @@ testAppArchive()
 testCopies()
 testNotificationDump()
 testTranslations()
+testSdkIndex()
+testMissingEngineIsExplained()
 testDelete()
 
 print("\(checks) checks, \(failures) failure(s)")

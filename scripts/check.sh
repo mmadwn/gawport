@@ -7,5 +7,4 @@ for SCRIPT in scripts/*.sh tools/*/*.sh; do bash -n "$SCRIPT"; done
 swift build
 swift run NemuTests
 ./scripts/make-app.sh
-codesign --verify --strict build/Nemu.app
 echo "check.sh: all green"

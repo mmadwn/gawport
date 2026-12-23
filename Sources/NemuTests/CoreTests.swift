@@ -73,6 +73,10 @@ func testHardwareDraft() {
     var draft = HardwareDraft(.standard)
     draft.preset = ResolutionPreset.named("1080p-land")
     expect((try? draft.parsed()).map { $0.width == 1920 && $0.height == 1080 && $0.dpi == 440 } == true, "a preset fills the display")
+    draft.apply(.economy)
+    expect(draft.has(.economy) && draft.width == "1920", "a profile leaves the screen alone")
+    draft.show(DeviceModel.all[0])
+    expect(draft.shows(DeviceModel.all[0]) && draft.has(.economy), "and a screen leaves the profile alone")
     draft.width = "1921"
     expect(draft.preset == nil, "other numbers are custom")
 }
@@ -258,7 +262,7 @@ func testEngineProcess() {
     let engine = Process()
     engine.executableURL = box.sdk.appendingPathComponent("emulator/emulator")
     engine.arguments = ["-avd", "\(name)2", "-port", "5600"]
-    engine.environment = ["HOME": box.home.path]
+    engine.environment = ["HOME": box.home.path, "ANDROID_AVD_HOME": NemuPaths.avdRoot.path]
     guard (try? engine.run()) != nil else { return expect(false, "the stand-in engine starts") }
     defer {
         engine.terminate()

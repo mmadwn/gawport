@@ -85,6 +85,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var results: [String: String] = [:]
     @Published private(set) var deleted: Engine.TrashRecord?
     @Published private(set) var isRestoring = false
+    /// No engine, adb or image that could run an instance.
+    @Published private(set) var needsSetup = AppModel.isIncomplete
     @Published var problem: Problem?
     @Published var sheet: Sheet?
     @Published var confirmation: Confirmation?
@@ -95,6 +97,7 @@ final class AppModel: ObservableObject {
     private let relay = NotificationRelay()
     private var syncing = Set<String>()
     private var syncFailures = Set<String>()
+    private var lastPlayed: String?
     private var logs: [String: LogWindowController] = [:]
     private var timer: Timer?
     private var ticks = 0
@@ -105,12 +108,23 @@ final class AppModel: ObservableObject {
         list.reload()
         relay.onOpen = { [weak self] id, package in
             guard let self, let instance = instances.first(where: { $0.id == id }) else { return }
+            NSApp.activate(ignoringOtherApps: true)
             launch(package, on: instance)
         }
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
         tick()
+    }
+
+    private static var isIncomplete: Bool {
+        EngineBinary.current?.isSupported != true || Sdk.adb == nil || SystemImage.installed.isEmpty
+    }
+
+    /// With nothing to look at yet, the next step is a first phone.
+    func setupFinished() {
+        needsSetup = Self.isIncomplete
+        if !needsSetup, instances.isEmpty { sheet = .create }
     }
 
     var instances: [Instance] { list.instances }
@@ -141,10 +155,9 @@ final class AppModel: ObservableObject {
         let old = live
         Task {
             let seen = try? await offMain {
-                Dictionary(uniqueKeysWithValues: instances.map { instance in
-                    (instance.id, Self.look(at: instance, before: old[instance.id],
-                                            closely: instance.id == selected, turn: turn))
-                })
+                instances.reduce(into: [String: Live]()) { seen, instance in
+                    seen[instance.id] = Self.look(at: instance, before: old[instance.id], closely: instance.id == selected, turn: turn)
+                }
             }
             probing = false
             // Publishing redraws the window, so only do it for news.
@@ -516,13 +529,23 @@ final class AppModel: ObservableObject {
             self?.players[instance.id] = nil
             self?.matchPriorities()
         }
-        player.onFocusChange = { [weak self] in DispatchQueue.main.async { self?.matchPriorities() } }
+        player.onFocusChange = { [weak self] in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if let id = self.keyPlayer?.instance.id { self.lastPlayed = id }
+                self.matchPriorities()
+            }
+        }
         player.otherPlayers = { [weak self, weak player] in self?.players.values.filter { $0 !== player } ?? [] }
         players[instance.id] = player
         player.show()
     }
 
     var keyPlayer: PlayerWindowController? { players.values.first { $0.window?.isKeyWindow == true } }
+
+    /// The player that menu commands are about: the one in front, or the last
+    /// one that was.
+    var currentPlayer: PlayerWindowController? { lastPlayed.flatMap { players[$0] } ?? players.values.first }
 
     func showLog(_ instance: Instance) {
         let window = logs[instance.id] ?? LogWindowController(instance: instance)
