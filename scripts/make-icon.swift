@@ -1,6 +1,6 @@
-// Draws the app icon, a lit screen standing in the port, and what the site shows of it:
-//   swift scripts/make-icon.swift [slot|stand|ring]
-// With a size and a file behind the name it writes that one picture instead.
+// Draws the app icon, a lit screen standing in the port: swift scripts/make-icon.swift
+// Writes Resources/Gawport.icns and the site's two copies. With a size and a file it writes that one
+// picture instead. site/img/og.png shows the icon too, but is edited by hand.
 import SwiftUI
 
 typealias Hex = Int
@@ -18,18 +18,12 @@ struct Icon {
     let context: CGContext
     let isSmall: Bool
 
-    static func draw(_ variant: String, _ side: Int) -> CGImage {
+    static func draw(_ side: Int) -> CGImage {
         let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         context.scaleBy(x: CGFloat(side) / 1024, y: CGFloat(side) / 1024)
         let icon = Icon(context: context, isSmall: side < 40)
-        icon.plate {
-            switch variant {
-            case "ring": icon.ring()
-            case "stand": icon.stand()
-            default: icon.slot()
-            }
-        }
+        icon.plate { icon.slot() }
         return context.makeImage()!
     }
 
@@ -94,80 +88,53 @@ struct Icon {
         context.restoreGState()
     }
 
-    /// Lit from the port: brightest at its foot.
-    func screen(_ rect: CGRect, _ radius: CGFloat) {
-        fade(rounded(rect, radius), [(0, color(0xDCFFFB)), (0.22, color(0x7DF0E7)), (0.6, color(0x2BBDB4)), (1, color(0x117A75))],
-             from: CGPoint(x: rect.midX, y: rect.minY), to: CGPoint(x: rect.midX, y: rect.maxY))
+    /// Lit from the port: brightest at its foot, which is where the port hides the rest.
+    func screen(_ rect: CGRect, _ radius: CGFloat, foot: CGFloat) {
+        fade(rounded(rect, radius), [(0, color(0x7FEDE4)), (0.5, color(0x2BBDB4)), (1, color(0x117A75))],
+             from: CGPoint(x: rect.midX, y: foot), to: CGPoint(x: rect.midX, y: rect.maxY))
     }
 
     /// A phone: a dark body with a lit screen. When small, the body is one dark line around it.
-    func phone(_ rect: CGRect, _ radius: CGFloat) {
+    func phone(_ rect: CGRect, _ radius: CGFloat, foot: CGFloat) {
         guard !isSmall else {
             fill(CGPath(rect: rect.insetBy(dx: -1 / context.ctm.a, dy: 0), transform: nil), color(0x15181B))
-            return screen(rect, radius)
+            return screen(rect, radius, foot: foot)
         }
-        glow(80, color(0x32D8CD, 0.45)) { fill(rounded(rect, radius), color(0x07090B)) }
+        glow(80, color(0x32D8CD, 0.27)) { fill(rounded(rect, radius), color(0x07090B)) }
         fill(rounded(rect, radius), color(0x4A525B))
         fill(rounded(rect.insetBy(dx: 5, dy: 5), radius - 5), color(0x07090B))
-        screen(rect.insetBy(dx: 18, dy: 18), radius - 18)
+        screen(rect.insetBy(dx: 18, dy: 18), radius - 18, foot: foot)
         fill(CGPath(ellipseIn: CGRect(x: rect.midX - 11, y: rect.maxY - 58, width: 22, height: 22), transform: nil), color(0x07090B))
-    }
-
-    // MARK: Variants
-
-    /// From the front, as in the app: a phone down in its port, which is lit from end to end.
-    func stand() {
-        let port = isSmall ? box(192, 192, 640, 128) : box(262, 214, 500, 74)
-        if !isSmall { light(at: CGPoint(x: 512, y: port.midY), 480, 330, 0.5) }
-        phone(isSmall ? box(320, 256, 384, 576) : box(358, 230, 308, 590), 58)
-        if isSmall {
-            // One dark line keeps the two lights apart.
-            fill(CGPath(rect: CGRect(x: port.minX, y: port.maxY, width: port.width, height: 1 / context.ctm.a), transform: nil), color(0x1A1D21))
-        }
-        glow(70, color(0x32D8CD, 0.9)) { fill(capsule(port), color(0x32D8CD)) }
-        if !isSmall { fade(capsule(port), [(0, color(0x9DF7EF)), (0.5, color(0x32D8CD)), (1, color(0x22B8AE))], from: CGPoint(x: 512, y: port.maxY), to: CGPoint(x: 512, y: port.minY)) }
-    }
-
-    /// The mark itself, large: the outline of the port, and a screen that breaks through it.
-    func ring() {
-        let line: CGFloat = isSmall ? 64 : 58
-        let port = (isSmall ? box(192, 192, 640, 384) : box(206, 236, 612, 340)).insetBy(dx: line / 2, dy: line / 2)
-        let phone = isSmall ? box(384, 384, 256, 448) : box(396, 346, 232, 466), gap: CGFloat = isSmall ? 1 / context.ctm.a : 40
-        if !isSmall { light(at: CGPoint(x: 512, y: 390), 480, 360, 0.35) }
-        glow(60, color(0x32D8CD, 0.7)) {
-            context.addPath(capsule(port))
-            context.setStrokeColor(color(0x32D8CD))
-            context.setLineWidth(line)
-            context.strokePath()
-        }
-        fill(rounded(phone.insetBy(dx: -gap, dy: -gap), 44 + gap), color(0x1D2125))
-        screen(phone, 44)
     }
 
     /// From a little above: a slot in the floor with light in it. Its back rim is behind the phone,
     /// its front rim before it.
     func slot() {
-        let slot = isSmall ? box(128, 192, 768, 256) : box(186, 206, 652, 184), rim: CGFloat = isSmall ? 64 : 26
+        // Small, the rim is thicker: 2 of 32 pixels, or 1 of 16.
+        let slot = !isSmall ? box(186, 206, 652, 184) : context.width < 20 ? box(128, 128, 768, 320) : box(160, 160, 704, 288)
+        let rim: CGFloat = isSmall ? 64 : 26
         let hole = slot.insetBy(dx: rim, dy: rim)
-        if !isSmall { light(at: CGPoint(x: 512, y: slot.midY), 560, 250, 0.75) }
-        glow(60, color(0x32D8CD, 0.9)) { fill(capsule(slot), color(0x32D8CD)) }
-        fade(capsule(hole), [(0, color(0x062422)), (1, color(0x1FA79E))], from: CGPoint(x: 512, y: hole.maxY), to: CGPoint(x: 512, y: hole.minY))
+        if !isSmall { light(at: CGPoint(x: 512, y: slot.midY), 560, 250, 0.45) }
+        glow(60, color(0x32D8CD, 0.54)) { fill(capsule(slot), color(0x32D8CD)) }
+        // The light in the hole would swallow the rim when small.
+        fade(capsule(hole), [(0, color(0x062422)), (1, color(isSmall ? 0x062422 : 0x1FA79E))],
+             from: CGPoint(x: 512, y: hole.maxY), to: CGPoint(x: 512, y: hole.minY))
         // What is in front of the hole's upper half, or in the hole.
         let seen = CGMutablePath()
         seen.addRect(CGRect(x: 0, y: hole.midY, width: 1024, height: 1024))
         context.saveGState()
         context.addPath(seen.union(capsule(hole)))
         context.clip()
-        phone(isSmall ? box(320, 64, 384, 768) : box(354, 130, 316, 692), 60)
+        phone(isSmall ? box(384, 64, 256, 768) : box(354, 130, 316, 692), 60, foot: hole.minY)
         context.restoreGState()
     }
 }
 
 func png(_ image: CGImage) -> Data { NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])! }
 
-let arguments = Array(CommandLine.arguments.dropFirst()), variant = arguments.first ?? "slot"
-if arguments.count == 3, let side = Int(arguments[1]) {
-    try png(Icon.draw(variant, side)).write(to: URL(fileURLWithPath: arguments[2]))
+let arguments = CommandLine.arguments.dropFirst()
+if arguments.count == 2, let side = Int(arguments[1]) {
+    try png(Icon.draw(side)).write(to: URL(fileURLWithPath: arguments[2]))
     exit(0)
 }
 
@@ -176,8 +143,8 @@ let set = FileManager.default.temporaryDirectory.appendingPathComponent("Gawport
 try? FileManager.default.removeItem(at: set)
 try FileManager.default.createDirectory(at: set, withIntermediateDirectories: true)
 for size in [16, 32, 128, 256, 512] {
-    try png(Icon.draw(variant, size)).write(to: set.appendingPathComponent("icon_\(size)x\(size).png"))
-    try png(Icon.draw(variant, size * 2)).write(to: set.appendingPathComponent("icon_\(size)x\(size)@2x.png"))
+    try png(Icon.draw(size)).write(to: set.appendingPathComponent("icon_\(size)x\(size).png"))
+    try png(Icon.draw(size * 2)).write(to: set.appendingPathComponent("icon_\(size)x\(size)@2x.png"))
 }
 let tool = try Process.run(URL(fileURLWithPath: "/usr/bin/iconutil"),
                            arguments: ["-c", "icns", set.path, "-o", root.appendingPathComponent("Resources/Gawport.icns").path])
@@ -186,4 +153,4 @@ try? FileManager.default.removeItem(at: set)
 guard tool.terminationStatus == 0 else { exit(1) }
 
 let site = root.appendingPathComponent("site/img")
-for side in [64, 180] { try png(Icon.draw(variant, side)).write(to: site.appendingPathComponent("icon-\(side).png")) }
+for side in [64, 180] { try png(Icon.draw(side)).write(to: site.appendingPathComponent("icon-\(side).png")) }
