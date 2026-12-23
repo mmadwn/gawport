@@ -94,6 +94,8 @@ func testInstanceListModel() {
     expect(model.selectedID == "2" && changes == 2, "select moves the shared selection")
     model.select("2")
     expect(changes == 2, "selecting the same id does not notify")
+    expect(model.isSelected("2") && !model.isSelected("1"),
+           "a result for the previous selection is not current")
 
     model.reload()
     expect(model.selectedID == "2", "reload keeps a valid selection")
@@ -105,6 +107,7 @@ func testInstanceListModel() {
     list = []
     model.reload()
     expect(model.selectedID == nil && model.selected == nil, "reload clears selection when empty")
+    expect(!model.isSelected("1"), "a result for a removed instance is not current")
 
     model.select("missing")
     expect(model.selectedID == "missing" && model.selected == nil, "missing selection resolves to nil")

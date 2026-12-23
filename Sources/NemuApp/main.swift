@@ -434,6 +434,7 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
         preview.image = nil
         previewPlaceholder.stringValue = "Stopped"
         previewPlaceholder.isHidden = false
+        apps = []
         appsTable.reloadData()
         appsTitle.stringValue = "Apps"
         appsEmpty.isHidden = false
@@ -463,10 +464,10 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
         preview.image = nil
         previewPlaceholder.stringValue = inst.isRunning ? "No preview yet" : "Stopped"
         previewPlaceholder.isHidden = false
-        if !inst.isRunning {
-            statusLabel.stringValue = LifecycleStore.shared.snapshot(inst.avdName).statusLine()
-            return
-        }
+        let life = LifecycleStore.shared.snapshot(inst.avdName)
+        setStatus(inst.isRunning && life.phase == .stopped ? "running · \(inst.serial)"
+                                                           : life.statusLine())
+        guard inst.isRunning else { return }
         refreshAppsIfBooted(inst)
         refreshPreview(inst)
     }
@@ -592,6 +593,12 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
     private func setStatus(_ text: String, hold: TimeInterval = 0) {
         statusLabel.stringValue = text
         statusHoldUntil = hold > 0 ? Date().addingTimeInterval(hold) : nil
+    }
+
+    /// Operations outlive a selection change; name the instance once it is no
+    /// longer the one on screen.
+    private func setResult(_ text: String, for inst: Instance) {
+        setStatus(listModel.isSelected(inst.id) ? text : "\(inst.name): \(text)", hold: 4)
     }
 
     private func startOperation(_ name: String) {
@@ -820,7 +827,7 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
                 self.finishOperation()
                 switch result {
                 case .success:
-                    self.setStatus("deleted snapshot \(name)", hold: 4)
+                    self.setResult("deleted snapshot \(name)", for: inst)
                 case .failure(let error):
                     self.alert("Delete snapshot failed", error.localizedDescription)
                 }
@@ -857,7 +864,7 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
                 self.finishOperation()
                 switch result {
                 case .success:
-                    self.setStatus("saved snapshot \(name)", hold: 4)
+                    self.setResult("saved snapshot \(name)", for: live)
                 case .failure(let error):
                     self.alert("Snapshot failed", error.localizedDescription)
                 }
@@ -947,10 +954,11 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
                 let ok = adb?.waitForBootBlocking(timeout: 240) ?? false
                 DispatchQueue.main.async {
                     self.stopSpinner()
+                    self.updateColdButton()
+                    guard self.listModel.isSelected(inst.id) else { return }
                     self.statusLabel.stringValue = ok ? "running · \(inst.serial)" : "boot timeout"
                     self.refreshAppsIfBooted(inst)
                     self.refreshPreview(inst)
-                    self.updateColdButton()
                 }
             }
         } catch {
@@ -1009,8 +1017,8 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
                         }
                         self.undoTimer = timer
                         RunLoop.main.add(timer, forMode: .common)
-                        self.setStatus("deleted \(name)", hold: 4)
                         self.refreshList()
+                        self.setStatus("deleted \(name)", hold: 4)
                     } else {
                         self.refreshList()
                         if let live = InstanceStore.shared.get(inst.id) {
@@ -1107,7 +1115,7 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
                 let text = result.contains("Success")
                     ? "installed \(url.lastPathComponent)"
                     : result.trimmingCharacters(in: .whitespacesAndNewlines)
-                self.setStatus(text, hold: 4)
+                self.setResult(text, for: inst)
                 self.refreshAppsIfBooted(inst)
             }
         }
@@ -1210,6 +1218,7 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
             guard adb.isBooted() else { return }
             let pkgs = (try? adb.thirdPartyPackages()) ?? []
             DispatchQueue.main.async {
+                guard self.listModel.isSelected(inst.id) else { return }
                 self.apps = pkgs
                 self.appsTable.reloadData()
                 self.appsTitle.stringValue = pkgs.isEmpty ? "Apps" : "Apps · \(pkgs.count)"
@@ -1231,6 +1240,8 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
         queue.async {
             let data = try? adb.screenshotPNG()
             DispatchQueue.main.async {
+                self.previewBusy = false
+                guard self.listModel.isSelected(inst.id) else { return }
                 if let data, let image = NSImage(data: data) {
                     self.preview.image = image
                     self.previewPlaceholder.isHidden = true
@@ -1241,7 +1252,6 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
                     self.previewPlaceholder.stringValue = "No preview yet"
                     self.previewPlaceholder.isHidden = false
                 }
-                self.previewBusy = false
             }
         }
     }
