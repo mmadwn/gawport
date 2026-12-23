@@ -107,23 +107,25 @@ func testWallpaperIsGivenOnce() {
 }
 
 func testWallpaperPicture() {
-    for (width, height) in [(720, 1600), (1600, 720)] {
+    for (width, height, length) in [(720, 1600, 0.44), (1600, 720, 0.28)] {
         let image = Wallpaper.image(width: width, height: height)
         guard image.width == width, image.height == height, let data = image.dataProvider?.data as Data? else { return expect(false, "it has the screen's size") }
         expect(data == Wallpaper.image(width: width, height: height).dataProvider?.data as Data?, "it is the same every time")
-        /// The brightest pixel of a band, as the contrast of white text on it.
-        func contrast(_ rows: ClosedRange<Double>) -> Double {
-            var brightest = 0.0
-            for y in Int(rows.lowerBound * Double(height))..<Int(rows.upperBound * Double(height)) {
-                for x in stride(from: 0, to: width, by: 7) {
-                    let i = (y * width + x) * 4
-                    let c = (0..<3).map { pow(Double(data[i + $0]) / 255, 2.2) }
-                    brightest = max(brightest, 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2])
-                }
-            }
-            return 1.05 / (brightest + 0.05)
+        /// The contrast of white text on what the home screen shows at this
+        /// place. It shows the picture a tenth larger.
+        func contrast(_ x: Double, _ y: Double) -> Double {
+            func pixel(_ part: Double, of side: Int) -> Int { min(Int((0.5 + (part - 0.5) / 1.1) * Double(side)), side - 1) }
+            let i = (pixel(y, of: height) * width + pixel(x, of: width)) * 4
+            let c = (0..<3).map { pow(Double(data[i + $0]) / 255, 2.2) }
+            return 1.05 / (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] + 0.05)
         }
-        expect(contrast(0...0.12) > 10 && contrast(0.66...1) > 10, "the clock and the names of apps are readable on \(width)x\(height)")
-        expect(contrast(0.38...0.42) < 3, "the port is lit")
+        func lowest(_ rows: ClosedRange<Double>) -> Double {
+            stride(from: rows.lowerBound, through: rows.upperBound, by: 0.002).flatMap { y in stride(from: 0.0, through: 1, by: 0.01).map { contrast($0, y) } }.min()!
+        }
+        let size = "\(width)x\(height)"
+        expect(lowest(0...0.14) > 10 && lowest(0.31...1) > 10, "the date, the clock and the names of apps are readable on \(size): \(lowest(0...0.14)) \(lowest(0.31...1))")
+        expect(lowest(0.14...0.21) > 4.5, "also in the light of the port: \(lowest(0.14...0.21))")
+        expect(contrast(0.5, 0.24) < 2 && contrast(0.5 - length * 0.48, 0.24) < 2 && contrast(0.5 + length * 0.48, 0.24) < 2, "the port is lit")
+        expect(contrast(0.5 - length * 0.6, 0.24) > 7 && contrast(0.5 + length * 0.6, 0.24) > 7, "and whole")
     }
 }

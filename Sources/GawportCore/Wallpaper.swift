@@ -2,8 +2,8 @@ import CoreGraphics
 import Foundation
 import ImageIO
 
-/// The picture a new device starts with: a huge crop of the lit port. Android
-/// takes the colours of its own interface from it.
+/// The picture a new device starts with: the lit port, and its light on a dark
+/// surface. Android takes the colours of its own interface from it.
 public enum Wallpaper {
     /// Sets it on an instance that has the one Android comes with. Done once:
     /// from then on the wallpaper is up to the person who uses it.
@@ -37,37 +37,37 @@ public enum Wallpaper {
             return c * c
         }
         func mix(_ a: Color, _ b: Color, _ t: Float) -> Color { a + (b - a) * t }
-        let top = color(0x0B1F22), bottom = color(0x0E3A3C), bright = color(0x32D8CD), deep = color(0x129A92)
+        func smooth(_ t: Float) -> Float { t * t * (3 - 2 * t) }
+        let top = color(0x0B1F22), around = color(0x0C2A2C), bottom = color(0x0A1B1E), light = color(0x32D8CD)
         let w = Float(width), h = Float(height)
 
-        // The slot is a capsule at 40% of the height. Both edges cut off its
-        // rounded ends, and more of them on the home screen, which shows the
-        // picture a tenth larger.
-        let middle = h * 0.4, radius = min(w * 0.17, h * 0.14), straight = w / 2 - radius * 0.9
+        // Android shows the picture a tenth larger, from the middle. On the
+        // screen the port is at 24% of the height: under the date of the home
+        // screen, above the clock of the lock screen.
+        let zoom: Float = 1.1
+        let middle = h * (0.5 - 0.26 / zoom), radius = min(w, h) * 0.009 / zoom
+        let length = w * (w < h ? 0.44 : 0.28) / zoom, straight = length / 2 - radius
+        let reach = length * 0.9, above = h * 0.22 / zoom, below = h * 0.14 / zoom
 
         var pixels = [UInt8](repeating: 255, count: width * height * 4)
         var noise: UInt32 = 1
         pixels.withUnsafeMutableBufferPointer { pixels in
             for row in 0..<height {
-                let y = Float(row) + 0.5 - middle
-                let ground = mix(top, bottom, Float(row) / h)
-                // Light rises from the slot, narrows, and is gone before the top.
-                let rise = min(max(1 + (y + radius) / (middle * 0.94 - radius), 0), 1)
-                let beam = y < 0 ? rise * rise * (0.10 + 0.14 * rise) : 0, narrow = 0.25 + 1.1 * (1 - rise)
-                let fill = mix(bright, deep, min(max((y + radius) / (2 * radius), 0), 1))
+                let y = Float(row) + 0.5 - middle, v = 2 * Float(row) / h - 1
+                let ground = y < 0 ? mix(around, top, smooth(-y / middle)) : mix(around, bottom, smooth(y / (h - middle)))
+                let rise = y / (y < 0 ? above : below)
                 for column in 0..<width {
-                    let x = Float(column) + 0.5 - w / 2, side = 2 * x / w, across = max(abs(x) - straight, 0)
-                    let edge = (across * across + y * y).squareRoot() - radius, away = max(edge, 0) / radius
-                    // At the upper edge it is nearly as bright as the slot, so that
-                    // edge dissolves; the lower one stays sharp.
-                    let up = min(max(0.5 - y / radius, 0), 1), glow = 0.05 * expf(-away * 2.5) + up * 0.45 * expf(-away * 4.5)
-                    var c = ground + bright * (beam * expf(-narrow * side * side) + glow)
-                    // The lower lip catches a line of it.
-                    c += bright * 0.16 * (1 - up) * max(1 - abs(edge - radius * 0.05) / (radius * 0.012), 0)
-                    c = mix(c, fill * (1 - 0.14 * side * side), min(max(0.5 - edge, 0), 1))
+                    let x = Float(column) + 0.5 - w / 2, u = 2 * x / w
+                    let across = max(abs(x) - straight, 0), edge = (across * across + y * y).squareRoot() - radius
+                    // Flatter than an ellipse: the light comes from a line, not from a point.
+                    let wide = abs(x) / reach, far = min((wide * wide * wide.squareRoot() + rise * rise).squareRoot(), 1)
+                    let fade = 1 - smooth(far), bloom = 0.13 * fade * fade, near = max(edge, 0) / (radius * 4)
+                    var c = ground * (1 - 0.12 * (u * u + v * v)) + light * (bloom + 0.32 * expf(-near * 2.4))
+                    let core = max(1 - x * x / (straight * straight), 0) * 0.1
+                    c = mix(c, light + (Color(repeating: 1) - light) * core, min(max(0.5 - edge, 0), 1))
                     noise = noise &* 1_664_525 &+ 1_013_904_223
-                    let grain = Float(noise >> 16 & 0xFF) + Float(noise >> 24) - 255
-                    c = (c.squareRoot() * 255 + grain / 150 + 0.5).clamped(lowerBound: Color(repeating: 0), upperBound: Color(repeating: 255))
+                    let grain = (Float(noise >> 16 & 0xFF) + Float(noise >> 24)) / 255 - 1
+                    c = (c.squareRoot() * 255 + grain * 4 + 0.5).clamped(lowerBound: Color(repeating: 0), upperBound: Color(repeating: 255))
                     let i = (row * width + column) * 4
                     (pixels[i], pixels[i + 1], pixels[i + 2]) = (UInt8(c.x), UInt8(c.y), UInt8(c.z))
                 }
