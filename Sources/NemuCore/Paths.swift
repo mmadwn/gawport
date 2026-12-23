@@ -1,18 +1,15 @@
 import Foundation
 
 public enum Sdk {
-    public static var root: URL? {
+    /// Places an SDK can be, in the order Nemu looks for tools and images.
+    static var roots: [URL] {
         let env = ProcessInfo.processInfo.environment
-        let candidates = [env["ANDROID_SDK_ROOT"], env["ANDROID_HOME"]]
-            .compactMap { $0 }
-            .map { URL(fileURLWithPath: $0) }
-            + [FileManager.default.homeDirectoryForCurrentUser
-                .appendingPathComponent("Library/Android/sdk")]
-        return candidates.first { FileManager.default.fileExists(atPath: $0.path) }
+        return [env["ANDROID_SDK_ROOT"], env["ANDROID_HOME"]].compactMap { $0 }.map { URL(fileURLWithPath: $0) }
+            + [FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Android/sdk")]
     }
 
-    public static var emulator: URL? {
-        root?.appendingPathComponent("emulator/emulator")
+    public static var root: URL? {
+        roots.first { FileManager.default.fileExists(atPath: $0.path) }
     }
 
     public static var adb: URL? {
@@ -46,10 +43,6 @@ public enum Sdk {
             }
         }
         return nil
-    }
-
-    public static var isReady: Bool {
-        emulator != nil && adb != nil && avdmanager != nil
     }
 }
 

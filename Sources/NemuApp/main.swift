@@ -178,7 +178,7 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
         addButton.controlSize = .small
         addButton.widthAnchor.constraint(equalToConstant: 28).isActive = true
         addButton.setAccessibilityLabel("New instance")
-        let settingsButton = button("Settings…", target: self, action: #selector(editSettings))
+        let settingsButton = button("Hardware…", target: self, action: #selector(editSettings))
         settingsButton.controlSize = .small
         settingsButton.toolTip = "Hardware settings"
         settingsButton.setAccessibilityLabel("Hardware settings")
@@ -444,7 +444,7 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
         renderedID = inst.id
         renderedRunning = inst.isRunning
         nameLabel.stringValue = inst.name
-        metaLabel.stringValue = "\(inst.width)×\(inst.height) · \(inst.cores) cores · \(inst.memoryMB) MB · \(inst.serial)"
+        metaLabel.stringValue = "\(inst.width)×\(inst.height) · \(inst.cores) cores · \(inst.memoryMB) MB · \(inst.serial) · \(EngineBinary.current?.label ?? "no engine")"
         previewAspect?.isActive = false
         let aspect = previewBox.widthAnchor.constraint(
             equalTo: previewBox.heightAnchor,
@@ -1315,6 +1315,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private lazy var settingsWindow = SettingsWindowController()
+
+    @objc private func showSettings() {
+        settingsWindow.showWindow(nil)
+        settingsWindow.window?.makeKeyAndOrderFront(nil)
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     private func buildMenu() {
@@ -1325,12 +1332,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         appItem.submenu = appMenu
         appMenu.addItem(withTitle: "About Nemu", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
+        let settings = appMenu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
+        settings.target = self
+        appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Quit Nemu", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let instanceItem = NSMenuItem(title: "Instance", action: nil, keyEquivalent: "")
         main.addItem(instanceItem)
         let instanceMenu = NSMenu(title: "Instance")
         let settingsItem = NSMenuItem(title: "Hardware Settings…",
-                                      action: #selector(MainController.editSettings), keyEquivalent: ",")
+                                      action: #selector(MainController.editSettings), keyEquivalent: "i")
         instanceMenu.addItem(settingsItem)
         let renameItem = NSMenuItem(title: "Rename…",
                                     action: #selector(MainController.renameInstance), keyEquivalent: "r")

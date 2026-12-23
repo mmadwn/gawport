@@ -8,24 +8,19 @@
 # Building only `qemu-system-aarch64` skips all of that and the launcher either
 # fails in dyld or panics in init.
 #
-# Order on a fresh tree: tools/engine-patches/display-oriented.sh, then this.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-ENGINE="${NEMU_ENGINE_DIR:-$ROOT/../nemu-engine}"
-OBJS="$ENGINE/aosp/external/qemu/objs"
+ROOT="${NEMU_ENGINE_DIR:-$(cd "$(dirname "$0")/../../.." && pwd)/nemu-engine}"
+OBJS="$ROOT/aosp/external/qemu/objs"
 JOBS="${JOBS:-$(sysctl -n hw.ncpu)}"
 
 if [ ! -f "$OBJS/build.ninja" ]; then
     echo "engine not configured: $OBJS/build.ninja" >&2
-    echo "configure the AOSP emulator tree first, or set NEMU_ENGINE_DIR." >&2
+    echo "run configure.sh first, or set NEMU_ENGINE_DIR." >&2
     exit 1
 fi
 
-for PATCH in "$ROOT"/tools/engine-patches/*.sh; do
-    [ -x "$PATCH" ] || continue
-    "$PATCH"
-done
+for PATCH in display-oriented snapshot-skip-keep; do "$(dirname "$0")/$PATCH.sh"; done
 
 ninja -C "$OBJS" -j "$JOBS" install_prep/all
 

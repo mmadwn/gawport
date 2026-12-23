@@ -14,18 +14,14 @@ jobs:
   build:
     # The engine is a local checkout and is not built here; this gate covers
     # the Swift client and the app-bundle assembly.
-    # A version label: jobs on macos-latest never got a runner after 2026-12-14.
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-26, macos-15]
+    # macos-latest and macos-15 stopped getting a runner in December 2026.
+    runs-on: macos-26
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Cache SwiftPM build
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .build
           key: ${{ runner.os }}-swift-${{ hashFiles('Package.resolved') }}

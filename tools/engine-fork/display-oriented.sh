@@ -2,9 +2,9 @@
 # Adds GFXSTREAM_DISPLAY_ORIENTED support to the vendored emulator engine.
 # Idempotent: re-running finds the marker and does nothing.
 set -eu
-ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
-QEMU="$ROOT/nemu-engine/aosp/external/qemu"
-GFX="$ROOT/nemu-engine/aosp/hardware/google/gfxstream/host"
+ROOT="${NEMU_ENGINE_DIR:-$(cd "$(dirname "$0")/../../.." && pwd)/nemu-engine}"
+QEMU="$ROOT/aosp/external/qemu"
+GFX="$ROOT/aosp/hardware/google/gfxstream/host"
 
 python3 - "$QEMU/android/android-grpc/services/emulator-controller/server/src/android/emulation/control/EmulatorService.cpp" "$GFX/FrameBuffer.cpp" <<'PY'
 import sys
@@ -43,11 +43,11 @@ PY
 
 # The engine reads feature flags from objs/lib/advancedFeatures.ini. Without
 # it androidboot.* stays on the kernel cmdline, which Android 16 images ignore,
-# and init panics before first-stage mount. `scripts/build-engine.sh` stages
+# and init panics before first-stage mount. `build.sh` stages
 # this file (plus Qt and Vulkan) through install_prep/all; keep this fallback
 # for trees that were not rebuilt with it.
-OBJS="$ROOT/nemu-engine/aosp/external/qemu/objs"
-INI="$ROOT/nemu-engine/aosp/external/qemu/android/data/advancedFeatures.ini"
+OBJS="$ROOT/aosp/external/qemu/objs"
+INI="$ROOT/aosp/external/qemu/android/data/advancedFeatures.ini"
 if [ -d "$OBJS" ]; then
     mkdir -p "$OBJS/lib"
     cp -n "$INI" "$OBJS/lib/advancedFeatures.ini" 2>/dev/null || true

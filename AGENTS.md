@@ -1,7 +1,7 @@
 # nemu-mac
 
-Android emulator for macOS: a Swift + Metal client that streams frames from a locally built
-AOSP emulator engine (qemu + gfxstream) over gRPC. Public repo.
+Android emulator for macOS: a Swift + Metal client that streams frames from Google's Android
+Emulator (qemu + gfxstream) over gRPC. Public repo.
 
 ## What
 
@@ -18,13 +18,11 @@ AOSP emulator engine (qemu + gfxstream) over gRPC. Public repo.
 Swift 6 (language mode 5) · SwiftPM · AppKit · Metal (CAMetalLayer, no-copy MTLBuffer view over the
 emulator's mmap region) · grpc-swift 1.24.2 · swift-protobuf 1.28.2 · macOS 13+.
 
-The engine is a separate local AOSP checkout (default `../nemu-engine`, override with
-`NEMU_ENGINE_DIR`); it is not vendored here.
+The engine is the user's own SDK emulator, 37.2.12 or later; it is never bundled (SDK license 3.4).
 
 ## Commands
 
 ```bash
-./scripts/build-engine.sh   # apply engine patches, ninja install_prep/all, validate staged files
 ./scripts/make-app.sh       # swift build release + assemble build/Nemu.app (ad-hoc signed)
 swift build                 # compile only
 swift run NemuTests         # unit checks (no XCTest: CLT-only machines)
@@ -37,15 +35,10 @@ harness and ceilings).
 
 ## Rules that cost
 
-- **Build the engine through `build-engine.sh`**, not the bare qemu target. `install_prep/all` is
-  what stages `lib64/*.dylib`, Qt, Vulkan and `lib/advancedFeatures.ini`; without it the launcher
-  fails in dyld, crashes in the GL translator, or panics in Android init (no bootconfig).
-- **Engine env:** `GFXSTREAM_CAPTURE_LAYER=1` streams the app's HWC layer instead of the composed
-  panel; `GFXSTREAM_DISPLAY_ORIENTED=1` keeps that layer's aspect/rotation (the client then only
-  aspect-fits and applies no rotation).
-- **Snapshots:** the engine patch `snapshot-skip-keep` stops Quickboot from deleting the stored
-  snapshot when a save is skipped (any non-allowlisted Vulkan instance). Keep it; quick boot is
-  feature-specific — a snapshot saved with guest Vulkan off will not load with Vulkan on.
+- **The gRPC port needs `-grpc-use-token`.** Without it the emulator listens on every interface and
+  anyone on the network can see and control the guest.
+- **Only `snapshots/default_boot` is Nemu's to delete.** Every other snapshot was named by the user.
+- **Trust a PID only through `EngineProcess`.** Stored PIDs outlive a restart of the Mac.
 - **Landscape preset** is `wm size <h>x<w>` on the guest, not host rotation. The client reshapes
   from `wm size` and crops composed panel frames to the logical display.
 - **Mmap stream:** frame width must keep the row stride 16-byte aligned (the client caps width to a
@@ -65,5 +58,5 @@ State on disk: `~/Library/Application Support/Nemu/` (`instances.json`, keymaps)
 | Path | What |
 |---|---|
 | `docs/PERFORMANCE.md` | stream/GPU ceiling measurements, offscreen harness, tuning knobs |
-| `tools/engine-patches/` | source patches applied to the AOSP engine (+ exported qemu commits); published fork: `mmadwn/nemu-qemu` |
+| `tools/engine-fork/` | the retired fork: patches and build scripts, not needed to use Nemu |
 | `tools/gpu-offbench/` | offscreen GPU benchmark used for the ceiling numbers |
