@@ -20,6 +20,11 @@ public struct Adb: Sendable {
         try Shell.run(exe, base(args), timeout: timeout)
     }
 
+    /// Like `run`, with a file as the input and the output byte for byte.
+    func raw(_ args: [String], input: URL? = nil, timeout: TimeInterval? = nil) throws -> (status: Int32, out: Data, err: Data) {
+        try Shell.raw(exe, base(args), input: input, timeout: timeout)
+    }
+
     /// Runs a command in the guest and returns what it prints. Throws when it
     /// fails, or never gets there.
     public func shell(_ command: String, timeout: TimeInterval? = nil) throws -> String {

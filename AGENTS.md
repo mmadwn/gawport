@@ -28,6 +28,7 @@ The engine is the user's own SDK emulator, 37.2.12 or later; it is never bundled
 swift build                 # compile only
 swift run GawportTests      # unit checks (no XCTest: CLT-only machines)
 ./scripts/check.sh          # the merge gate; CI runs the same script
+./scripts/make-guest-helper.sh   # after a change to Helper.java: needs the Android SDK, commit the result
 ./scripts/make-dmg.sh       # gate, then the disk image; releases stay drafts until the owner says so
 python3 -m http.server -d site 8080   # the download page; a push to main that touches site/ publishes it
 swift build -c release --product GawportApp
@@ -56,19 +57,23 @@ player shows still has to be seen in the running app.
   guest without virtualization. `Engine.writeIni` is the only writer.
 - **Every text people see goes through `tr` or a SwiftUI literal** and has an entry in
   `Resources/id.lproj`; `testTranslations` fails otherwise.
+- **The guest helper uses calls that Android hides**, and a new Android may close them. Whatever it
+  does needs a fallback and a line in the instance's log, and must not hold up a boot. Without the
+  app bundle, `GAWPORT_GUEST_HELPER=Resources/guest-helper.dex` says where it is.
 - **Nothing of Google's goes into the bundle or the DMG.** `SdkInstaller` downloads it on the user's
   Mac after they accept the terms.
 - **Don't hand-edit `Sources/GawportGRPC/Generated/`.** Regenerate from `emulator_controller.proto` with
   protoc plugins that match the pinned grpc-swift / swift-protobuf versions.
 - Public repo: no personal paths, emails, hosts, or credentials.
 
-State on disk: `~/Library/Application Support/Gawport/` (`instances.json`, keymaps), logs in
-`~/Library/Logs/Gawport/`.
+State on disk: `~/Library/Application Support/Gawport/` (`instances.json`, keymaps, `apps/` with the
+names and icons of each instance's apps), logs in `~/Library/Logs/Gawport/`.
 
 ## Docs map
 
 | Path | What |
 |---|---|
 | `docs/PERFORMANCE.md` | stream/GPU ceiling measurements, offscreen harness, tuning knobs |
+| `tools/guest-helper/` | our program for the guest: sets the wallpaper, reads names and icons of apps |
 | `tools/engine-fork/` | the retired fork: patches and build scripts, not needed to use Gawport |
 | `tools/gpu-offbench/` | offscreen GPU benchmark used for the ceiling numbers |
