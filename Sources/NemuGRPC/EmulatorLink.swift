@@ -25,6 +25,9 @@ public final class EmulatorLink {
     private let group: EventLoopGroup
     private let channel: ClientConnection
     let client: Android_Emulation_Control_EmulatorControllerNIOClient
+    /// The engine does not send a picture, and why.
+    public var onStreamFailure: ((String) -> Void)?
+    private var streamNumber = 0
     private var stream: ServerStreamingCall<Android_Emulation_Control_ImageFormat, Android_Emulation_Control_Image>?
     private var input: ClientStreamingCall<Android_Emulation_Control_InputEvent, Google_Protobuf_Empty>?
     private var audio: ServerStreamingCall<Android_Emulation_Control_AudioFormat, Android_Emulation_Control_AudioPacket>?
@@ -45,15 +48,18 @@ public final class EmulatorLink {
 
     /// Streams the panel at this size, replacing an earlier stream.
     public func start(width: Int, height: Int, onFrame: @escaping FrameHandler) {
-        stream?.cancel(promise: nil)
+        start(width, height, shared: ProcessInfo.processInfo.environment["NEMU_NO_MMAP"] == nil, onFrame)
+    }
+
+    private func start(_ width: Int, _ height: Int, shared: Bool, _ onFrame: @escaping FrameHandler) {
+        pause()
         var format = Android_Emulation_Control_ImageFormat()
         format.format = .rgba8888
         format.width = UInt32(width)
         format.height = UInt32(height)
 
         var buffer: MappedFrameBuffer?
-        let mmap = ProcessInfo.processInfo.environment["NEMU_NO_MMAP"] == nil
-        if mmap, let mapped = MappedFrameBuffer(size: width * height * 4) {
+        if shared, let mapped = MappedFrameBuffer(size: width * height * 4) {
             buffer = mapped
             var transport = Android_Emulation_Control_ImageTransport()
             transport.channel = .mmap
@@ -61,19 +67,33 @@ public final class EmulatorLink {
             format.transport = transport
         }
 
-        stream = client.streamScreenshot(format) { image in
+        let number = streamNumber
+        let call = client.streamScreenshot(format) { image in
             let w = image.format.width > 0 ? Int(image.format.width) : width
             let h = image.format.height > 0 ? Int(image.format.height) : height
             onFrame(Frame(mapped: buffer, rgba: buffer == nil ? image.image : nil,
                           width: w, height: h))
         }
-        stream?.status.whenFailure { error in
-            NSLog("NemuGRPC stream failed: %@", String(describing: error))
+        stream = call
+        call.status.whenSuccess { status in
+            Task { @MainActor [weak self] in
+                // One that was replaced is no news, and `onDisconnect` tells when the engine is gone.
+                guard let self, streamNumber == number, !status.isOk, status.code != .unavailable else { return }
+                NSLog("NemuGRPC stream refused: %@", String(describing: status))
+                if shared {
+                    // Engines take shared memory only from folders they know.
+                    // Frames inside of messages cost more, but they come.
+                    start(width, height, shared: false, onFrame)
+                } else {
+                    onStreamFailure?(status.message ?? String(describing: status.code))
+                }
+            }
         }
     }
 
     /// Ends the stream; input keeps working.
     public func pause() {
+        streamNumber += 1
         stream?.cancel(promise: nil)
         stream = nil
     }

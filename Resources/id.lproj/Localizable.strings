@@ -200,6 +200,7 @@
 "connecting" = "menyambung";
 "waiting" = "menunggu";
 "idle" = "diam";
+"No picture from %@: %@" = "Tidak ada gambar dari %@: %@";
 "Waiting for %@ to start…" = "Menunggu %@ menyala…";
 "Back" = "Kembali";
 "Home" = "Beranda";
