@@ -2,6 +2,14 @@ import Foundation
 
 runAsStubEngineIfAsked()
 
+// Whatever stops the main run loop ends the process, and with 0.
+nonisolated(unsafe) var isFinished = false
+atexit {
+    guard !isFinished else { return }
+    print("the tests ended halfway")
+    _exit(1)
+}
+
 // Stand-in engines use fixed ports, so two runs take turns.
 flock(open("/tmp/nemu-tests.lock", O_RDWR | O_CREAT, 0o666), LOCK_EX)
 
@@ -60,6 +68,10 @@ testUnpackingGoogleArchives()
 testMissingEngineIsExplained()
 testDelete()
 await testDownloadGoesOnAfterADrop()
+testWaitingTextLeavesTheKeyboard()
+await testMacroMenu()
+await testPlayerControls()
 
 print("\(checks) checks, \(failures) failure(s)")
+isFinished = true
 exit(failures == 0 ? 0 : 1)

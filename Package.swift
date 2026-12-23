@@ -8,7 +8,7 @@ let package = Package(
     platforms: [.macOS(.v13)],
     products: [
         .executable(name: "nemuctl", targets: ["nemuctl"]),
-        .executable(name: "NemuApp", targets: ["NemuApp"]),
+        .executable(name: "NemuApp", targets: ["NemuMain"]),
     ],
     dependencies: [
         .package(url: "https://github.com/grpc/grpc-swift.git", exact: "1.24.2"),
@@ -27,7 +27,9 @@ let package = Package(
             swiftSettings: strict
         ),
         .executableTarget(name: "nemuctl", dependencies: ["NemuCore", "NemuGRPC", "NemuInput"], swiftSettings: strict),
-        .executableTarget(name: "NemuApp", dependencies: ["NemuCore", "NemuGRPC", "NemuInput"], swiftSettings: strict),
-        .executableTarget(name: "NemuTests", dependencies: ["NemuCore", "NemuInput", "nemuctl"], swiftSettings: strict),
+        // The app is a library, so that the tests can open its real windows.
+        .target(name: "NemuApp", dependencies: ["NemuCore", "NemuGRPC", "NemuInput"], swiftSettings: strict),
+        .executableTarget(name: "NemuMain", dependencies: ["NemuApp"], swiftSettings: strict),
+        .executableTarget(name: "NemuTests", dependencies: ["NemuApp", "NemuCore", "NemuInput", "nemuctl"], swiftSettings: strict),
     ]
 )

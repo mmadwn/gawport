@@ -1,0 +1,3 @@
+import NemuApp
+
+NemuApp.main()
