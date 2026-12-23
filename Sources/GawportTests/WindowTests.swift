@@ -178,7 +178,7 @@ func testPlayerLayout() {
 
 /// The picture used to have the window's corners for itself, and the bar lay over it.
 @MainActor
-func testWindowKeepsTheShape() {
+func testWindowKeepsTheShape() async {
     let player = Player(1), delegate = player.controller, window = player.window
     func check(_ what: String) {
         player.view.layoutSubtreeIfNeeded()
@@ -212,6 +212,11 @@ func testWindowKeepsTheShape() {
     delegate.handle(.rotation(1))
     expect(player.surface.bounds.width > player.surface.bounds.height, "it turns with the device")
     check("in landscape")
+    window.setContentSize(NSSize(width: 600, height: 700))
+    await pause(0.6)
+    check("after macOS gave it another size")
+    let content = window.contentRect(forFrameRect: window.frame).size
+    expect(content.width <= 600 && content.width > 598, "and it stays in the room it was given: \(content)")
     player.controller.close()
 }
 
@@ -220,8 +225,9 @@ func testWindowKeepsTheShape() {
 func testBarInFullScreen() async {
     let player = Player(1), view = player.view
     view.isPointerless = { false }
+    let note = Notification(name: NSWindow.willEnterFullScreenNotification)
+    player.controller.windowWillEnterFullScreen(note)
     player.window.setContentSize(NSSize(width: 1200, height: 750))
-    view.isFullscreen = true
     view.layoutSubtreeIfNeeded()
     expect(player.surface.frame == view.bounds && player.chrome.frame.minY == 0, "the bar lies over the picture")
     await pause(2)
@@ -239,7 +245,8 @@ func testBarInFullScreen() async {
     view.pointerMoved(to: NSPoint(x: 600, y: 20))
     await pause(1)
     expect(!player.chrome.isHidden, "coming back in time keeps it")
-    view.isFullscreen = false
+    player.controller.windowWillExitFullScreen(note)
+    player.controller.windowDidExitFullScreen(note)
     await pause(2)
     expect(!player.chrome.isHidden && player.chrome.alphaValue == 1, "in a window it is always there")
     player.controller.close()

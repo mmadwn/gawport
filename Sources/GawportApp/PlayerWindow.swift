@@ -33,6 +33,8 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     private let guestQueue = DispatchQueue(label: "gawport.player.guest")
     /// The size of the window when the user began to drag its edge, and which sides have moved.
     private var drag: (start: NSSize, isWider: Bool, isHigher: Bool)?
+    /// Until it goes to full screen, and again once it is all the way back.
+    private var isOnDesktop = true
 
     init(instance: Instance) {
         self.instance = instance
@@ -217,7 +219,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
 
     /// Gives the window the picture's shape, keeping the size the user chose.
     private func shapeWindow() {
-        guard let window, !view.isFullscreen, !window.styleMask.contains(.fullScreen) else { return }
+        guard let window, isOnDesktop else { return }
         let shape = layout.shape, old = surface.bounds.size, room = room
         let longSide = old.width > 0 ? max(old.width, old.height) : room.height * 0.85
         let size = layout.content(for: layout.content(width: shape.width * longSide / max(shape.width, shape.height)), lead: .width, most: room)
@@ -478,13 +480,14 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
 
     func toggleFullscreen() { window?.toggleFullScreen(nil) }
 
-    func windowWillEnterFullScreen(_ notification: Notification) { view.isFullscreen = true }
-    func windowDidFailToEnterFullScreen(_ window: NSWindow) { view.isFullscreen = false }
+    func windowWillEnterFullScreen(_ notification: Notification) { (isOnDesktop, view.isFullscreen) = (false, true) }
+    func windowDidFailToEnterFullScreen(_ window: NSWindow) { (isOnDesktop, view.isFullscreen) = (true, false) }
 
     func windowWillExitFullScreen(_ notification: Notification) { view.isFullscreen = false }
     func windowDidFailToExitFullScreen(_ window: NSWindow) { view.isFullscreen = true }
 
     func windowDidExitFullScreen(_ notification: Notification) {
+        isOnDesktop = true
         // The guest may have rotated while the window could not follow.
         shapeWindow()
     }
@@ -492,7 +495,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     /// The window keeps the picture's shape while an edge is dragged. macOS can do that by itself
     /// for a picture alone, but not with a bar of a fixed height under it.
     func windowWillResize(_ sender: NSWindow, to size: NSSize) -> NSSize {
-        guard !view.isFullscreen else { return size }
+        guard isOnDesktop else { return size }
         let now = sender.frame.size
         var lead = PlayerLayout.Lead.room
         if var drag {
@@ -508,6 +511,21 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
 
     func windowWillStartLiveResize(_ notification: Notification) { drag = window.map { ($0.frame.size, false, false) } }
     func windowDidEndLiveResize(_ notification: Notification) { drag = nil }
+
+    /// macOS sizes windows too, without asking: it tiles them, or fits them on a smaller screen.
+    func windowDidResize(_ notification: Notification) {
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(restoreShape), object: nil)
+        if drag == nil { perform(#selector(restoreShape), with: nil, afterDelay: 0.3) }
+    }
+
+    /// Makes the window as large as it can be in the room that it was given.
+    @objc private func restoreShape() {
+        guard let window, isOnDesktop, !closed else { return }
+        let given = window.contentRect(forFrameRect: window.frame).size, picture = layout.picture(in: given), shape = layout.shape
+        guard abs(picture.height - picture.width * shape.height / shape.width) > 1 else { return }
+        let size = layout.content(for: given, lead: .room, most: room)
+        window.setFrame(place(window.frameRect(forContentRect: NSRect(origin: .zero, size: size)).size), display: true)
+    }
 
     /// Zoomed, the window is as large as it can be in the picture's shape.
     func windowWillUseStandardFrame(_ window: NSWindow, defaultFrame: NSRect) -> NSRect {

@@ -100,7 +100,8 @@ final class PlayerView: NSView {
         cap.boxType = .custom
         cap.titlePosition = .noTitle
         cap.cornerRadius = 14
-        cap.fillColor = .cap
+        // Darker than on a key: there is more to read, and nothing below that has to be seen.
+        cap.fillColor = .cap.withAlphaComponent(0.92)
         cap.borderColor = .capRing
         for (view, parent) in [(label, cap), (cap, self)] {
             view.translatesAutoresizingMaskIntoConstraints = false

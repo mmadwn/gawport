@@ -15,8 +15,10 @@ private func player(_ name: String, _ device: Instance, _ picture: NSImage?, wid
         // It finds no engine, and would say so once a second.
         controller.timer?.invalidate()
         let window = controller.window!, view = controller.view, shape = CGSize(width: device.width, height: device.height)
-        if isFullscreen { window.styleMask = .borderless }
-        view.isFullscreen = isFullscreen
+        if isFullscreen {
+            window.styleMask = .borderless
+            controller.windowWillEnterFullScreen(Notification(name: NSWindow.willEnterFullScreenNotification))
+        }
         window.setContentSize(isFullscreen ? CGSize(width: width, height: width * 0.65) : PlayerLayout(shape: shape).content(width: width))
         view.surface.input.keymap = controls
         view.surface.input.keymap.isOn = isOn
@@ -25,6 +27,7 @@ private func player(_ name: String, _ device: Instance, _ picture: NSImage?, wid
             let stream = NSImageView(image: picture)
             stream.imageScaling = .scaleAxesIndependently
             stream.frame = FrameRenderer.picture(view.surface.geometry.upright, in: view.surface.bounds.size)
+            if !isFullscreen { stream.autoresizingMask = [.width, .height] }
             view.surface.addSubview(stream, positioned: .below, relativeTo: view.surface.subviews.first)
             view.surface.cover.isHidden = true
         }
@@ -99,12 +102,15 @@ private let crowded = Keymap(controls: [
         player.view.surface.draft?.add(.stick)
         player.toggleControlsEditor()
     },
+    player("note-worst", long, Samples.home720, width: PlayerLayout.narrowest) {
+        $0.view.say(tr("Recording failed: \("The file “\(Samples.longName).mp4” could not be saved, because the volume “Macintosh HD” is full.")"))
+    },
     player("editor-empty", Samples.racing, Samples.game, width: 1000, then: edits()),
     player("editor-empty-smallest", long, Samples.home720, width: PlayerLayout.narrowest, then: edits()),
     player("editor", Samples.racing, Samples.game, width: 1000, controls: racingControls, then: edits()),
     player("editor-worst", longWide, Samples.game, width: 1000, controls: crowded, then: edits()),
     player("editor-settings", Samples.racing, Samples.game, width: 1000, controls: racingControls, isOnScreen: true, then: edits(1)),
     player("editor-settings-worst", longWide, Samples.game, width: 1000, controls: crowded, isOnScreen: true, then: edits(1)),
-    player("editor-settings-stick", Samples.pixel, Samples.home720, width: 392, controls: Keymap(), isOnScreen: true, then: edits(0)),
+    player("editor-settings-stick", Samples.pixel, Samples.home720, width: 340, controls: Keymap(), isOnScreen: true, then: edits(0)),
     player("editor-settings-camera", Samples.racing, Samples.game, width: 1000, controls: crowded, isOnScreen: true, then: edits(5)),
 ]

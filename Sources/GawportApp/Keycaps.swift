@@ -87,7 +87,7 @@ struct PlayingCaps: View {
 
     var body: some View {
         GeometryReader { area in
-            ForEach(controls) { control in
+            ForEach(controls.filter { !$0.keys.isEmpty }) { control in
                 ControlMark(control: control, look: .playing)
                     .position(x: control.x * area.size.width, y: control.y * area.size.height)
             }
