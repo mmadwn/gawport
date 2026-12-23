@@ -1,1092 +1,384 @@
 import AppKit
-import Metal
-import QuartzCore
 import NemuCore
 import NemuGRPC
 import NemuInput
 
-/// Renders the emulator's gRPC frame stream and forwards mouse input as touch events.
+/// One running instance in a window: connects to its engine, keeps the stream
+/// matched to the window, and keeps the window matched to the guest's screen.
 final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     private let instance: Instance
-    private let surface = PlayerSurface()
+    private let surface: PlayerSurface
+    private let chrome: PlayerChrome
     var onClose: (() -> Void)?
+
     private var link: EmulatorLink?
-    private var fpsTimer: Timer?
-    private var frames = 0
-    private var fps = 0
-    private var lastFrameAt: UInt64 = 0
-    private var intervals: [Double] = []
-    private let statsLock = NSLock()
-    private let collectStats = ProcessInfo.processInfo.environment["NEMU_STREAM_STATS"] != nil
-    private var activationObserver: NSObjectProtocol?
-    private lazy var adb = Engine.adb(instance)
-    private let rotationQueue = DispatchQueue(label: "nemu.player.rotation")
-    private var rotationTick = 0
-    private var lastFrameLog = Date.distantPast
-    private var chrome: PlayerChrome?
-    private var streamSize = (width: 0, height: 0)
-    private var hardwareHideWork: DispatchWorkItem?
-    private var inFullscreen = false
-    private var landscapeOverride = false
-    private var lastDisplaySize = (0, 0)
-    private var recordedFirstFrame = false
+    private var watcher: GuestWatcher?
+    private var stream: PixelSize?
+    private var timer: Timer?
+    private var ticks = 0
+    private var hideChrome: DispatchWorkItem?
+    private var resizeStream: DispatchWorkItem?
     private var closed = false
+    private let stats = FrameStats()
+    private let guestQueue = DispatchQueue(label: "nemu.player.guest")
 
     init(instance: Instance) {
         self.instance = instance
-        lastDisplaySize = (instance.width, instance.height)
-        let width: CGFloat = 400
-        let height = (width * CGFloat(instance.height) / CGFloat(max(instance.width, 1))).rounded()
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: width, height: height),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-            backing: .buffered, defer: false
-        )
+        let panel = PixelSize(instance.width, instance.height)
+        surface = PlayerSurface(geometry: DisplayGeometry(panel: panel), keymap: Keymap.load(for: instance.avdName))
+        chrome = PlayerChrome(name: instance.name, detail: "connecting")
+        let window = NSWindow(contentRect: .zero,
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                              backing: .buffered, defer: false)
+        super.init(window: window)
         window.title = instance.name
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
-        window.minSize = NSSize(width: 240, height: 120)
-        window.center()
-        super.init(window: window)
-        window.delegate = self
+        window.collectionBehavior = .fullScreenPrimary
+        window.isReleasedWhenClosed = false
         window.contentView = surface
-        installChrome(on: surface)
-        surface.onMouseActivity = { [weak self] in self?.revealHardwareBar() }
+        window.initialFirstResponder = surface
         window.acceptsMouseMovedEvents = true
-        surface.deviceWidth = instance.width
-        surface.deviceHeight = instance.height
-        surface.logicalWidth = instance.width
-        surface.logicalHeight = instance.height
+        window.delegate = self
+        shapeWindow()
+        window.center()
+
         surface.onToggleFullscreen = { [weak self] in self?.toggleFullscreen() }
-        surface.isFullscreenActive = { [weak self] in
-            self?.window?.styleMask.contains(.fullScreen) ?? false
+        surface.onMouseActivity = { [weak self] in self?.revealChrome() }
+        surface.onResize = { [weak self] in self?.matchStreamToWindow() }
+        surface.onPaste = { [weak self] in self?.paste() }
+        surface.onKeymapEdited = { [weak self] in self?.setGameControls(on: true) }
+        surface.input.onTouch = { [weak self] x, y, down, finger in
+            self?.link?.touch(x: x, y: y, down: down, finger: finger)
         }
+        surface.input.onKey = { [weak self] code, down in self?.link?.key(code, down: down) }
 
-        surface.onTouch = { [weak self] x, y, pressure, identifier in
-            self?.link?.touch(x: x, y: y, pressure: pressure, identifier: identifier)
-        }
-        surface.onKey = { [weak self] code in
-            self?.link?.key(keyCode: code)
-        }
-        surface.keymap = Keymap.load(for: instance.avdName)
-        surface.onSaveKeymap = { [weak self] in
-            guard let self else { return }
-            self.surface.keymap.save(for: self.instance.avdName)
-        }
-        // Keep each row a multiple of 256 bytes so the mmap region can be
-        // viewed as a Metal texture without copying.
-        // Multiples of 36 keep both the aspect-ratio height and the 16-byte
-        // texture row stride exact for a 720x1600-class device.
-        let widthCap = ProcessInfo.processInfo.environment["NEMU_STREAM_WIDTH"].flatMap { Int($0) } ?? 576
-        // The request box follows the physical panel, not the logical display:
-        // with no captured layer the engine can only post the composed panel
-        // buffer, and stretching it into a landscape box would squash it.
-        let streamWidth = max(36, min(instance.width, widthCap) / 36 * 36)
-        let streamHeight = instance.height * streamWidth / max(instance.width, 1)
-        surface.panelStreamSize = (streamWidth, streamHeight)
-        streamSize = (streamWidth, streamHeight)
+        installChrome()
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
         connect()
-
-        fpsTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            guard let self else { return }
-            if let window = self.window, window.isKeyWindow,
-               window.firstResponder !== self.surface {
-                window.makeFirstResponder(self.surface)
-            }
-            self.rotationTick += 1
-            if self.rotationTick % 3 == 0 {
-                self.refreshDisplayRotation()
-                self.refreshDisplaySize()
-            }
-            self.statsLock.lock()
-            self.fps = self.frames
-            self.frames = 0
-            let sample = self.intervals
-            self.intervals.removeAll(keepingCapacity: true)
-            self.statsLock.unlock()
-            if self.collectStats {
-                if !sample.isEmpty {
-                    let sorted = sample.sorted()
-                    func pct(_ q: Double) -> Double {
-                        sorted[min(sorted.count - 1, Int(Double(sorted.count) * q))]
-                    }
-                    let jank = Double(sorted.filter { $0 > 25 }.count) / Double(sorted.count) * 100
-                    let line = String(format: "STREAM %dx%d fps=%d p50=%.1f p95=%.1f p99=%.1f max=%.1f jank=%.0f%% n=%d\n",
-                                      self.streamSize.width, self.streamSize.height, self.fps,
-                                      pct(0.5), pct(0.95), pct(0.99), sorted.last ?? 0, jank, sorted.count)
-                    FileHandle.standardError.write(line.data(using: .utf8)!)
-                }
-            }
-            guard self.surface.hasFrame else { return }
-            let size = self.streamSize
-            let detail = "\(size.width)×\(size.height) · "
-                + (self.fps > 0 ? "\(self.fps) fps" : "idle")
-            self.chrome?.update(detail: detail, streaming: self.surface.hasFrame)
-        }
-        refreshDisplaySize()
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    /// The engine publishes its access token only once gRPC is up, so a player
-    /// opened during boot waits for it.
+    func show() {
+        window?.makeKeyAndOrderFront(nil)
+        window?.makeFirstResponder(surface)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    // MARK: Connection
+
+    /// Waits for the engine and connects. It publishes its access token only
+    /// once gRPC is up, and it may be stopped and booted while the window is open.
     private func connect() {
+        surface.showMessage("Waiting for \(instance.name) to start…")
         let instance = instance
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             var access: Engine.GrpcAccess?
-            while access == nil, self != nil, EngineProcess.pid(of: instance) != nil {
+            while access == nil, self != nil {
                 access = Engine.grpcAccess(instance)
                 if access == nil { Thread.sleep(forTimeInterval: 0.5) }
             }
             DispatchQueue.main.async {
-                guard let self, !self.closed else { return }
-                guard let access else { return self.surface.showMessage("The engine is not running") }
-                self.startStream(EmulatorLink(access))
+                guard let self, !self.closed, let access else { return }
+                self.attach(EmulatorLink(access))
             }
         }
     }
 
-    private func startStream(_ link: EmulatorLink) {
+    private func attach(_ link: EmulatorLink) {
         self.link = link
-        link.start(width: streamSize.width, height: streamSize.height) { [weak self] frame in
-            guard let self else { return }
-            if ProcessInfo.processInfo.environment["NEMU_INPUT_DEBUG"] != nil,
-               Date().timeIntervalSince(self.lastFrameLog) >= 1 {
-                self.lastFrameLog = Date()
-                FileHandle.standardError.write("stream frame=\(frame.width)x\(frame.height) rot=\(frame.rotation)\n".data(using: .utf8)!)
+        stream = nil
+        link.onDisconnect = { [weak self] in
+            DispatchQueue.main.async { self?.detach() }
+        }
+        link.watchClipboard { [weak self] text in
+            DispatchQueue.main.async {
+                // Only a copy made in this window is meant for the Mac.
+                guard self?.window?.isKeyWindow == true, !text.isEmpty else { return }
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text, forType: .string)
             }
-            self.surface.submit(frame: frame)
-            if !self.recordedFirstFrame {
-                self.recordedFirstFrame = true
-                LifecycleStore.shared.firstFrame(self.instance.avdName)
+        }
+        if let adb = Engine.adb(instance) {
+            watcher = GuestWatcher(adb: adb) { [weak self] event in
+                DispatchQueue.main.async { self?.handle(event) }
             }
-            let now = DispatchTime.now().uptimeNanoseconds
-            self.statsLock.lock()
-            self.frames += 1
-            if self.lastFrameAt != 0 {
-                self.intervals.append(Double(now - self.lastFrameAt) / 1e6)
+        }
+        matchStreamToWindow()
+        refreshDisplay()
+    }
+
+    private func detach() {
+        guard !closed, link != nil else { return }
+        link?.shutdown()
+        link = nil
+        watcher?.stop()
+        watcher = nil
+        connect()
+    }
+
+    /// Streams as many pixels as the window shows, up to all of them.
+    private func matchStreamToWindow() {
+        resizeStream?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, let link = self.link else { return }
+            let view = self.surface.convertToBacking(self.surface.bounds).size
+            let size = self.surface.geometry.streamSize(filling: view.width, view.height)
+            guard size != self.stream else { return }
+            self.stream = size
+            let avd = self.instance.avdName, renderer = self.surface.renderer, stats = self.stats
+            link.start(width: size.width, height: size.height) { frame in
+                renderer.submit(frame)
+                if stats.count() { LifecycleStore.shared.firstFrame(avd) }
             }
-            self.statsLock.unlock()
-            self.lastFrameAt = now
+        }
+        resizeStream = work
+        // A live resize passes through dozens of sizes; stream the last one.
+        DispatchQueue.main.asyncAfter(deadline: .now() + (stream == nil ? 0 : 0.25), execute: work)
+    }
+
+    // MARK: Guest state
+
+    private func handle(_ event: GuestEvent) {
+        switch event {
+        case .rotation(let turns): apply(rotation: turns)
+        case .typing(let typing): surface.input.isTyping = typing
+        case .app(let package):
+            let instance = instance
+            guestQueue.async { Engine.matchFrameRate(instance, of: package) }
         }
     }
 
-    @objc private func toggleFullscreenAction() {
-        toggleFullscreen()
+    /// Reads the display itself, for the state at connect and as a safety net
+    /// should an Android version word its log differently.
+    private func refreshDisplay() {
+        guard let adb = Engine.adb(instance) else { return }
+        guestQueue.async { [weak self] in
+            guard let state = adb.displayState() else { return }
+            DispatchQueue.main.async { self?.apply(logical: state.size, rotation: state.rotation) }
+        }
     }
 
-    func windowDidEnterFullScreen(_ notification: Notification) {
-        chrome?.setFullscreen(true)
-        chrome?.isHidden = true
-        window?.makeFirstResponder(surface)
-        inFullscreen = true
-        hardwareHideWork?.cancel()
-        hardwareHideWork = nil
-        chrome?.isHidden = true
+    private func apply(logical: PixelSize? = nil, rotation: Int) {
+        var geometry = surface.geometry
+        geometry.logical = logical ?? geometry.logical
+        geometry.rotation = rotation
+        guard geometry != surface.geometry else { return }
+        let turned = geometry.upright != surface.geometry.upright
+        surface.geometry = geometry
+        if turned { shapeWindow() }
+        matchStreamToWindow()
     }
 
-    func windowDidExitFullScreen(_ notification: Notification) {
-        chrome?.setFullscreen(false)
-        chrome?.isHidden = false
-        chrome?.alphaValue = 1
-        window?.makeFirstResponder(surface)
-        inFullscreen = false
-        hardwareHideWork?.cancel()
-        hardwareHideWork = nil
-        chrome?.isHidden = false
+    /// Gives the window the picture's shape, keeping the size the user chose.
+    private func shapeWindow() {
+        guard let window, !window.styleMask.contains(.fullScreen) else { return }
+        let picture = surface.geometry.upright
+        let shape = CGSize(width: picture.width, height: picture.height)
+        let screen = (window.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+        let old = surface.bounds.size
+        let longSide = old.width > 0 ? max(old.width, old.height) : screen.height * 0.8
+        let scale = min(longSide / max(shape.width, shape.height),
+                        screen.width * 0.95 / shape.width, screen.height * 0.95 / shape.height)
+        let size = CGSize(width: (shape.width * scale).rounded(), height: (shape.height * scale).rounded())
+        window.contentAspectRatio = shape
+        window.contentMinSize = CGSize(width: shape.width * 240 / min(shape.width, shape.height),
+                                       height: shape.height * 240 / min(shape.width, shape.height))
+        var frame = window.frame
+        frame.origin.x = min(max(frame.midX - size.width / 2, screen.minX), screen.maxX - size.width)
+        frame.origin.y = min(max(frame.midY - size.height / 2, screen.minY), screen.maxY - size.height)
+        frame.size = size
+        window.setFrame(frame, display: true)
     }
 
-    private func revealHardwareBar() {
-        chrome?.isHidden = false
-        chrome?.alphaValue = 1
-        scheduleChromeHide(after: inFullscreen ? 2.5 : 3.0)
+    private func tick() {
+        ticks += 1
+        if ticks % 5 == 0, link != nil { refreshDisplay() }
+        let fps = stats.lap(stream: stream)
+        guard surface.renderer.hasFrame, let stream else { return chrome.update(detail: "waiting", streaming: false) }
+        chrome.update(detail: "\(stream) · " + (fps > 0 ? "\(fps) fps" : "idle"), streaming: true)
     }
 
-    private func installChrome(on view: NSView) {
-        let chrome = PlayerChrome(name: instance.name, detail: "connecting")
-        chrome.onControl = { [weak self] tag in self?.handleControl(tag) }
-        chrome.onFullscreen = { [weak self] in self?.toggleFullscreen() }
+    // MARK: Clipboard
+
+    private func paste() {
+        guard let text = NSPasteboard.general.string(forType: .string) else { return }
+        link?.setClipboard(text) { [weak self] in
+            DispatchQueue.main.async { self?.surface.input.shortcut("v") }
+        }
+    }
+
+    // MARK: Chrome
+
+    private func installChrome() {
+        chrome.onControl = { [weak self] in self?.perform($0) }
         chrome.onHover = { [weak self] hovering in
-            if hovering { self?.cancelChromeHide() } else { self?.scheduleChromeHide() }
+            hovering ? self?.keepChrome() : self?.scheduleChromeHide()
         }
-        view.addSubview(chrome)
+        surface.addSubview(chrome)
         NSLayoutConstraint.activate([
-            chrome.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
-            chrome.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
-            chrome.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -12),
+            chrome.leadingAnchor.constraint(greaterThanOrEqualTo: surface.leadingAnchor, constant: 12),
+            chrome.trailingAnchor.constraint(lessThanOrEqualTo: surface.trailingAnchor, constant: -12),
+            chrome.centerXAnchor.constraint(equalTo: surface.centerXAnchor),
+            chrome.bottomAnchor.constraint(equalTo: surface.bottomAnchor, constant: -12),
         ])
-        self.chrome = chrome
+        chrome.setGameControls(on: surface.input.keymap.isOn)
         scheduleChromeHide()
     }
 
-    private func cancelChromeHide() {
-        hardwareHideWork?.cancel()
-        hardwareHideWork = nil
-        chrome?.isHidden = false
-        chrome?.alphaValue = 1
+    private func revealChrome() {
+        keepChrome()
+        scheduleChromeHide()
     }
 
-    private func scheduleChromeHide(after delay: TimeInterval = 3.0) {
-        hardwareHideWork?.cancel()
+    private func keepChrome() {
+        hideChrome?.cancel()
+        chrome.isHidden = false
+        setChromeAlpha(1)
+    }
+
+    /// The window buttons come and go with the controls: they sit on top of
+    /// Android's clock.
+    private func setChromeAlpha(_ alpha: CGFloat) {
+        chrome.animator().alphaValue = alpha
+        for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            window?.standardWindowButton(button)?.animator().alphaValue = alpha
+        }
+    }
+
+    private func scheduleChromeHide() {
+        hideChrome?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.18
-                self.chrome?.animator().alphaValue = 0
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.18
+                self?.setChromeAlpha(0)
             } completionHandler: {
-                self.chrome?.isHidden = true
+                if self?.chrome.alphaValue == 0 { self?.chrome.isHidden = true }
             }
         }
-        hardwareHideWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        hideChrome = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5, execute: work)
     }
 
-    private func handleControl(_ tag: Int) {
-        switch tag {
-        case -1:
-            takeScreenshot()
-        case -2:
-            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                _ = try? Actions.keyEvent(self!.instance, 26)
-            }
-        case -3:
-            landscapeOverride.toggle()
-            let width = landscapeOverride ? instance.height : instance.width
-            let height = landscapeOverride ? instance.width : instance.height
-            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                guard let self else { return }
-                _ = try? Actions.setDisplaySize(self.instance, width: width, height: height)
-            }
-        case 114, 115:
-            let android = tag == 114 ? 25 : 24
-            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                guard let self else { return }
-                _ = try? Actions.keyEvent(self.instance, android)
-            }
-        default:
-            link?.key(keyCode: Int32(tag))
+    private func perform(_ control: PlayerControl) {
+        let instance = instance
+        func onGuest(_ action: @escaping () throws -> Void) {
+            guestQueue.async { try? action() }
+        }
+        switch control {
+        case .back: link?.key(GuestKey.back)
+        case .home: link?.key(102)
+        case .recents: link?.key(580)
+        case .volumeDown: onGuest { try Actions.keyEvent(instance, 25) }
+        case .volumeUp: onGuest { try Actions.keyEvent(instance, 24) }
+        case .power: onGuest { try Actions.keyEvent(instance, 26) }
+        case .rotate:
+            let landscape = surface.geometry.upright.width < surface.geometry.upright.height
+            onGuest { try Actions.rotate(instance, landscape: landscape) }
+        case .screenshot: takeScreenshot()
+        case .gameControls: setGameControls(on: !surface.input.keymap.isOn)
+        case .fullscreen: toggleFullscreen()
         }
     }
+
+    private func setGameControls(on: Bool) {
+        surface.input.keymap.isOn = on
+        surface.input.keymap.save(for: instance.avdName)
+        chrome.setGameControls(on: on)
+    }
+
+    func toggleKeymapEditor() { surface.toggleKeymapEditor() }
 
     private func takeScreenshot() {
-        let name = instance.name
-        let inst = instance
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            guard let data = try? Actions.screenshotPNG(inst) else { return }
-            let fm = FileManager.default
-            let dir = fm.homeDirectoryForCurrentUser
-                .appendingPathComponent("Pictures/Nemu Screenshots")
-            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.dateFormat = "yyyyMMdd-HHmmss"
-            let safe = name.replacingOccurrences(of: "/", with: "-")
-            let file = dir.appendingPathComponent("\(safe)-\(formatter.string(from: Date())).png")
-            do {
-                try data.write(to: file)
-            } catch {
-                return
-            }
+        let instance = instance
+        guestQueue.async { [weak self] in
+            let saved = Result { try Screenshots.save(Actions.screenshotPNG(instance), of: instance.name) }
             DispatchQueue.main.async {
-                self?.flashSaved(file.lastPathComponent)
+                switch saved {
+                case .success(let file): self?.flash("Saved \(file.lastPathComponent)")
+                case .failure(let error): self?.flash("Screenshot failed: \(error.localizedDescription)")
+                }
             }
         }
     }
 
-    private func flashSaved(_ name: String) {
-        guard let view = window?.contentView else { return }
-        let label = NSTextField(labelWithString: "Saved \(name)")
+    /// A short note over the picture.
+    private func flash(_ text: String) {
+        let label = NSTextField(labelWithString: " \(text) ")
         label.font = .systemFont(ofSize: 11, weight: .medium)
         label.textColor = .white
         label.drawsBackground = true
         label.backgroundColor = NSColor.black.withAlphaComponent(0.65)
         label.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(label)
+        surface.addSubview(label)
         NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
-            label.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -68),
+            label.centerXAnchor.constraint(equalTo: surface.centerXAnchor),
+            label.bottomAnchor.constraint(equalTo: surface.bottomAnchor, constant: -68),
         ])
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
-            label.removeFromSuperview()
-        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { label.removeFromSuperview() }
     }
 
-    func toggleFullscreen() {
-        window?.toggleFullScreen(nil)
+    // MARK: Window
+
+    func toggleFullscreen() { window?.toggleFullScreen(nil) }
+
+    func windowDidEnterFullScreen(_ notification: Notification) { chrome.setFullscreen(true) }
+
+    func windowDidExitFullScreen(_ notification: Notification) {
+        chrome.setFullscreen(false)
+        // The guest may have rotated while the window could not follow.
+        shapeWindow()
     }
 
-    /// Logical display size. `wm size` reports an override while the instance
-    /// runs in the landscape preset, so prefer it over the physical panel.
-    static func displaySize(_ adb: Adb?) -> (width: Int, height: Int)? {
-        guard let adb, let out = try? adb.shell("wm size", timeout: Adb.probeTimeout) else { return nil }
-        var physical: (width: Int, height: Int)?
-        var override: (width: Int, height: Int)?
-        for line in out.split(separator: "\n") {
-            let parts = line.split(separator: " ")
-            guard parts.count >= 3, parts[1] == "size:" else { continue }
-            let dims = parts[2].split(separator: "x").compactMap { Int($0) }
-            guard dims.count == 2, dims[0] > 0, dims[1] > 0 else { continue }
-            if line.hasPrefix("Override") {
-                override = (dims[0], dims[1])
-            } else if line.hasPrefix("Physical") {
-                physical = (dims[0], dims[1])
-            }
-        }
-        return override ?? physical
-    }
-
-    private func refreshDisplayRotation() {
-        guard let adb else { return }
-        rotationQueue.async { [weak self] in
-            guard let out = try? adb.shell("dumpsys window | grep -m1 'Display{#0'",
-                                           timeout: Adb.probeTimeout),
-                  let match = out.range(of: "ROTATION_\\d+", options: .regularExpression) else {
-                return
-            }
-            let value = Int(out[match].dropFirst("ROTATION_".count)) ?? 0
-            DispatchQueue.main.async {
-                self?.surface.displayRotationHint = value
-            }
-        }
-    }
-
-    /// A `wm size` change (rotate preset, reset) moves the logical display
-    /// without changing the panel, so reshape from the display itself instead
-    /// of waiting for a captured-layer frame.
-    private func refreshDisplaySize() {
-        guard let adb else { return }
-        rotationQueue.async { [weak self] in
-            guard let size = Self.displaySize(adb) else { return }
-            DispatchQueue.main.async {
-                guard let self, size != self.lastDisplaySize else { return }
-                self.lastDisplaySize = size
-                self.surface.setLogicalDisplay(width: size.width, height: size.height)
-                self.requestSnapshot()
-            }
-        }
-    }
-
-    /// Pull one frame after a display change; the stream itself only pushes
-    /// frames when the guest draws.
-    private func requestSnapshot() {
-        guard let link else { return }
-        let box = surface.panelStreamSize
-        guard box.0 > 0, box.1 > 0 else { return }
-        link.snapshot(width: box.0, height: box.1) { [weak self] frame in
-            guard let self, let frame else { return }
-            self.surface.submit(frame: frame)
-        }
-    }
-
-    func show() {
-        window?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
-        window?.makeFirstResponder(surface)
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.window?.makeFirstResponder(self.surface)
-        }
-        activationObserver = NotificationCenter.default.addObserver(
-            forName: NSApplication.didBecomeActiveNotification,
-            object: nil, queue: .main) { [weak self] _ in
-                guard let self else { return }
-                self.window?.makeKeyAndOrderFront(nil)
-                self.window?.makeFirstResponder(self.surface)
-            }
-    }
+    func windowDidResignKey(_ notification: Notification) { surface.input.releaseAll() }
 
     func windowWillClose(_ notification: Notification) {
         closed = true
-        onClose?()
-        fpsTimer?.invalidate()
-        fpsTimer = nil
-        if let activationObserver {
-            NotificationCenter.default.removeObserver(activationObserver)
-            self.activationObserver = nil
-        }
-        surface.detach()
+        timer?.invalidate()
+        surface.input.releaseAll()
+        watcher?.stop()
         link?.shutdown()
         link = nil
-    }
-
-    deinit {
-        fpsTimer?.invalidate()
+        surface.renderer.reset()
+        onClose?()
     }
 }
 
-// MARK: - Surface
-
-/// Draws the emulator's frames through Metal. The mmap region is wrapped in an
-/// MTLBuffer without copying, so pixel data goes mmap -> GPU texture directly.
-final class PlayerSurface: NSView {
-    var deviceWidth = 720
-    var deviceHeight = 1600
-    /// Logical display size; differs from the panel under `wm size` presets.
-    var logicalWidth = 0
-    var logicalHeight = 0
-    var onTouch: ((_ x: Int, _ y: Int, _ pressure: Int, _ identifier: Int32) -> Void)?
-    var onKey: ((Int32) -> Void)?
-    var onSaveKeymap: (() -> Void)?
-    var onToggleFullscreen: (() -> Void)?
-    var isFullscreenActive: (() -> Bool)?
-    var onMouseActivity: (() -> Void)?
-    var displayRotationHint: Int?
-    var keymap = Keymap() {
-        didSet { overlay.keymap = keymap }
-    }
-    private(set) var hasFrame = false
-    private var dragging = false
-    private var pressedKeys = Set<String>()
-    private var scrollingMouseKeys = Set<String>()
-    private var stickActive = false
-    private var buttonPointerIDs: [String: Int32] = [:]
-    private lazy var overlay = KeymapOverlay(keymap: keymap)
-    private let message = NSTextField(labelWithString: "connecting…")
-
-    private let metalLayer = CAMetalLayer()
-    private var device: MTLDevice?
-    private var queue: MTLCommandQueue?
-    private var pipeline: MTLRenderPipelineState?
-    private var latestFrame: EmulatorLink.Frame?
-    private var metalBuffer: MTLBuffer?
-    private var bufferID: UnsafeMutableRawPointer?
-    private var texture: MTLTexture?
-    private var uploadTexture: MTLTexture?
-    private var uploadDims = (0, 0)
-    private var scheduled = false
+/// Counts streamed frames; `NEMU_STREAM_STATS` also prints their timing.
+private final class FrameStats: @unchecked Sendable {
     private let lock = NSLock()
-    private var lastAppliedRotation: Double = -999
-    private var lastWindowWidth = 0
-    private var lastWindowHeight = 0
-    // A composed post (no captured layer) can arrive mid-transition with the
-    // panel's aspect; require the new size to persist before reshaping.
-    private var pendingWindowSize = (0, 0)
-    private var pendingWindowTicks = 0
-    /// The request box equals the panel's own aspect; frames at this size come
-    /// from the composed panel, not from a captured layer.
-    var panelStreamSize = (0, 0)
+    private var intervals: [Double] = []
+    private var frames = 0
+    private var last: UInt64 = 0
+    private let prints = ProcessInfo.processInfo.environment["NEMU_STREAM_STATS"] != nil
 
-    private static let shaderSource = """
-    #include <metal_stdlib>
-    using namespace metal;
-    struct VOut { float4 position [[position]]; float2 uv; };
-    vertex VOut vertexMain(uint vid [[vertex_id]], constant float2 &rot [[buffer(1)]],
-                           constant float4 &crop [[buffer(2)]]) {
-        float2 p[3] = { float2(-1.0, -1.0), float2(3.0, -1.0), float2(-1.0, 3.0) };
-        float2 uv[3] = { float2(0.0, 1.0), float2(2.0, 1.0), float2(0.0, -1.0) };
-        VOut out;
-        out.position = float4(p[vid], 0.0, 1.0);
-        float2 c = uv[vid] - 0.5;
-        float2 rotated = float2(c.x * rot.x - c.y * rot.y,
-                                c.x * rot.y + c.y * rot.x) + 0.5;
-        out.uv = rotated * crop.xy + crop.zw;
-        return out;
-    }
-    fragment float4 fragmentMain(VOut in [[stage_in]], texture2d<float> tex [[texture(0)]]) {
-        constexpr sampler s(coord::normalized, filter::linear, address::clamp_to_edge);
-        return tex.sample(s, in.uv);
-    }
-    """
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        wantsLayer = true
-        layer = metalLayer
-        metalLayer.isOpaque = true
-        metalLayer.framebufferOnly = true
-        metalLayer.pixelFormat = .bgra8Unorm
-
-        device = MTLCreateSystemDefaultDevice()
-        if let device {
-            queue = device.makeCommandQueue()
-            metalLayer.device = device
-            do {
-                let library = try device.makeLibrary(source: Self.shaderSource, options: nil)
-                let descriptor = MTLRenderPipelineDescriptor()
-                descriptor.vertexFunction = library.makeFunction(name: "vertexMain")
-                descriptor.fragmentFunction = library.makeFunction(name: "fragmentMain")
-                descriptor.colorAttachments[0].pixelFormat = metalLayer.pixelFormat
-                pipeline = try device.makeRenderPipelineState(descriptor: descriptor)
-            } catch {
-                NSLog("PlayerSurface: Metal setup failed: %@", String(describing: error))
-            }
-        } else {
-            NSLog("PlayerSurface: no Metal device")
-        }
-
-        message.textColor = .secondaryLabelColor
-        message.font = .systemFont(ofSize: 13)
-        message.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(message)
-        NSLayoutConstraint.activate([
-            message.centerXAnchor.constraint(equalTo: centerXAnchor),
-            message.centerYAnchor.constraint(equalTo: centerYAnchor),
-        ])
-        overlay.frame = bounds
-        overlay.onChange = { [weak self] in
-            guard let self else { return }
-            self.keymap = self.overlay.keymap
-        }
-        addSubview(overlay)
-        registerForDraggedTypes([])
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-
-    override var acceptsFirstResponder: Bool { true }
-    /// With several players open, a click plays in the one under the pointer
-    /// instead of only raising its window.
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override var isOpaque: Bool { true }
-
-    func showMessage(_ text: String) {
-        message.stringValue = text
-        message.isHidden = false
-    }
-
-    func submit(frame: EmulatorLink.Frame) {
+    /// Returns true for the first frame ever.
+    func count() -> Bool {
+        let now = DispatchTime.now().uptimeNanoseconds
         lock.lock()
-        self.latestFrame = frame
-        if scheduled {
-            lock.unlock()
-            return
-        }
-        scheduled = true
-        lock.unlock()
-        DispatchQueue.main.async { [weak self] in self?.drawLatest() }
+        defer { lock.unlock() }
+        let isFirst = last == 0
+        if !isFirst { intervals.append(Double(now - last) / 1e6) }
+        frames += 1
+        last = now
+        return isFirst
     }
 
-    /// Drops the GPU objects before the stream's mmap region is torn down; the
-    /// MTLBuffer does not own that memory.
-    func detach() {
+    /// Frames since the previous lap.
+    func lap(stream: PixelSize?) -> Int {
         lock.lock()
-        latestFrame = nil
-        scheduled = false
+        let sample = intervals.sorted(), count = frames
+        intervals.removeAll(keepingCapacity: true)
+        frames = 0
         lock.unlock()
-        metalBuffer = nil
-        bufferID = nil
-        texture = nil
-        uploadTexture = nil
-        uploadDims = (0, 0)
-    }
-
-    private func drawLatest() {
-        lock.lock()
-        let frame = self.latestFrame
-        lock.unlock()
-        defer {
-            lock.lock()
-            scheduled = false
-            lock.unlock()
+        if prints, let stream, !sample.isEmpty {
+            func percentile(_ q: Double) -> Double { sample[min(sample.count - 1, Int(Double(sample.count) * q))] }
+            let line = String(format: "STREAM %dx%d fps=%d p50=%.1f p95=%.1f p99=%.1f max=%.1f\n",
+                              stream.width, stream.height, count,
+                              percentile(0.5), percentile(0.95), percentile(0.99), sample.last ?? 0)
+            FileHandle.standardError.write(Data(line.utf8))
         }
-        guard let frame, let device, let queue, let pipeline else { return }
-        if metalLayer.drawableSize.width < 1 || metalLayer.drawableSize.height < 1 {
-            updateDrawableSize()
-        }
-        guard let drawable = metalLayer.nextDrawable() else { return }
-
-        let rowBytes = frame.width * 4
-        // Buffer-backed linear textures require a 16-byte row stride; the
-        // emulator may return a width one pixel off our request when scaling,
-        // so fall back to an uploaded texture instead of tripping Metal
-        // validation.
-        let canViewBuffer = frame.mapped != nil && rowBytes % 16 == 0
-        let renderTexture: MTLTexture?
-        if canViewBuffer, let mapped = frame.mapped {
-            if bufferID != mapped.bytes || texture == nil
-                || texture?.width != frame.width || texture?.height != frame.height {
-                guard let buffer = mapped.makeBuffer(device: device) else {
-                    NSLog("PlayerSurface: could not wrap mmap in MTLBuffer")
-                    return
-                }
-                let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-                    pixelFormat: .rgba8Unorm, width: frame.width, height: frame.height,
-                    mipmapped: false)
-                descriptor.usage = .shaderRead
-                descriptor.storageMode = .shared
-                guard let view = buffer.makeTexture(
-                    descriptor: descriptor, offset: 0, bytesPerRow: rowBytes) else {
-                    NSLog("PlayerSurface: could not view MTLBuffer as texture")
-                    return
-                }
-                metalBuffer = buffer
-                texture = view
-                bufferID = mapped.bytes
-            }
-            renderTexture = texture
-        } else {
-            let bytes: UnsafeRawPointer?
-            if let mapped = frame.mapped {
-                bytes = UnsafeRawPointer(mapped.bytes)
-            } else if let data = frame.rgba, data.count >= rowBytes * frame.height {
-                bytes = (data as NSData).bytes
-            } else {
-                bytes = nil
-            }
-            guard let bytes else { return }
-            if uploadTexture == nil || uploadDims != (frame.width, frame.height) {
-                let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-                    pixelFormat: .rgba8Unorm, width: frame.width, height: frame.height,
-                    mipmapped: false)
-                descriptor.usage = .shaderRead
-                descriptor.storageMode = .shared
-                uploadTexture = device.makeTexture(descriptor: descriptor)
-                uploadDims = (frame.width, frame.height)
-            }
-            guard let upload = uploadTexture else { return }
-            upload.replace(
-                region: MTLRegionMake2D(0, 0, frame.width, frame.height),
-                mipmapLevel: 0,
-                withBytes: bytes,
-                bytesPerRow: rowBytes
-            )
-            renderTexture = upload
-        }
-        guard let renderTexture else { return }
-
-        if !hasFrame {
-            hasFrame = true
-            message.isHidden = true
-        }
-
-        if abs(frame.width - lastWindowWidth) > 2
-            || abs(frame.height - lastWindowHeight) > 2 {
-            if pendingWindowSize == (frame.width, frame.height) {
-                pendingWindowTicks += 1
-            } else {
-                pendingWindowSize = (frame.width, frame.height)
-                pendingWindowTicks = 1
-            }
-            // The first captured-layer frame has nothing to debounce against.
-            if pendingWindowTicks >= 3 || lastWindowWidth == 0 {
-                pendingWindowTicks = 0
-                pendingWindowSize = (0, 0)
-                lastWindowWidth = frame.width
-                lastWindowHeight = frame.height
-                applyWindowRotation(frameWidth: frame.width, frameHeight: frame.height)
-            }
-        } else {
-            pendingWindowSize = (0, 0)
-            pendingWindowTicks = 0
-        }
-        let geometry = contentGeometry(for: frame)
-        let rotatedWidth = geometry.width
-        let rotatedHeight = geometry.height
-        let drawableWidth = Double(drawable.texture.width)
-        let drawableHeight = Double(drawable.texture.height)
-        let scale = min(drawableWidth / rotatedWidth, drawableHeight / rotatedHeight)
-        let viewWidth = rotatedWidth * scale
-        let viewHeight = rotatedHeight * scale
-
-        let pass = MTLRenderPassDescriptor()
-        pass.colorAttachments[0].texture = drawable.texture
-        pass.colorAttachments[0].loadAction = .clear
-        pass.colorAttachments[0].storeAction = .store
-        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
-
-        guard let commandBuffer = queue.makeCommandBuffer(),
-              let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return }
-        encoder.setViewport(MTLViewport(
-            originX: (drawableWidth - viewWidth) / 2,
-            originY: (drawableHeight - viewHeight) / 2,
-            width: viewWidth, height: viewHeight, znear: 0, zfar: 1
-        ))
-        encoder.setRenderPipelineState(pipeline)
-        encoder.setFragmentTexture(renderTexture, index: 0)
-        var rotationUniform = SIMD2<Float>(1.0, 0.0)
-        encoder.setVertexBytes(&rotationUniform,
-                               length: MemoryLayout<SIMD2<Float>>.size, index: 1)
-        var cropUniform = geometry.crop
-        encoder.setVertexBytes(&cropUniform,
-                               length: MemoryLayout<SIMD4<Float>>.size, index: 2)
-        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-        encoder.endEncoding()
-        commandBuffer.present(drawable)
-        commandBuffer.commit()
-    }
-
-    private func applyWindowRotation(frameWidth: Int, frameHeight: Int) {
-        guard let window else { return }
-        let aspect = Double(frameHeight) / Double(max(frameWidth, 1))
-        window.minSize = NSSize(width: 240, height: 120)
-        let width: CGFloat = 700
-        let visible = (window.screen ?? NSScreen.main)?.visibleFrame
-        let maxHeight = (visible?.height ?? 900) * 0.92
-        var height = width * CGFloat(aspect)
-        var contentWidth = width
-        if height > maxHeight {
-            height = maxHeight
-            contentWidth = height / CGFloat(aspect)
-        }
-        window.setContentSize(NSSize(width: contentWidth, height: height))
-        DispatchQueue.main.async { [weak self] in self?.drawLatest() }
-        guard let visible else { return }
-        var frame = window.frame
-        frame.origin.x = min(max(frame.origin.x, visible.minX), visible.maxX - frame.width)
-        frame.origin.y = min(max(frame.origin.y, visible.minY), visible.maxY - frame.height)
-        window.setFrame(frame, display: true)
-    }
-
-    private func updateDrawableSize() {
-        guard let window else { return }
-        let scale = window.backingScaleFactor
-        metalLayer.contentsScale = scale
-        metalLayer.drawableSize = CGSize(
-            width: max(1, bounds.width * scale),
-            height: max(1, bounds.height * scale)
-        )
-    }
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        updateDrawableSize()
-    }
-
-    override func setFrameSize(_ newSize: NSSize) {
-        super.setFrameSize(newSize)
-        updateDrawableSize()
-        // The layer keeps its last contents scaled into the new bounds; draw
-        // the retained frame again so a resize never shows a stretched image
-        // while the guest screen is static and sends no frames.
-        DispatchQueue.main.async { [weak self] in self?.drawLatest() }
-    }
-
-    // MARK: Input
-
-    private func mapped(_ event: NSEvent) -> (Int, Int)? {
-        lock.lock()
-        let frame = latestFrame
-        lock.unlock()
-        let geometry = frame.map(contentGeometry(for:))
-        let displayWidth = CGFloat(geometry?.width ?? Double(deviceWidth))
-        let displayHeight = CGFloat(geometry?.height ?? Double(deviceHeight))
-        guard deviceWidth > 0, deviceHeight > 0,
-              displayWidth > 0, displayHeight > 0,
-              bounds.width > 0, bounds.height > 0 else { return nil }
-        let p = convert(event.locationInWindow, from: nil)
-        let scale = min(bounds.width / displayWidth, bounds.height / displayHeight)
-        let ox = (bounds.width - displayWidth * scale) / 2
-        let oy = (bounds.height - displayHeight * scale) / 2
-        // Viewport coordinates: bottom-left origin, matching the vertex uv.
-        let a = (p.x - ox) / scale / displayWidth
-        let b = (p.y - oy) / scale / displayHeight
-        guard a >= 0, a < 1, b >= 0, b < 1 else { return nil }
-        let uvx = a, uvy = 1 - b
-        guard uvx >= 0, uvx < 1, uvy >= 0, uvy < 1 else { return nil }
-        return guestPoint(Double(uvx), Double(uvy))
-    }
-
-    private var mouseTracking: NSTrackingArea?
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let mouseTracking { removeTrackingArea(mouseTracking) }
-        let area = NSTrackingArea(rect: bounds,
-                                  options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect],
-                                  owner: self, userInfo: nil)
-        addTrackingArea(area)
-        mouseTracking = area
-    }
-
-    override func mouseMoved(with event: NSEvent) {
-        onMouseActivity?()
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        if event.clickCount >= 2 {
-            onToggleFullscreen?()
-            return
-        }
-        dragging = true
-        if let (x, y) = mapped(event) { onTouch?(x, y, 1, 1) }
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        guard dragging, let (x, y) = mapped(event) else { return }
-        onTouch?(x, y, 1, 1)
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        dragging = false
-        if let (x, y) = mapped(event) { onTouch?(x, y, 0, 1) }
-    }
-
-    override func rightMouseDown(with event: NSEvent) {
-        if let key = keymap.mouse["right"], handleMapping(key, down: true) {
-            debugInput("mouse right -> \(key) down")
-            return
-        }
-        super.rightMouseDown(with: event)
-    }
-
-    override func rightMouseUp(with event: NSEvent) {
-        if let key = keymap.mouse["right"] {
-            _ = handleMapping(key, down: false)
-            debugInput("mouse right -> \(key) up")
-            return
-        }
-        super.rightMouseUp(with: event)
-    }
-
-    override func otherMouseDown(with event: NSEvent) {
-        let name: String?
-        switch event.buttonNumber {
-        case 2: name = "middle"
-        case 3: name = "back"
-        case 4: name = "forward"
-        default: name = nil
-        }
-        if let name, let key = keymap.mouse[name], handleMapping(key, down: true) {
-            debugInput("mouse \(name) -> \(key) down")
-            return
-        }
-        super.otherMouseDown(with: event)
-    }
-
-    override func otherMouseUp(with event: NSEvent) {
-        let name: String?
-        switch event.buttonNumber {
-        case 2: name = "middle"
-        case 3: name = "back"
-        case 4: name = "forward"
-        default: name = nil
-        }
-        if let name, let key = keymap.mouse[name] {
-            _ = handleMapping(key, down: false)
-            debugInput("mouse \(name) -> \(key) up")
-            return
-        }
-        super.otherMouseUp(with: event)
-    }
-
-    override func scrollWheel(with event: NSEvent) {
-        let name = event.scrollingDeltaY > 0 ? "scrollUp" : "scrollDown"
-        guard let key = keymap.mouse[name] else {
-            super.scrollWheel(with: event)
-            return
-        }
-        guard scrollingMouseKeys.insert(name).inserted else { return }
-        _ = handleMapping(key, down: true)
-        debugInput("mouse \(name) -> \(key) down")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
-            guard let self else { return }
-            _ = self.handleMapping(key, down: false)
-            self.scrollingMouseKeys.remove(name)
-        }
-    }
-
-    override func keyDown(with event: NSEvent) {
-        debugInput("keyDown code=\(event.keyCode) name=\(Keymap.keyName(for: event) ?? "-") repeat=\(event.isARepeat)")
-        if event.modifierFlags.contains(.command),
-           Keymap.keyName(for: event) == "k" {
-            toggleKeymapEditor()
-            return
-        }
-        if event.modifierFlags.contains(.command), event.modifierFlags.contains(.control),
-           event.keyCode == 3 {
-            onToggleFullscreen?()
-            return
-        }
-        if event.keyCode == 53, isFullscreenActive?() == true {
-            onToggleFullscreen?()
-            return
-        }
-        if !event.isARepeat, let name = Keymap.keyName(for: event),
-           handleMapping(name, down: true) {
-            return
-        }
-        // A few useful hardware-key translations (evdev codes).
-        let evdev: [UInt16: Int32] = [
-            51: 158,   // delete -> back
-            36: 28,    // return -> enter
-            53: 1,     // esc -> esc
-            123: 105,  // left
-            124: 106,  // right
-            125: 108,  // down
-            126: 103,  // up
-            49: 57,    // space
-            48: 15,    // tab
-        ]
-        if let code = evdev[event.keyCode] { onKey?(code); return }
-        super.keyDown(with: event)
-    }
-
-    override func keyUp(with event: NSEvent) {
-        if let name = Keymap.keyName(for: event), handleMapping(name, down: false) {
-            return
-        }
-        super.keyUp(with: event)
-    }
-
-    /// Returns true when the key belongs to the keymap (and was consumed).
-    private func handleMapping(_ name: String, down: Bool) -> Bool {
-        if let stick = keymap.stick,
-           [stick.up, stick.down, stick.left, stick.right].contains(name) {
-            if down { pressedKeys.insert(name) } else { pressedKeys.remove(name) }
-            updateStick()
-            return true
-        }
-        if let index = keymap.buttons.firstIndex(where: { $0.key == name }) {
-            let button = keymap.buttons[index]
-            let identifier = Int32(100 + index)
-            let (x, y) = guestPoint(button.x, button.y)
-            if down {
-                guard buttonPointerIDs[name] == nil else { return true }
-                buttonPointerIDs[name] = identifier
-                onTouch?(x, y, 1, identifier)
-                debugInput("button \(button.label) down at \(x),\(y) id=\(identifier)")
-            } else if let id = buttonPointerIDs.removeValue(forKey: name) {
-                onTouch?(x, y, 0, id)
-                debugInput("button \(button.label) up at \(x),\(y) id=\(id)")
-            }
-            return true
-        }
-        return false
-    }
-
-    private func updateStick() {
-        guard let stick = keymap.stick else { return }
-        var dx = 0.0
-        var dy = 0.0
-        if pressedKeys.contains(stick.left) { dx -= 1 }
-        if pressedKeys.contains(stick.right) { dx += 1 }
-        if pressedKeys.contains(stick.up) { dy -= 1 }
-        if pressedKeys.contains(stick.down) { dy += 1 }
-        let length = (dx * dx + dy * dy).squareRoot()
-        let size = logicalSize
-        let cx = stick.x * Double(size.width)
-        let cy = stick.y * Double(size.height)
-        let radius = stick.radius * Double(min(size.width, size.height))
-        if length == 0 {
-            if stickActive {
-                stickActive = false
-                let (rx, ry) = rawPoint(logicalX: cx, logicalY: cy)
-                onTouch?(rx, ry, 0, 2)
-            }
-            return
-        }
-        let px = cx + dx / length * radius
-        let py = cy + dy / length * radius
-        let (rx, ry) = rawPoint(logicalX: px, logicalY: py)
-        stickActive = true
-        onTouch?(rx, ry, 1, 2)
-        debugInput("stick logical=\(Int(px.rounded())),\(Int(py.rounded())) raw=\(rx),\(ry) rot=\(displayRotation)")
-    }
-
-    private var displayRotation: Int {
-        if let displayRotationHint { return displayRotationHint }
-        lock.lock()
-        let rotation = latestFrame?.rotation ?? 0
-        lock.unlock()
-        let value = Int(rotation.rounded()) % 360
-        return value >= 0 ? value : value + 360
-    }
-
-    /// Logical (on-screen) display size: touches are rotated into the panel's
-    /// native portrait space by the guest, so mapping goes logical -> raw.
-    /// Called when `wm size` changes while the stream is running.
-    func setLogicalDisplay(width: Int, height: Int) {
-        guard width > 0, height > 0 else { return }
-        logicalWidth = width
-        logicalHeight = height
-        applyWindowRotation(frameWidth: width, frameHeight: height)
-    }
-
-    /// Composed panel frames letterbox the logical display; crop to that
-    /// region so the stream shows the display at its own aspect. Returns the
-    /// effective pixel size and the uv transform (scale x, scale y, off x,
-    /// off y) for the vertex shader.
-    private func contentGeometry(
-        for frame: EmulatorLink.Frame
-    ) -> (width: Double, height: Double, crop: SIMD4<Float>) {
-        let isPanel = frame.width == panelStreamSize.0
-            && frame.height == panelStreamSize.1
-        let lw = logicalWidth > 0 ? logicalWidth : deviceWidth
-        let lh = logicalHeight > 0 ? logicalHeight : deviceHeight
-        guard isPanel, lw > 0, lh > 0, deviceWidth > 0, deviceHeight > 0,
-              lw != deviceWidth || lh != deviceHeight else {
-            return (Double(frame.width), Double(frame.height),
-                    SIMD4<Float>(1, 1, 0, 0))
-        }
-        let scale = min(Double(deviceWidth) / Double(lw),
-                        Double(deviceHeight) / Double(lh))
-        let contentW = Double(lw) * scale
-        let contentH = Double(lh) * scale
-        let x = (Double(deviceWidth) - contentW) / 2
-        let y = (Double(deviceHeight) - contentH) / 2
-        let wf = Float(contentW / Double(deviceWidth))
-        let hf = Float(contentH / Double(deviceHeight))
-        let xf = Float(x / Double(deviceWidth))
-        let tf = Float(y / Double(deviceHeight))
-        return (Double(frame.width) * Double(wf),
-                Double(frame.height) * Double(hf),
-                SIMD4<Float>(wf, hf, xf, 1 - tf - hf))
-    }
-
-    private var logicalSize: (width: Int, height: Int) {
-        let lw = logicalWidth > 0 ? logicalWidth : deviceWidth
-        let lh = logicalHeight > 0 ? logicalHeight : deviceHeight
-        let rotation = displayRotation
-        if rotation == 90 || rotation == 270 {
-            return (lh, lw)
-        }
-        return (lw, lh)
-    }
-
-    private func rawPoint(logicalX: Double, logicalY: Double) -> (Int, Int) {
-        let size = logicalSize
-        let lx = min(max(logicalX, 0), Double(size.width - 1))
-        let ly = min(max(logicalY, 0), Double(size.height - 1))
-        let rawWidth = Double(deviceWidth)
-        let rawHeight = Double(deviceHeight)
-        var rx = lx
-        var ry = ly
-        switch displayRotation {
-        case 90:
-            rx = rawWidth - ly
-            ry = lx
-        case 270:
-            rx = ly
-            ry = rawHeight - lx
-        case 180:
-            rx = rawWidth - lx
-            ry = rawHeight - ly
-        default:
-            break
-        }
-        // A `wm size` preset keeps the panel upright and letterboxes the
-        // logical display inside it; map the touch into that inset.
-        if displayRotation == 0,
-           size.width != deviceWidth || size.height != deviceHeight {
-            let scale = min(rawWidth / Double(size.width), rawHeight / Double(size.height))
-            let offX = (rawWidth - Double(size.width) * scale) / 2
-            let offY = (rawHeight - Double(size.height) * scale) / 2
-            rx = offX + lx * scale
-            ry = offY + ly * scale
-        }
-        rx = min(max(rx, 0), rawWidth - 1)
-        ry = min(max(ry, 0), rawHeight - 1)
-        return (Int(rx.rounded()), Int(ry.rounded()))
-    }
-
-    private func guestPoint(_ x: Double, _ y: Double) -> (Int, Int) {
-        let size = logicalSize
-        return rawPoint(logicalX: x * Double(size.width), logicalY: y * Double(size.height))
-    }
-
-    private func debugInput(_ text: String) {
-        guard ProcessInfo.processInfo.environment["NEMU_INPUT_DEBUG"] != nil else { return }
-        FileHandle.standardError.write((text + "\n").data(using: .utf8)!)
-    }
-
-    func toggleKeymapEditor() {
-        overlay.keymap = keymap
-        overlay.frame = bounds
-        overlay.isHidden.toggle()
-        debugInput("keymap editor hidden=\(overlay.isHidden) saveHandler=\(onSaveKeymap != nil)")
-        if overlay.isHidden { onSaveKeymap?() }
-        window?.makeFirstResponder(self)
-        needsDisplay = true
+        return count
     }
 }

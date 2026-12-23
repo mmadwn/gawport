@@ -16,8 +16,8 @@ func printUsage() {
     nemuctl — Android emulator instance manager
 
       nemuctl list
-      nemuctl create <name> [--cores N] [--ram MB] [--width W] [--height H] [--dpi D]
-      nemuctl config <name> [--cores N] [--ram MB] [--width W] [--height H] [--dpi D]
+      nemuctl create <name> [--cores N] [--ram MB] [--width W] [--height H] [--dpi D] [--hz 60|90|120]
+      nemuctl config <name> [--cores N] [--ram MB] [--width W] [--height H] [--dpi D] [--hz 60|90|120]
                          [--preset 720p|1080p|1440p]
       nemuctl presets
       nemuctl prefs <name>
@@ -63,7 +63,8 @@ case "create":
             memoryMB: Int(option("--ram") ?? "4096") ?? 4096,
             width: Int(option("--width") ?? "720") ?? 720,
             height: Int(option("--height") ?? "1600") ?? 1600,
-            dpi: Int(option("--dpi") ?? "320") ?? 320
+            dpi: Int(option("--dpi") ?? "320") ?? 320,
+            refreshRate: Int(option("--hz") ?? "60") ?? 60
         )
         print("created \(inst.id) \(inst.name) (\(inst.avdName)), port \(inst.port)")
     } catch {
@@ -83,6 +84,7 @@ case "prefs":
         print("cores:   \(prefs.cores)  (\(InstancePreferences.coreRange))")
         print("memory:  \(prefs.memoryMB) MB  (\(InstancePreferences.memoryRange))")
         print("display: \(prefs.width)x\(prefs.height) @ \(prefs.dpi)  (w \(InstancePreferences.widthRange), h \(InstancePreferences.heightRange), dpi \(InstancePreferences.dpiRange))")
+        print("refresh: \(prefs.refreshRate) Hz  (\(InstancePreferences.refreshRates))")
     } catch {
         FileHandle.standardError.write(Data("\(error.localizedDescription)\n".utf8))
         exit(1)
@@ -106,20 +108,15 @@ case "config":
                 memoryMB: option("--ram").flatMap { Int($0) },
                 width: option("--width").flatMap { Int($0) },
                 height: option("--height").flatMap { Int($0) },
-                dpi: option("--dpi").flatMap { Int($0) }),
+                dpi: option("--dpi").flatMap { Int($0) },
+                refreshRate: option("--hz").flatMap { Int($0) }),
             preset: preset)
         let (prefs, conflicts) = try request.resolve(over: current)
         for conflict in conflicts {
             print("conflict \(conflict.field.rawValue): explicit \(conflict.explicit) overrides preset \(conflict.preset)")
         }
-        let updated = try Engine.updateSettings(
-            inst,
-            cores: prefs.cores,
-            memoryMB: prefs.memoryMB,
-            width: prefs.width,
-            height: prefs.height,
-            dpi: prefs.dpi)
-        print("\(updated.name): \(updated.cores)c/\(updated.memoryMB)MB \(updated.width)x\(updated.height)@\(updated.dpi)")
+        let updated = try Engine.updateSettings(inst, to: prefs)
+        print("\(updated.name): \(updated.cores)c/\(updated.memoryMB)MB \(updated.width)x\(updated.height)@\(updated.dpi) \(prefs.refreshRate)Hz")
     } catch {
         FileHandle.standardError.write(Data("\(error.localizedDescription)\n".utf8))
         exit(1)

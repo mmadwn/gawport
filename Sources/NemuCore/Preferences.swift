@@ -8,19 +8,23 @@ public struct InstancePreferences: Equatable, Sendable {
     public static let widthRange = 320...4096
     public static let heightRange = 320...4096
     public static let dpiRange = 120...640
+    /// Above 60, games also need their own override; see `Engine.matchFrameRate`.
+    public static let refreshRates = [60, 90, 120]
 
     public var cores: Int
     public var memoryMB: Int
     public var width: Int
     public var height: Int
     public var dpi: Int
+    public var refreshRate: Int
 
-    public init(cores: Int, memoryMB: Int, width: Int, height: Int, dpi: Int) throws {
+    public init(cores: Int, memoryMB: Int, width: Int, height: Int, dpi: Int, refreshRate: Int = 60) throws {
         self.cores = cores
         self.memoryMB = memoryMB
         self.width = width
         self.height = height
         self.dpi = dpi
+        self.refreshRate = refreshRate
         try validate()
     }
 
@@ -30,6 +34,7 @@ public struct InstancePreferences: Equatable, Sendable {
         width = instance.width
         height = instance.height
         dpi = instance.dpi
+        refreshRate = 60
     }
 
     /// Reads the values the emulator will actually use, so out-of-band edits to
@@ -37,14 +42,22 @@ public struct InstancePreferences: Equatable, Sendable {
     public static func load(_ instance: Instance) throws -> InstancePreferences {
         let cfg = try ConfigFile(url: instance.configFile)
         func value(_ key: String, _ fallback: Int) -> Int {
-            cfg[key].flatMap(Int.init) ?? fallback
+            cfg[key].flatMap(megabytes) ?? fallback
         }
         return try InstancePreferences(
             cores: value("hw.cpu.ncore", instance.cores),
             memoryMB: value("hw.ramSize", instance.memoryMB),
             width: value("hw.lcd.width", instance.width),
             height: value("hw.lcd.height", instance.height),
-            dpi: value("hw.lcd.density", instance.dpi))
+            dpi: value("hw.lcd.density", instance.dpi),
+            refreshRate: value("hw.lcd.vsync", 60))
+    }
+
+    /// Newer emulators also write sizes as "4096M" or "4G".
+    static func megabytes(_ text: String) -> Int? {
+        let digits = text.prefix { $0.isNumber }
+        guard let number = Int(digits) else { return nil }
+        return text.dropFirst(digits.count).uppercased().hasPrefix("G") ? number * 1024 : number
     }
 
     public func validate() throws {
@@ -63,6 +76,9 @@ public struct InstancePreferences: Equatable, Sendable {
         guard Self.dpiRange.contains(dpi) else {
             throw NemuError.failed("DPI must be between \(Self.dpiRange.lowerBound) and \(Self.dpiRange.upperBound).")
         }
+        guard Self.refreshRates.contains(refreshRate) else {
+            throw NemuError.failed("Refresh rate must be 60, 90 or 120.")
+        }
     }
 
     public func write(to config: inout ConfigFile) {
@@ -71,6 +87,7 @@ public struct InstancePreferences: Equatable, Sendable {
         config["hw.lcd.width"] = String(width)
         config["hw.lcd.height"] = String(height)
         config["hw.lcd.density"] = String(dpi)
+        config["hw.lcd.vsync"] = String(refreshRate)
     }
 
     public func applied(to instance: Instance) -> Instance {
@@ -92,14 +109,16 @@ public struct PreferencesPatch: Equatable, Sendable {
     public var width: Int?
     public var height: Int?
     public var dpi: Int?
+    public var refreshRate: Int?
 
-    public init(cores: Int? = nil, memoryMB: Int? = nil,
-                width: Int? = nil, height: Int? = nil, dpi: Int? = nil) {
+    public init(cores: Int? = nil, memoryMB: Int? = nil, width: Int? = nil,
+                height: Int? = nil, dpi: Int? = nil, refreshRate: Int? = nil) {
         self.cores = cores
         self.memoryMB = memoryMB
         self.width = width
         self.height = height
         self.dpi = dpi
+        self.refreshRate = refreshRate
     }
 }
 
@@ -155,6 +174,7 @@ public struct SettingsRequest: Sendable {
         if let value = explicit.width { result.width = value }
         if let value = explicit.height { result.height = value }
         if let value = explicit.dpi { result.dpi = value }
+        if let value = explicit.refreshRate { result.refreshRate = value }
 
         try result.validate()
         return (result, conflicts)

@@ -28,6 +28,22 @@ logs every 2 s; the median of 40 s.
 - After a Vulkan game ran, the emulator skips the quick boot save and deletes
   the old one, so the next boot is a cold one with the latest data on disk.
 
+## 120 FPS (2026-12-23)
+
+Android 15 and later hold every *game* at 60 FPS by default
+(`gameDefaultOverride=60` in SurfaceFlinger), whatever the display can do. Two
+settings lift that; one alone does not:
+
+| Godot 4.3 demo, 1600x720 | Guest FPS | Stream |
+|---|---|---|
+| 60 Hz display | 60 | 60 FPS, p95 17.3 ms |
+| 120 Hz display (`hw.lcd.vsync=120`) | 60 | |
+| 120 Hz display and `cmd game set --fps 120 <package>` | 115 to 120 | 120 FPS, p95 8.5 to 9 ms |
+
+Nemu sets both: the refresh rate is a hardware setting, and the player gives
+each app that comes to the front the matching override. Load average was 5 and
+the window showed every pixel of the panel in the last row.
+
 Everything below was measured on the fork.
 
 ## Streaming pipeline
@@ -218,6 +234,9 @@ at 179-181.
   were still working; only settled instances give comparable numbers.
 
 ## Why uncapped FPS is not reachable (2026-12-12)
+
+Superseded: 120 FPS works, see above. The 60 FPS seen here at 120 Hz was
+Android's default for games. A rate above the display's stays out of reach.
 
 Attempted to open a non-FIFO present mode end to end. Result: no effect,
 because the host Metal presenter is not in the app's swapchain path.

@@ -19,7 +19,8 @@ extension Keymap {
         case 125: return "down"
         case 126: return "up"
         default:
-            guard let chars = event.charactersIgnoringModifiers?.lowercased(),
+            // Shift must not turn "1" into "!": the release would not match.
+            guard let chars = event.characters(byApplyingModifiers: [])?.lowercased(),
                   !chars.isEmpty else { return nil }
             return chars
         }
@@ -151,14 +152,7 @@ final class KeymapOverlay: NSView {
     }
 
     override func otherMouseDown(with event: NSEvent) {
-        let name: String?
-        switch event.buttonNumber {
-        case 2: name = "middle"
-        case 3: name = "back"
-        case 4: name = "forward"
-        default: name = nil
-        }
-        if let name {
+        if let name = Keymap.mouseButtonName(event.buttonNumber) {
             bindMouseButton(name, at: convert(event.locationInWindow, from: nil))
         } else {
             super.otherMouseDown(with: event)

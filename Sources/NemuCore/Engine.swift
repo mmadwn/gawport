@@ -39,11 +39,13 @@ public enum Engine {
         memoryMB: Int = 3072,
         width: Int = 720,
         height: Int = 1600,
-        dpi: Int = 320
+        dpi: Int = 320,
+        refreshRate: Int = 60
     ) throws -> Instance {
         try NemuPaths.ensure()
         let prefs = try InstancePreferences(cores: cores, memoryMB: memoryMB,
-                                            width: width, height: height, dpi: dpi)
+                                            width: width, height: height, dpi: dpi,
+                                            refreshRate: refreshRate)
         guard let avdmanager = Sdk.avdmanager, let javaHome = Sdk.javaHome else {
             throw NemuError.missingTool("Android SDK cmdline-tools or Java (Android Studio JBR)")
         }
@@ -127,26 +129,24 @@ public enum Engine {
     /// next boot. The quick boot state no longer fits and is dropped; named
     /// snapshots stay, and load again once the same hardware is set.
     @discardableResult
-    public static func updateSettings(_ instance: Instance, cores: Int? = nil,
-                                      memoryMB: Int? = nil, width: Int? = nil,
-                                      height: Int? = nil, dpi: Int? = nil) throws -> Instance {
+    public static func updateSettings(_ instance: Instance, to wanted: InstancePreferences) throws -> Instance {
         if EngineProcess.pid(of: instance) != nil {
             throw NemuError.failed("Stop \(instance.name) before changing hardware settings.")
         }
-        let current = try InstancePreferences.load(instance)
-        let updatedPrefs = try InstancePreferences(
-            cores: cores ?? current.cores,
-            memoryMB: memoryMB ?? current.memoryMB,
-            width: width ?? current.width,
-            height: height ?? current.height,
-            dpi: dpi ?? current.dpi)
-        guard updatedPrefs != current else { return instance }
-
-        var cfg = try ConfigFile(contents: String(contentsOf: instance.configFile, encoding: .utf8))
-        updatedPrefs.write(to: &cfg)
+        try wanted.validate()
+        guard try wanted != InstancePreferences.load(instance) else { return instance }
+        var cfg = try ConfigFile(url: instance.configFile)
+        wanted.write(to: &cfg)
         try cfg.write(to: instance.configFile)
         dropQuickBoot(instance)
-        return InstanceStore.shared.update(instance.id) { $0 = updatedPrefs.applied(to: $0) } ?? instance
+        return InstanceStore.shared.update(instance.id) { $0 = wanted.applied(to: $0) } ?? instance
+    }
+
+    /// Android 15 and later hold games at 60 FPS whatever the display can do.
+    /// Lifts that to the instance's refresh rate; does nothing for other apps.
+    public static func matchFrameRate(_ instance: Instance, of package: String) {
+        guard let rate = try? InstancePreferences.load(instance).refreshRate, rate > 60 else { return }
+        _ = try? adb(instance)?.shell("cmd game set --fps \(rate) \(package)", timeout: Adb.probeTimeout)
     }
 
     // MARK: - Boot / stop
@@ -201,9 +201,6 @@ public enum Engine {
         if ProcessInfo.processInfo.environment["NEMU_NO_AUDIO"] == "1" { args.append("-no-audio") }
 
         var childEnv = ProcessInfo.processInfo.environment
-        if childEnv["GFXSTREAM_CAPTURE_LAYER"] == nil { childEnv["GFXSTREAM_CAPTURE_LAYER"] = "1" }
-        // Frames already in display orientation; the player aspect-fits them.
-        if childEnv["GFXSTREAM_DISPLAY_ORIENTED"] == nil { childEnv["GFXSTREAM_DISPLAY_ORIENTED"] = "1" }
         if let sdk = Sdk.root { childEnv["ANDROID_SDK_ROOT"] = sdk.path }
         childEnv.merge(engine.environment) { mine, _ in mine }
 
@@ -424,6 +421,7 @@ public enum Engine {
                     adb = Adb(serial: instance.serial)
                 }
                 if grpcSeen, let adb, adb.isBooted() {
+                    prepareGuest(adb)
                     LifecycleStore.shared.bootCompleted(avd)
                     return
                 }
@@ -434,6 +432,17 @@ public enum Engine {
                 Thread.sleep(forTimeInterval: 1)
             }
             LifecycleStore.shared.fail(avd, .bootTimeout, "boot timed out after 240s")
+    }
+
+    /// Settings that keep a fresh Android from getting in the way of a player:
+    /// the screen stays on, games go full screen without a lesson, and the
+    /// keyboard does not open a stylus tutorial over the text field.
+    private static func prepareGuest(_ adb: Adb) {
+        _ = try? adb.shell("""
+        settings put global stay_on_while_plugged_in 7; \
+        settings put secure immersive_mode_confirmations confirmed; \
+        settings put secure stylus_handwriting_enabled 0
+        """, timeout: Adb.probeTimeout)
     }
 
     /// Why the engine died, in its own words: the last errors in its log, or
@@ -686,8 +695,8 @@ public enum Engine {
         else { return true }
         let cfg = ConfigFile(contents: saved.replacingOccurrences(of: " = ", with: "="))
         return [("hw.cpu.ncore", now.cores), ("hw.ramSize", now.memoryMB), ("hw.lcd.width", now.width),
-                ("hw.lcd.height", now.height), ("hw.lcd.density", now.dpi)]
-            .allSatisfy { key, value in cfg[key].flatMap(Int.init).map { $0 == value } ?? true }
+                ("hw.lcd.height", now.height), ("hw.lcd.density", now.dpi), ("hw.lcd.vsync", now.refreshRate)]
+            .allSatisfy { key, value in cfg[key].flatMap(InstancePreferences.megabytes).map { $0 == value } ?? true }
     }
 
     @discardableResult
