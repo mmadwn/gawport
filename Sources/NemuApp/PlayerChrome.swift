@@ -116,6 +116,14 @@ final class PlayerChrome: NSVisualEffectView {
     private let detailLabel = NSTextField(labelWithString: "")
     private let statusDot = NSView()
     private var buttons: [PlayerControl: ChromeButton] = [:]
+    private let row = NSStackView()
+    private let identity = NSStackView()
+    private var groups: [NSStackView] = []
+    /// What gives way to a narrow window, first to last.
+    private static let givesWay: [[PlayerControl]] =
+        [[.volumeDown, .volumeUp], [.power], [.rotate], [.screenshot], [.record], [.gameControls], [.fullscreen]]
+    private let more = ChromeButton(symbol: "ellipsis.circle", label: tr("More controls"))
+    private var isRecording = false
 
     init(name: String, detail: String) {
         super.init(frame: .zero)
@@ -151,7 +159,7 @@ final class PlayerChrome: NSVisualEffectView {
         text.alignment = .leading
         text.spacing = 0
 
-        let identity = NSStackView(views: [statusDot, text])
+        identity.setViews([statusDot, text], in: .leading)
         identity.orientation = .horizontal
         identity.alignment = .centerY
         identity.spacing = 8
@@ -162,17 +170,17 @@ final class PlayerChrome: NSVisualEffectView {
         let tools = group([.gameControls, .screenshot, .record, .rotate, .power])
         let fullscreen = group([.fullscreen])
 
-        // A portrait phone is narrow: rather than widen the window, the row
-        // drops what matters least first.
-        let row = NSStackView(views: [identity, nav, sound, tools, fullscreen])
+        groups = [nav, sound, tools, fullscreen]
+        more.target = self
+        more.action = #selector(showMore)
+
+        row.setViews([identity, nav, sound, tools, more, fullscreen], in: .leading)
         row.orientation = .horizontal
         row.alignment = .centerY
         row.spacing = 12
         row.translatesAutoresizingMaskIntoConstraints = false
+        // Never widens the window, not even for a moment before `fit`.
         row.setClippingResistancePriority(.defaultLow, for: .horizontal)
-        for (view, priority) in [(identity, 600), (sound, 700), (tools, 800), (fullscreen, 900)] as [(NSView, Float)] {
-            row.setVisibilityPriority(.init(priority), for: view)
-        }
         addSubview(row)
         NSLayoutConstraint.activate([
             row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
@@ -183,6 +191,45 @@ final class PlayerChrome: NSVisualEffectView {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    /// A portrait phone is narrow. What does not fit into `width` moves into
+    /// the More menu, what matters least first, and comes back with the room.
+    func fit(into width: CGFloat) {
+        func fits() -> Bool {
+            let shown = row.views.filter { !$0.isHidden }.map(\.fittingSize.width)
+            return shown.reduce(18 + row.spacing * CGFloat(shown.count - 1), +) <= width
+        }
+        func show(_ button: ChromeButton, _ isShown: Bool) {
+            button.isHidden = !isShown
+            for group in groups { group.isHidden = group.views.allSatisfy(\.isHidden) }
+        }
+        identity.isHidden = false
+        buttons.values.forEach { show($0, true) }
+        more.isHidden = true
+        if !fits() { identity.isHidden = true }
+        for controls in Self.givesWay where !fits() {
+            more.isHidden = false
+            controls.compactMap { buttons[$0] }.forEach { show($0, false) }
+        }
+        tintMore()
+    }
+
+    @objc private func showMore(_ sender: NSButton) {
+        let menu = NSMenu()
+        for group in groups where group.views.contains(where: \.isHidden) {
+            if menu.numberOfItems > 0 { menu.addItem(.separator()) }
+            for case let button as ChromeButton in group.views where button.isHidden {
+                menu.add(button.toolTip ?? "") { [weak self] in self?.controlTapped(button) }
+                menu.items.last?.image = button.image
+            }
+        }
+        open(menu, above: sender)
+    }
+
+    private func isInMore(_ control: PlayerControl) -> Bool { buttons[control]?.isHidden == true }
+
+    /// A recording has to be seen running, wherever its button went.
+    private func tintMore() { more.contentTintColor = isRecording && isInMore(.record) ? .systemRed : nil }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -232,11 +279,20 @@ final class PlayerChrome: NSVisualEffectView {
         buttons[.record]?.show(symbol: isOn ? "stop.circle.fill" : PlayerControl.record.symbol,
                                label: isOn ? tr("Stop Recording") : PlayerControl.record.label)
         buttons[.record]?.contentTintColor = isOn ? .systemRed : nil
+        isRecording = isOn
+        tintMore()
     }
 
-    /// Opens a menu above one of the buttons.
+    /// Opens a menu above one of the buttons, or above More if it is in there.
     func open(_ menu: NSMenu, at control: PlayerControl) {
         guard let button = buttons[control] else { return }
+        open(menu, above: isInMore(control) ? more : button)
+    }
+
+    private func open(_ menu: NSMenu, above button: NSView) {
+        // The menu blocks until it closes; the controls stay under it.
+        onHover?(true)
+        defer { onHover?(false) }
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: menu.size.height + 8 + button.bounds.height), in: button)
     }
 

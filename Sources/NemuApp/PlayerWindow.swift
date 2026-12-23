@@ -53,7 +53,10 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
 
         surface.onToggleFullscreen = { [weak self] in self?.toggleFullscreen() }
         surface.onMouseActivity = { [weak self] in self?.revealChrome() }
-        surface.onResize = { [weak self] in self?.matchStreamToWindow() }
+        surface.onResize = { [weak self] in
+            self?.matchStreamToWindow()
+            self?.fitChrome()
+        }
         surface.onPaste = { [weak self] in self?.paste() }
         surface.onControlsEdited = { [weak self] in self?.setGameControls(on: true) }
         surface.input.onAction = { [weak self] in self?.acted($0) }
@@ -240,8 +243,11 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
             chrome.bottomAnchor.constraint(equalTo: surface.bottomAnchor, constant: -12),
         ])
         chrome.setGameControls(on: surface.input.keymap.isOn)
+        fitChrome()
         scheduleChromeHide()
     }
+
+    private func fitChrome() { chrome.fit(into: surface.bounds.width - 24) }
 
     private func revealChrome() {
         keepChrome()
