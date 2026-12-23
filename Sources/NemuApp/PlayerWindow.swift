@@ -322,7 +322,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
 
     func toggleControlsEditor() { surface.toggleControlsEditor() }
 
-    private func controlsMenu() -> NSMenu {
+    func controlsMenu() -> NSMenu {
         let menu = NSMenu()
         let isOn = surface.input.keymap.isOn
         menu.add(tr("Use Game Controls"), isOn: isOn) { [weak self] in self?.setGameControls(on: !isOn) }
@@ -377,7 +377,8 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
             let macro = try Macro.load(name)
             playing = Task { [weak self] in
                 await macro.play(times: times) { self?.surface.input.perform($0) }
-                self?.playing = nil
+                // A cancelled one may have made room for another.
+                if !Task.isCancelled { self?.playing = nil }
             }
         } catch { flash(error.localizedDescription) }
     }

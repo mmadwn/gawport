@@ -39,6 +39,8 @@ final class PlayerSurface: NSView {
         message.textColor = .secondaryLabelColor
         message.font = .systemFont(ofSize: 13)
         message.alignment = .center
+        // Labels that wrap can be selected, which would take the keyboard along.
+        message.isSelectable = false
         message.translatesAutoresizingMaskIntoConstraints = false
         addSubview(message)
         NSLayoutConstraint.activate([

@@ -7,7 +7,8 @@ Emulator (qemu + gfxstream) over gRPC. Public repo.
 
 - `NemuApp` — the app. `AppModel` holds what the main window shows and runs every operation, tracked
   per instance; the views are SwiftUI. A player is AppKit: `PlayerWindow` (connection, window shape),
-  `PlayerSurface` (view), `FrameRenderer` (Metal).
+  `PlayerSurface` (view), `FrameRenderer` (Metal). It is a library, so that tests can open its
+  windows; `NemuMain` starts it.
 - `nemuctl` — CLI over the same core. Unknown or malformed arguments are errors.
 - `NemuCore` — instances, AVD config, engine choice and lifecycle, adb, display geometry.
 - `NemuInput` — keymap, and `PlayerInput`: mouse and keyboard to touches and keys, without AppKit.
@@ -32,7 +33,8 @@ swift build -c release --product NemuApp
 ```
 
 `NemuTests` runs `nemuctl` against a throwaway home and a stand-in engine (`Sandbox`), so fixes in
-the core get a check there. What a player shows still has to be seen in the running app.
+the core get a check there. `WindowTests` opens real player windows without showing them. What a
+player shows still has to be seen in the running app.
 
 ## Rules that cost
 

@@ -2,12 +2,13 @@ import AppKit
 import NemuCore
 import SwiftUI
 
-@main
-struct NemuApp: App {
+public struct NemuApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
     @StateObject private var model = AppModel()
 
-    var body: some Scene {
+    public init() {}
+
+    public var body: some Scene {
         Window("Nemu", id: "main") {
             MainView()
                 .environmentObject(model)
