@@ -9,6 +9,7 @@ struct InstanceForm: View {
 
     @State private var name = ""
     @State private var draft = HardwareDraft(.standard)
+    @State private var driver = GraphicsDriver.automatic
     @State private var failure: String?
     @State private var isWorking = false
 
@@ -35,8 +36,20 @@ struct InstanceForm: View {
                     }
                 }
                 Section("Performance") {
+                    LabeledContent("Profile") {
+                        ForEach(PerformanceProfile.allCases, id: \.self) { profile in
+                            Button(profile.title) { draft.apply(profile) }.help(profile.explanation)
+                        }
+                    }
                     number("CPU cores", $draft.cores, InstancePreferences.coreRange)
                     number("Memory (MB)", $draft.memoryMB, InstancePreferences.memoryRange)
+                }
+                Section {
+                    Picker("Graphics driver", selection: $driver) {
+                        ForEach(GraphicsDriver.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                } footer: {
+                    Text(driver.explanation).foregroundStyle(.secondary)
                 }
                 if instance != nil {
                     Text("Changes apply on the next boot, which will be a cold boot. Named snapshots only load with the hardware they were saved with.")
@@ -59,6 +72,7 @@ struct InstanceForm: View {
         .onAppear {
             if let instance {
                 draft = HardwareDraft((try? InstancePreferences.load(instance)) ?? .standard)
+                driver = instance.graphicsDriver ?? .automatic
             } else {
                 name = "Instance \(model.instances.count + 1)"
             }
@@ -81,14 +95,50 @@ struct InstanceForm: View {
             do {
                 let hardware = try draft.parsed()
                 if let instance {
-                    try model.updateHardware(of: instance, to: hardware)
+                    try model.updateHardware(of: instance, to: hardware, driver: driver)
                 } else {
-                    try await model.create(name: name, hardware: hardware)
+                    try await model.create(name: name, hardware: hardware, driver: driver)
                 }
                 dismiss()
             } catch {
                 failure = error.localizedDescription
             }
+        }
+    }
+}
+
+private extension PerformanceProfile {
+    var title: String {
+        switch self {
+        case .economy: return "Economy"
+        case .balanced: return "Balanced"
+        case .high: return "High"
+        }
+    }
+
+    var explanation: String {
+        switch self {
+        case .economy: return "For several instances at once: 2 cores, 2 GB"
+        case .balanced: return "For most apps and games: 4 cores, 4 GB"
+        case .high: return "For one demanding game: more cores and memory, 120 Hz"
+        }
+    }
+}
+
+private extension GraphicsDriver {
+    var title: String {
+        switch self {
+        case .automatic: return "Automatic"
+        case .kosmickrisp: return "KosmicKrisp"
+        case .moltenvk: return "MoltenVK"
+        }
+    }
+
+    var explanation: String {
+        switch self {
+        case .automatic: return "KosmicKrisp on macOS 26 and later, MoltenVK before."
+        case .kosmickrisp: return "Runs more games. Needs macOS 26."
+        case .moltenvk: return "Faster at 4K, but some newer games do not start with it."
         }
     }
 }

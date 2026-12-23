@@ -207,6 +207,12 @@ public struct HardwareDraft: Equatable, Sendable {
         }
     }
 
+    /// Fills in a profile and keeps the display's size.
+    public mutating func apply(_ profile: PerformanceProfile) {
+        let filled = HardwareDraft(profile.applied(to: .standard))
+        (cores, memoryMB, refreshRate) = (filled.cores, filled.memoryMB, filled.refreshRate)
+    }
+
     public func parsed() throws -> InstancePreferences {
         func number(_ text: String, _ field: String) throws -> Int {
             guard let value = Int(text.trimmingCharacters(in: .whitespaces)) else {

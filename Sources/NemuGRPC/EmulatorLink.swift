@@ -71,6 +71,12 @@ public final class EmulatorLink {
         }
     }
 
+    /// Ends the stream; input keeps working.
+    public func pause() {
+        stream?.cancel(promise: nil)
+        stream = nil
+    }
+
     /// Puts a finger on the panel, moves it, or lifts it. A held finger stays
     /// down until it is lifted here.
     public func touch(x: Int, y: Int, down: Bool, finger: Int32) {

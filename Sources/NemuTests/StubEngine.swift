@@ -17,6 +17,7 @@ func runAsStubEngineIfAsked() {
         exit(134)
     }
     if let home = env["HOME"] {
+        try? (env["ANDROID_EMU_VK_SELECT_ICD"] ?? "").write(toFile: home + "/engine-icd", atomically: true, encoding: .utf8)
         try? (env["DYLD_LIBRARY_PATH"] ?? "").write(toFile: home + "/engine-dyld", atomically: true, encoding: .utf8)
         try? args.joined(separator: "\n").write(toFile: home + "/engine-args", atomically: true, encoding: .utf8)
         try? String(getpid()).write(toFile: home + "/engine-pid", atomically: true, encoding: .utf8)

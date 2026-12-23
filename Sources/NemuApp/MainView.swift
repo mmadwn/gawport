@@ -54,6 +54,8 @@ struct MainView: View {
             Button("Force Stop", role: .destructive) { model.stop(instance, discard: true) }
         case .deleteSnapshot(let instance, let name):
             Button("Delete Snapshot", role: .destructive) { model.deleteSnapshot(name, of: instance) }
+        case .uninstall(let instance, let app):
+            Button("Uninstall", role: .destructive) { model.uninstall(app, from: instance) }
         case .emptyTrash:
             Button("Delete Permanently", role: .destructive) { model.emptyTrash() }
         }
@@ -66,6 +68,7 @@ private extension AppModel.Confirmation {
         case .delete(let instance): return "Delete \(instance.name)?"
         case .forceStop(let instance): return "Force stop \(instance.name)?"
         case .deleteSnapshot(_, let name): return "Delete snapshot \(name)?"
+        case .uninstall(let instance, let app): return "Uninstall \(app) from \(instance.name)?"
         case .emptyTrash: return "Permanently delete Nemu's items in the Trash?"
         }
     }
@@ -77,6 +80,7 @@ private extension AppModel.Confirmation {
         case .forceStop:
             return "The engine is killed without saving, so the next boot is a cold boot. Named snapshots are kept."
         case .deleteSnapshot: return "Its saved state is removed permanently."
+        case .uninstall: return "The app's data in this instance is removed with it."
         case .emptyTrash: return "The disks of deleted instances cannot be restored after this. Other files stay."
         }
     }

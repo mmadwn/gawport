@@ -38,6 +38,7 @@ struct InstanceActions: View {
         }
         // The engine's console deletes them, because they also live in its disks.
         .disabled(!isReady || state.snapshots.isEmpty)
+        Button("Free Up Memory and Storage") { model.freeUp(instance) }.disabled(!isReady)
         Divider()
         Button("Hardware…") { model.sheet = .hardware(instance) }.keyboardShortcut("i").disabled(!isStopped)
         Button("Rename…") { model.sheet = .rename(instance) }.keyboardShortcut("r")

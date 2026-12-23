@@ -17,6 +17,15 @@ public enum Actions {
         guard result.ok else { throw NemuError.failed(result.combined) }
     }
 
+    public static func uninstall(_ instance: Instance, packageID: String) throws {
+        let result = try adb(for: instance).uninstall(package: packageID)
+        guard result.ok, result.out.contains("Success") else { throw NemuError.failed(result.combined) }
+    }
+
+    public static func closeApp(_ instance: Instance, packageID: String) throws {
+        _ = try adb(for: instance).shell("am force-stop \(packageID)", timeout: Adb.probeTimeout)
+    }
+
     public static func launch(_ instance: Instance, packageID: String) throws {
         let result = try adb(for: instance).launch(package: packageID)
         guard result.ok else { throw NemuError.failed("\(packageID) has no app to open.") }

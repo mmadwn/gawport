@@ -1,4 +1,5 @@
 import Foundation
+import NemuCore
 
 /// Findings M7 and M8: a missing argument crashed, a bad one was ignored.
 func testBadArguments() {
@@ -44,4 +45,33 @@ func testFailuresReachTheShell() {
     expect(install.status == 1 && install.combined.contains("NOT_APK"), "a failed install exits 1 and says why")
     box.env = ["NEMU_STUB_CRASH": "1"]
     expect(box.ctl("boot", "One", "--wait").status == 1, "a failed boot exits 1")
+}
+
+func testPerformanceSettings() {
+    let box = Sandbox()
+    box.addInstance(1, name: "One")
+    box.file("Library/Application Support/Nemu/settings.json", #"{"enginePath":"/opt/emulator"}"#)
+    _ = box.ctl("fps", "One", "com.example.game", "30")
+    let settings = (try? String(contentsOf: box.support.appendingPathComponent("settings.json"), encoding: .utf8)) ?? ""
+    expect(settings.contains("opt") && settings.contains(#""com.example.game" : 30"#),
+           "a new setting keeps the ones an older version wrote: \(settings)")
+    box.ctl("engine", "auto")
+
+    expect(!box.ctl("fps", "One", "com.example.game", "75").ok, "an unsupported frame rate is refused")
+    expect(!box.ctl("config", "One", "--driver", "metal").ok, "an unknown driver is refused")
+    let high = box.ctl("config", "One", "--profile", "high", "--cores", "3", "--driver", "moltenvk")
+    expect(high.out.contains("3c/") && high.out.contains("120Hz") && high.out.contains("720x1600"),
+           "a profile fills in the rest and leaves the display's size: \(high.combined)")
+    box.ctl("boot", "One")
+    _ = box.engineArguments
+    let icd = try? String(contentsOf: box.home.appendingPathComponent("engine-icd"), encoding: .utf8)
+    expect(icd == "moltenvk", "the chosen driver reaches the engine: \(icd ?? "nil")")
+    box.ctl("stop", "One")
+
+    expect(Engine.frameRates(at: 120) == [120, 60, 40, 30] && Engine.frameRates(at: 90) == [90, 45, 30],
+           "only rates that divide the display's are offered")
+    let big = PerformanceProfile.high.applied(to: .standard, cores: 24, memoryMB: 65_536)
+    let small = PerformanceProfile.high.applied(to: .standard, cores: 8, memoryMB: 8_192)
+    expect(big.cores == 8 && big.memoryMB == 8192 && small.cores == 4 && small.memoryMB == 4096,
+           "the high profile fits the Mac")
 }

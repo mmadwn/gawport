@@ -10,6 +10,7 @@ nemuctl — Android emulator instance manager
   nemuctl create <name> [hardware]
   nemuctl config <name> [hardware] [--preset NAME]
       hardware: --cores N --ram MB --width W --height H --dpi D --hz 60|90|120
+                --profile economy|balanced|high --driver automatic|kosmickrisp|moltenvk
   nemuctl presets
   nemuctl prefs <name>
   nemuctl boot <name> [--windowed] [--cold] [--snapshot NAME] [--wait]
@@ -24,6 +25,10 @@ nemuctl — Android emulator instance manager
   nemuctl install <name> <app.apk>
   nemuctl apps <name>
   nemuctl launch <name> <package>
+  nemuctl uninstall <name> <package>
+  nemuctl fps <name> <package> <rate>|auto
+  nemuctl free <name>             close background apps, clear app caches
+  nemuctl eco <name> on|off       let it run only on what the Mac has to spare
   nemuctl tap <name> <x> <y> [--times N] [--every MS]
       x and y are fractions of the picture, from 0 to 1
   nemuctl macros
@@ -96,6 +101,14 @@ struct Arguments {
                              height: number("--height"), dpi: number("--dpi"), refreshRate: number("--hz"))
     }
 
+    mutating func choice<T: RawRepresentable & CaseIterable>(_ name: String, _: T.Type) throws -> T? where T.RawValue == String {
+        guard let text = try option(name) else { return nil }
+        guard let value = T(rawValue: text) else {
+            throw NemuError.failed("\(name) is one of \(T.allCases.map(\.rawValue).joined(separator: ", ")), not “\(text)”.")
+        }
+        return value
+    }
+
     func finish() throws {
         guard let extra = words.first else { return }
         throw NemuError.failed("Unknown argument “\(extra)”.")
@@ -131,9 +144,11 @@ func run(_ command: String, _ args: inout Arguments) async throws {
 
     case "create":
         let name = try args.word("name")
-        let hardware = try SettingsRequest(explicit: args.hardware()).resolve(over: .standard).preferences
+        let base = try args.choice("--profile", PerformanceProfile.self)?.applied(to: .standard) ?? .standard
+        let hardware = try SettingsRequest(explicit: args.hardware()).resolve(over: base).preferences
+        let driver = try args.choice("--driver", GraphicsDriver.self) ?? .automatic
         try args.finish()
-        let i = try Engine.create(name: name, hardware: hardware)
+        let i = try Engine.create(name: name, hardware: hardware, driver: driver)
         print("created \(i.id) \(i.name) (\(i.avdName)), port \(i.port)")
 
     case "presets":
@@ -149,6 +164,7 @@ func run(_ command: String, _ args: inout Arguments) async throws {
         print("display: \(prefs.width)x\(prefs.height) @ \(prefs.dpi)  (w \(InstancePreferences.widthRange), "
             + "h \(InstancePreferences.heightRange), dpi \(InstancePreferences.dpiRange))")
         print("refresh: \(prefs.refreshRate) Hz  (\(InstancePreferences.refreshRates))")
+        print("driver:  \((instance.graphicsDriver ?? .automatic).rawValue)")
 
     case "config":
         let instance = try args.instance()
@@ -159,12 +175,15 @@ func run(_ command: String, _ args: inout Arguments) async throws {
             return preset
         }
         let request = try SettingsRequest(explicit: args.hardware(), preset: preset)
+        let profile = try args.choice("--profile", PerformanceProfile.self)
+        let driver = try args.choice("--driver", GraphicsDriver.self)
         try args.finish()
-        let (prefs, conflicts) = try request.resolve(over: InstancePreferences.load(instance))
+        let now = try InstancePreferences.load(instance)
+        let (prefs, conflicts) = try request.resolve(over: profile?.applied(to: now) ?? now)
         for c in conflicts {
             print("conflict \(c.field.rawValue): explicit \(c.explicit) overrides preset \(c.preset)")
         }
-        let i = try Engine.updateSettings(instance, to: prefs)
+        let i = try Engine.updateSettings(instance, to: prefs, driver: driver)
         print("\(i.name): \(i.cores)c/\(i.memoryMB)MB \(i.width)x\(i.height)@\(i.dpi) \(prefs.refreshRate)Hz")
 
     case "boot":
@@ -243,6 +262,33 @@ func run(_ command: String, _ args: inout Arguments) async throws {
         try args.finish()
         try Actions.launch(instance, packageID: package)
         print("launched \(package)")
+
+    case "uninstall":
+        let instance = try args.instance(), package = try args.word("package")
+        try args.finish()
+        try Actions.uninstall(instance, packageID: package)
+        print("uninstalled \(package)")
+
+    case "fps":
+        let instance = try args.instance(), package = try args.word("package"), text = try args.word("frame rate")
+        try args.finish()
+        guard text == "auto" || Int(text) != nil else { throw NemuError.failed("Frame rate is a number or auto.") }
+        try Actions.setFrameRate(Int(text), of: package, on: instance)
+        print("\(package): \(text)")
+
+    case "free":
+        let instance = try args.instance()
+        try args.finish()
+        let freed = try Actions.freeUp(instance)
+        print("freed \(freed.memoryMB) MB of memory and \(freed.diskMB) MB of storage in \(instance.name)")
+
+    case "eco":
+        let instance = try args.instance(), text = try args.word("on or off")
+        try args.finish()
+        guard ["on", "off"].contains(text) else { throw NemuError.failed("eco is on or off.") }
+        guard instance.isRunning else { throw NemuError.failed("\(instance.name) is not running.") }
+        try Engine.setBackground(instance, text == "on")
+        print("eco \(text) for \(instance.name)")
 
     case "tap":
         let instance = try args.instance(), x = try args.fraction("x"), y = try args.fraction("y")

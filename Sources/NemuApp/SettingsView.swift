@@ -53,6 +53,14 @@ struct SettingsView: View {
                     Text("Changes apply the next time an instance boots.").foregroundStyle(.secondary)
                 }
             }
+            Section {
+                Toggle("Slow down instances in the background", isOn: $settings.slowsBackground)
+            } header: {
+                Text("Performance")
+            } footer: {
+                Text("Only the player in front runs at full speed. The others keep going on what is left of the Mac, so a game that has to stay fast in the background should not use this.")
+                    .foregroundStyle(.secondary)
+            }
             if let failure { Text(failure).foregroundStyle(.red) }
         }
         .formStyle(.grouped)
