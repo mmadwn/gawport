@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import NemuCore
 
@@ -32,4 +33,112 @@ func testMissingEngineIsExplained() {
     box.addInstance(1, name: "One")
     try? FileManager.default.removeItem(at: box.sdk.appendingPathComponent("emulator"))
     expect(box.ctl("boot", "One").combined.contains("not installed"), "without an engine, boot says so")
+}
+
+/// The image without the Play Store was downloaded for 23 minutes and then
+/// "could not be unpacked". This is a small archive of the same make: sizes
+/// only behind the data, for one entry with 8 bytes, and no word of it in front.
+func testUnpackingGoogleArchives() {
+    let packed = """
+    UEsDBBQACAAIAAAAACEAAAAAAAAAAAAAAAAUAAAAYXJtNjQtdjhhL2J1aWxkLnByb3ArKIACAFBLBwjIu5bkBQAAAAkAAABQSwMEFAAIAAgA
+    AAAAIQAAAAAAAAAAAAAAABQAAABhcm02NC12OGEvc3lzdGVtLmltZ+3BMQEAAADCoLjr38AaHkABAADvBlBLBwiauXxtFQAAAAAAAAC4CwAA
+    AAAAAFBLAwQUAAgACAAAAAAhAAAAAAAAAAAAAAAAFAAAAGFybTY0LXY4YS92ZW5kb3IuaW1nS08HAwBQSwcILiKd/wUAAAAHAAAAUEsBAhQD
+    FAAIAAgAAAAAIci7luQFAAAACQAAABQAAAAAAAAAAAAAAKSBAAAAAGFybTY0LXY4YS9idWlsZC5wcm9wUEsBAhQDLQAIAAgAAAAAIZq5fG3/
+    /////////xQAFAAAAAAAAAAAAKSBRwAAAGFybTY0LXY4YS9zeXN0ZW0uaW1nAQAQALgLAAAAAAAAFQAAAAAAAABQSwECFAMUAAgACAAAAAAh
+    LiKd/wUAAAAHAAAAFAAAAAAAAAAAAAAApIGmAAAAYXJtNjQtdjhhL3ZlbmRvci5pbWdQSwUGAAAAAAMAAwDaAAAA7QAAAAAA
+    """
+    let box = Sandbox()
+    let archive = box.home.appendingPathComponent("image.zip"), folder = box.home.appendingPathComponent("unpacked")
+    try? Data(base64Encoded: packed, options: .ignoreUnknownCharacters)?.write(to: archive)
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    do { try SdkInstaller.unpack(archive, into: folder) } catch { expect(false, "it unpacks: \(error.localizedDescription)") }
+    func size(_ name: String) -> Int? { (try? Data(contentsOf: folder.appendingPathComponent("arm64-v8a/" + name)))?.count }
+    expect(size("build.prop") == 9 && size("system.img") == 3000 && size("vendor.img") == 7, "with every file whole")
+    let bad = box.file("bad.zip", "no archive")
+    do { try SdkInstaller.unpack(bad, into: folder); expect(false, "a broken archive is refused") } catch {
+        expect(!error.localizedDescription.isEmpty, "with the reason")
+    }
+}
+
+/// One lost connection ended the download of Google's image for good. Runs
+/// after `testDelete`, in the throwaway home that it leaves the process with.
+func testDownloadGoesOnAfterADrop() async {
+    guard Sdk.managed.path.contains("/nemu-home-") else { return expect(false, "downloads go to a throwaway home") }
+    defer { try? FileManager.default.removeItem(at: Sdk.managed) }
+    let box = Sandbox()
+    let content = Data((0..<400_000).map { _ in UInt8.random(in: 0...255) })
+    try? FileManager.default.createDirectory(at: box.home.appendingPathComponent("platform-tools"), withIntermediateDirectories: true)
+    try? content.write(to: box.home.appendingPathComponent("platform-tools/adb"))
+    _ = try? Shell.run(URL(fileURLWithPath: "/bin/sh"), ["-c", "cd '\(box.home.path)' && zip -qr a.zip platform-tools && gzip -kn a.zip"])
+    guard let file = try? Data(contentsOf: box.home.appendingPathComponent("a.zip")),
+          let zipped = try? Data(contentsOf: box.home.appendingPathComponent("a.zip.gz")),
+          let server = FlakyServer(file, zipped) else { return expect(false, "the test server starts") }
+    defer { server.stop() }
+    let sha1 = Insecure.SHA1.hash(data: file).map { String(format: "%02x", $0) }.joined()
+    let index = try? SdkIndex.parse(Data("""
+    <r><license id="t">Terms</license><remotePackage path="platform-tools"><revision><major>1</major></revision><display-name>adb</display-name>
+    <uses-license ref="t"/><channelRef ref="channel-0"/><archives><archive><complete><size>\(file.count)</size><checksum>\(sha1)</checksum>
+    <url>a.zip</url></complete><host-os>macosx</host-os></archive></archives></remotePackage></r>
+    """.utf8), from: server.url)
+    guard let package = index?["platform-tools"] else { return expect(false, "the package is offered") }
+
+    let work = Task { try await SdkInstaller.install(package) { _ in } }
+    let limit = Task { try await Task.sleep(for: .seconds(20)); work.cancel() }
+    let result = await work.result
+    limit.cancel()
+    let arrived = try? Data(contentsOf: Sdk.managed.appendingPathComponent("platform-tools/adb"))
+    expect(server.requests > 1 && arrived == content, "it goes on after \(server.requests) requests: \(result)")
+}
+
+/// Like Google's: compresses for whoever allows it, and can start anywhere in
+/// what it sends. The first connection is lost halfway.
+private final class FlakyServer: @unchecked Sendable {
+    let url: URL
+    private let socketID: Int32, plain: Data, zipped: Data
+    private(set) var requests = 0
+
+    init?(_ plain: Data, _ zipped: Data) {
+        (self.plain, self.zipped, socketID) = (plain, zipped, socket(AF_INET, SOCK_STREAM, 0))
+        var address = sockaddr_in(), size = socklen_t(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        let id = socketID
+        let ok = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(id, $0, size) == 0 && listen(id, 8) == 0 && getsockname(id, $0, &size) == 0 }
+        }
+        url = URL(string: "http://127.0.0.1:\(UInt16(bigEndian: address.sin_port))/")!
+        guard ok else { return nil }
+        Thread.detachNewThread { [self] in
+            while case let client = accept(socketID, nil, nil), client >= 0 {
+                serve(client)
+                close(client)
+            }
+        }
+    }
+
+    func stop() { close(socketID) }
+
+    private func serve(_ client: Int32) {
+        var on: Int32 = 1, request = "", buffer = [UInt8](repeating: 0, count: 4096)
+        setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+        while !request.contains("\r\n\r\n") {
+            let count = read(client, &buffer, buffer.count)
+            guard count > 0 else { return }
+            request += String(decoding: buffer[..<count], as: UTF8.self).lowercased()
+        }
+        func header(_ name: String) -> Substring? { request.split(separator: "\r\n").first { $0.hasPrefix(name + ":") } }
+        let compresses = header("accept-encoding")?.contains("gzip") == true
+        let body = compresses ? zipped : plain
+        let start = header("range")?.split(separator: "=").last?.split(separator: "-").first.flatMap { Int($0) } ?? 0
+        requests += 1
+        let end = requests == 1 ? body.count / 2 : body.count
+        let head = (start > 0 ? "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes \(start)-\(body.count - 1)/\(body.count)" : "HTTP/1.1 200 OK")
+            + "\r\nContent-Length: \(body.count - start)\r\nAccept-Ranges: bytes\r\nETag: \"\(compresses ? "z" : "p")\"\r\nConnection: close"
+            + (compresses ? "\r\nContent-Encoding: gzip" : "") + "\r\n\r\n"
+        let answer = Data(head.utf8) + (start < end ? body[start..<end] : Data())
+        answer.withUnsafeBytes { bytes in
+            var sent = 0
+            while sent < bytes.count, case let n = write(client, bytes.baseAddress! + sent, bytes.count - sent), n > 0 { sent += n }
+        }
+    }
 }

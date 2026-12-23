@@ -108,7 +108,7 @@ public enum SdkInstaller {
         let parent = target.deletingLastPathComponent()
         try fm.createDirectory(at: parent, withIntermediateDirectories: true)
         // The archive and what comes out of it, side by side for a moment.
-        let needed = package.bytes * (package.id == "emulator" ? 4 : 3)
+        let needed = package.bytes * 4
         let free = try parent.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage ?? .max
         guard free > needed else {
             let size = ByteCountFormatter.string(fromByteCount: needed, countStyle: .file)
@@ -125,11 +125,9 @@ public enum SdkInstaller {
             throw NemuError.failed(tr("\(package.title) arrived damaged. Try again."))
         }
         progress(.unpacking)
-        let unpacked = scratch.appendingPathComponent("unpacked")
-        let result = try Shell.run(URL(fileURLWithPath: "/usr/bin/ditto"), ["-x", "-k", archive.path, unpacked.path])
-        let content = unpacked.appendingPathComponent(target.lastPathComponent)
-        guard result.ok, fm.fileExists(atPath: content.path) else {
-            throw NemuError.failed(tr("\(package.title) could not be unpacked."))
+        let content = scratch.appendingPathComponent(target.lastPathComponent)
+        do { try unpack(archive, into: scratch) } catch {
+            throw NemuError.failed(tr("\(package.title) could not be unpacked: \(error.localizedDescription)"))
         }
         try Task.checkCancellation()
         if fm.fileExists(atPath: target.path) {
@@ -141,6 +139,14 @@ public enum SdkInstaller {
         }
     }
 
+    /// `tar` goes by the index at the end of a ZIP. `ditto` reads from entry to
+    /// entry and gets lost in Google's images of more than 4 GB, where nothing
+    /// in front of the data says how long the trailer behind it is.
+    public static func unpack(_ archive: URL, into folder: URL) throws {
+        let result = try Shell.run(URL(fileURLWithPath: "/usr/bin/tar"), ["-xf", archive.path, "-C", folder.path])
+        guard result.ok else { throw NemuError.failed(result.combined) }
+    }
+
     private static func sha1(of file: URL) throws -> String {
         let handle = try FileHandle(forReadingFrom: file)
         defer { try? handle.close() }
@@ -150,7 +156,9 @@ public enum SdkInstaller {
     }
 }
 
-/// One file over HTTP. Goes on where it stopped when the connection drops.
+/// One file over HTTP. Goes on where it stopped when the connection drops,
+/// for which it has to come as it is: Google compresses some packages for
+/// whoever allows it, and nobody can start in the middle of that.
 private final class Download: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     private let url: URL, file: URL
     private let progress: @Sendable (Int64) -> Void
@@ -166,12 +174,14 @@ private final class Download: NSObject, URLSessionDownloadDelegate, @unchecked S
     func run() async throws {
         let session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
+        var request = URLRequest(url: url)
+        request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         var rest: Data?, tries = 0
         while true {
             do {
                 return try await withTaskCancellationHandler {
                     try await withCheckedThrowingContinuation { continuation in
-                        let task = rest.map(session.downloadTask(withResumeData:)) ?? session.downloadTask(with: url)
+                        let task = rest.map(session.downloadTask(withResumeData:)) ?? session.downloadTask(with: request)
                         let stop = lock.withLock {
                             (waiting, self.task) = (continuation, task)
                             return isCancelled

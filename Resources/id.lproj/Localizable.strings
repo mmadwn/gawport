@@ -398,5 +398,5 @@
 "Google's download server did not answer. Try again later." = "Server unduhan Google tidak menjawab. Coba lagi nanti.";
 "%@ needs %@ of free space." = "%@ perlu ruang kosong %@.";
 "%@ arrived damaged. Try again." = "%@ rusak saat diunduh. Coba lagi.";
-"%@ could not be unpacked." = "%@ tidak bisa dibuka.";
+"%@ could not be unpacked: %@" = "%@ tidak bisa dibuka: %@";
 "Stop all instances first, then update." = "Matikan semua instance dulu, lalu perbarui.";
