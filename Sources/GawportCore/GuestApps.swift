@@ -9,6 +9,8 @@ public struct GuestApp: Codable, Equatable, Identifiable, Sendable {
     public let version: String
     /// Came with Android, so it cannot be uninstalled.
     public let isSystem: Bool
+    /// Calls itself a game. Android sets the frame rate of nothing else.
+    public var isGame = false
 
     public var id: String { package }
 }
@@ -102,8 +104,9 @@ public enum GuestApps {
             let name = try text().split(whereSeparator: \.isWhitespace).joined(separator: " "), version = try text()
             try require(package.range(of: "^[A-Za-z0-9_.]+$", options: .regularExpression) != nil
                         && version.range(of: "^[0-9-]+$", options: .regularExpression) != nil)
-            let isSystem = try text() == "system"
-            found.append((GuestApp(package: package, name: name.isEmpty ? package : name, version: version, isSystem: isSystem),
+            let kinds = try text().split(separator: " ")
+            found.append((GuestApp(package: package, name: name.isEmpty ? package : name, version: version,
+                                   isSystem: kinds.contains("system"), isGame: kinds.contains("game")),
                           Data(try field())))
         }
         try require(!found.isEmpty)
