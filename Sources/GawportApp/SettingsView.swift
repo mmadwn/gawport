@@ -47,8 +47,10 @@ struct SettingsView: View {
                         Text("None found").foregroundStyle(.secondary)
                     }
                 }
-                if current?.isTested != true {
-                    Button("Download Tested Version…") { download = .tested }
+                switch EngineBinary.wayBack(from: current) {
+                case .use: Button("Use Tested Version") { settings.enginePath = nil }
+                case .download: Button("Download Tested Version…") { download = .tested }
+                case nil: EmptyView()
                 }
                 HStack {
                     Button("Download Latest…") { download = .latest }

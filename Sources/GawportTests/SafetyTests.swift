@@ -11,7 +11,7 @@ func testEngineRequiresToken() {
     expect(box.engineArguments.contains("-grpc-use-token"),
            "the control port asks for a token: \(box.engineArguments)")
     expect(box.engineArguments.contains("-no-metrics"), "and the engine has no question about usage data")
-    expect(booted.out.hasSuffix("ready"), "boot --wait follows the launcher to a booted guest: \(booted.out)")
+    expect(booted.out.hasSuffix("ready"), "boot --wait follows the launcher to a booted guest: \(booted.combined)")
     box.ctl("stop", "One")
 }
 

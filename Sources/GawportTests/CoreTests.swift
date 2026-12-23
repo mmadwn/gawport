@@ -401,6 +401,8 @@ func testLifecycle() {
     store.bootCompleted("avd")
     snap = store.snapshot("avd")
     expect(snap.phase == .ready && snap.milestones.bootCompletedAt != nil, "bootCompleted → ready")
+    store.grpcReady("avd")
+    expect(store.snapshot("avd").phase == .ready, "a second look at the engine does not undo that")
 
     store.firstFrame("avd")
     let first = store.snapshot("avd").milestones.firstFrameAt

@@ -77,7 +77,7 @@ public struct SdkIndex: Sendable {
         if index.engine?.version != EngineBinary.testedThrough {
             let tested = SdkPackage.testedEngine(in: base)
             // Asked now, because the size and the terms are shown before the download.
-            if await !isGone(tested.url) { index.engine = tested }
+            if licenses[tested.licenseID] != nil, await !isGone(tested.url) { index.engine = tested }
         }
         return index
     }

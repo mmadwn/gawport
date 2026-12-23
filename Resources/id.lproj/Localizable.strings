@@ -291,9 +291,9 @@
 /* Settings and log */
 "Android Emulator" = "Android Emulator";
 "Engine" = "Engine";
-"tested" = "teruji";
+"tested" = "sudah diuji";
 "untested" = "belum diuji";
-"too old, needs %@" = "terlalu lama, perlu %@";
+"too old, needs %@" = "versi lama, perlu %@";
 "Gawport was not tested with this engine. If something does not work, go back to version %@." = "Gawport belum diuji dengan engine ini. Kalau ada yang tidak jalan, kembali ke versi %@.";
 "In use" = "Dipakai";
 "None found" = "Tidak ditemukan";
@@ -401,7 +401,8 @@
 "Android %@ with root, no Play Store" = "Android %@ dengan root, tanpa Play Store";
 "Android Images" = "Image Android";
 "Download…" = "Unduh…";
-"Download Tested Version…" = "Unduh Versi Teruji…";
+"Use Tested Version" = "Pakai Versi yang Sudah Diuji";
+"Download Tested Version…" = "Unduh Versi yang Sudah Diuji…";
 "Gawport was not tested with Android Emulator %@. It may not work." = "Gawport belum diuji dengan Android Emulator %@. Mungkin tidak jalan.";
 "Download Latest…" = "Unduh Versi Terbaru…";
 "Looking at what Google offers…" = "Melihat yang ditawarkan Google…";

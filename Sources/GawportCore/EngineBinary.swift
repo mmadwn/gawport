@@ -55,6 +55,14 @@ public struct EngineBinary: Equatable, Sendable {
         return all.first(where: \.isTested) ?? all.first
     }
 
+    /// How to get from this engine to a tested one.
+    public enum WayBack { case use, download }
+
+    /// Nil when `current` is a tested one already.
+    public static func wayBack(from current: EngineBinary?, automatic: EngineBinary? = automatic) -> WayBack? {
+        current?.isTested == true ? nil : automatic?.isTested == true ? .use : .download
+    }
+
     /// The engine the next boot uses: `GAWPORT_ENGINE_BIN`, then the one picked in
     /// Settings, then the automatic one.
     public static var current: EngineBinary? {

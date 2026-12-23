@@ -31,6 +31,11 @@ func testTestedEngineIsPreferred() {
     expect(box.ctl("engine").out.contains("37.10.0  \(later.path)  (untested)"), "which is marked: \(box.ctl("engine").out)")
     expect(used(later.path) == "Android Emulator 37.10.0 (untested)", "a picked one is used anyway: \(used())")
     box.ctl("engine", "auto")
+    let tested = EngineBinary(url: box.sdk.appendingPathComponent("emulator/emulator")), untested = EngineBinary(url: later)
+    expect(EngineBinary.wayBack(from: tested, automatic: tested) == nil && EngineBinary.wayBack(from: untested, automatic: tested) == .use,
+           "a tested engine that is there is not downloaded again")
+    expect(EngineBinary.wayBack(from: untested, automatic: untested) == .download && EngineBinary.wayBack(from: nil, automatic: nil) == .download,
+           "without one it is")
     box.setEngineVersion("37.4.0")
     expect(used() == "Android Emulator 37.10.0 (untested)", "without a tested one, the newest: \(used())")
     box.setEngineVersion("36.3.10")

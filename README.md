@@ -128,15 +128,18 @@ Run `gawport` without arguments for the full list. State lives in
 
 ## The engine
 
-Gawport runs Google's Android Emulator. Setup downloads the version Gawport was
-tested with, 37.3.10, also when Google already has a later one. An emulator in
-`ANDROID_SDK_ROOT`, `ANDROID_HOME` or Android Studio's SDK will do as well. Of
-several, Gawport takes the newest tested one, and a later one only when there is
-no other.
+Gawport runs Google's Android Emulator. It is tested with 37.3.10 and accepts
+versions from 37.2.12 up to it. Older ones are refused because they can crash
+while streaming on Apple silicon.
+
+From version 0.2.1, setup downloads 37.3.10, also when Google already has a later
+one. If Google no longer has that file, setup takes what Google offers instead
+and marks it as untested. An emulator in `ANDROID_SDK_ROOT`, `ANDROID_HOME` or
+Android Studio's SDK will do as well. A later version than 37.3.10 is only used
+when there is no other, or when you pick it.
 
 Settings (⌘,) or `gawport engine` shows which one is in use and whether it is
-tested, and lets you pick another, including a local build. Versions before
-37.2.12 are refused because they can crash while streaming on Apple silicon.
+tested, and lets you pick another, including a local build.
 
 A patched fork used to be the engine. The official emulator has caught up, so
 the fork is retired; its build scripts are kept in `tools/engine-fork/`.
