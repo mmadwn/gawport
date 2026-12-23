@@ -102,6 +102,10 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         self.link = link
         stream = nil
         link.onDisconnect = { [weak self] in self?.detach() }
+        link.onStreamFailure = { [weak self] reason in
+            guard let self else { return }
+            surface.showMessage(tr("No picture from \(instance.name): \(reason)"))
+        }
         link.watchClipboard { [weak self] text in
             // Only a copy made in this window is meant for the Mac.
             guard self?.window?.isKeyWindow == true, !text.isEmpty else { return }

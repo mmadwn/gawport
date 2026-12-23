@@ -59,3 +59,16 @@ func testApprovalIsAskedFor() {
     expect(!box.ctl("status", "One").out.contains("failure"), "without the failure lingering")
     box.ctl("stop", "One")
 }
+
+/// The engine refuses frames from a temporary folder other than its own, so a
+/// player stayed dark when `nemuctl` had booted with another TMPDIR.
+func testEngineSharesTheTemporaryFolder() {
+    let box = Sandbox()
+    box.addInstance(1, name: "One")
+    box.env = ["TMPDIR": "/private/tmp"]
+    box.ctl("boot", "One")
+    _ = box.engineArguments
+    let folder = try? String(contentsOf: box.home.appendingPathComponent("engine-tmpdir"), encoding: .utf8)
+    expect(folder == NSTemporaryDirectory(), "the engine gets the app's temporary folder: \(folder ?? "nil")")
+    box.ctl("stop", "One")
+}

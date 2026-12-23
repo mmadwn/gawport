@@ -14,7 +14,7 @@ final class PlayerSurface: NSView {
     /// ⌘V: the owner moves the Mac's clipboard over before pasting.
     var onPaste: (() -> Void)?
 
-    private let message = NSTextField(labelWithString: "")
+    private let message = NSTextField(wrappingLabelWithString: "")
     private var draft: KeymapDraft?
     private var editor: NSView?
 
@@ -38,11 +38,13 @@ final class PlayerSurface: NSView {
 
         message.textColor = .secondaryLabelColor
         message.font = .systemFont(ofSize: 13)
+        message.alignment = .center
         message.translatesAutoresizingMaskIntoConstraints = false
         addSubview(message)
         NSLayoutConstraint.activate([
             message.centerXAnchor.constraint(equalTo: centerXAnchor),
             message.centerYAnchor.constraint(equalTo: centerYAnchor),
+            message.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -40),
         ])
         renderer.onFirstFrame = { [weak self] in self?.message.isHidden = true }
         input.onAimChange = { [weak self] isAiming in

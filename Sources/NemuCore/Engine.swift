@@ -199,6 +199,9 @@ public enum Engine {
         childEnv["ANDROID_SDK_ROOT"] = sdk.path
         childEnv["ANDROID_HOME"] = sdk.path
         childEnv["ANDROID_AVD_HOME"] = NemuPaths.avdRoot.path
+        // The player shares its frames through this folder, and the engine only
+        // takes them from its own, wherever `nemuctl` was started.
+        childEnv["TMPDIR"] = NSTemporaryDirectory()
         childEnv.merge(engine.environment) { mine, _ in mine }
         childEnv.merge(instance.graphicsDriver?.environment ?? [:]) { $1 }
 
