@@ -1,30 +1,30 @@
-OPENING NEMU THE FIRST TIME
+OPENING GAWPORT THE FIRST TIME
 
-1. Drag Nemu into Applications, then open it.
+1. Drag Gawport into Applications, then open it.
 2. macOS says it cannot check the app. Click Done.
-3. Open System Settings > Privacy & Security, scroll down to "Nemu was
+3. Open System Settings > Privacy & Security, scroll down to "Gawport was
    blocked", and click Open Anyway. Confirm with your password.
 
-You do this once. macOS asks because Nemu is not signed with a paid Apple
+You do this once. macOS asks because Gawport is not signed with a paid Apple
 developer account. Check that you downloaded it from
-https://github.com/mmadwn/nemu-mac/releases before you allow it.
+https://github.com/mmadwn/gawport/releases before you allow it.
 
-On first start Nemu downloads Google's Android Emulator and an Android image
+On first start Gawport downloads Google's Android Emulator and an Android image
 (about 2.4 GB) straight from Google. It needs a Mac with Apple silicon, macOS
 13 or later, and about 12 GB of free space.
 
 
-MEMBUKA NEMU PERTAMA KALI
+MEMBUKA GAWPORT PERTAMA KALI
 
-1. Seret Nemu ke Applications, lalu buka.
+1. Seret Gawport ke Applications, lalu buka.
 2. macOS bilang aplikasi ini tidak bisa diperiksa. Klik Selesai.
-3. Buka Pengaturan Sistem > Privasi & Keamanan, gulir ke "Nemu diblokir",
+3. Buka Pengaturan Sistem > Privasi & Keamanan, gulir ke "Gawport diblokir",
    lalu klik Tetap Buka. Konfirmasi dengan kata sandi Anda.
 
-Cukup sekali. macOS bertanya karena Nemu tidak ditandatangani dengan akun
+Cukup sekali. macOS bertanya karena Gawport tidak ditandatangani dengan akun
 developer Apple berbayar. Pastikan Anda mengunduhnya dari
-https://github.com/mmadwn/nemu-mac/releases sebelum mengizinkannya.
+https://github.com/mmadwn/gawport/releases sebelum mengizinkannya.
 
-Saat pertama dibuka, Nemu mengunduh Android Emulator dan image Android
+Saat pertama dibuka, Gawport mengunduh Android Emulator dan image Android
 (sekitar 2,4 GB) langsung dari Google. Perlu Mac dengan Apple silicon, macOS
 13 atau lebih baru, dan ruang kosong sekitar 12 GB.

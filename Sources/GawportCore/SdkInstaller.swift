@@ -1,0 +1,229 @@
+import CryptoKit
+import Foundation
+
+/// One thing Google offers for download: the emulator, adb, or an Android image.
+public struct SdkPackage: Identifiable, Equatable, Sendable {
+    /// "emulator" or "system-images;android-36.1;google_apis;arm64-v8a"
+    public let id: String
+    public let title: String
+    public let version: String
+    public let bytes: Int64
+    let url: URL
+    let sha1: String
+    let licenseID: String
+
+    /// Where it goes in an SDK. The archive holds the last folder of this path.
+    var path: String { id.replacingOccurrences(of: ";", with: "/") }
+
+    public func isInstalled(in sdk: URL = Sdk.managed) -> Bool {
+        FileManager.default.fileExists(atPath: sdk.appendingPathComponent(path).path)
+    }
+}
+
+/// What Google offers, from the index its own tools read. Gawport passes nothing
+/// on itself: every file comes from Google to the user, under Google's terms.
+public struct SdkIndex: Sendable {
+    public let packages: [SdkPackage]
+    let licenses: [String: String]
+
+    static let base = URL(string: "https://dl.google.com/android/repository/")!
+
+    /// The terms of these packages, each text once.
+    public func terms(of packages: [SdkPackage]) -> String {
+        var seen = Set<String>()
+        return packages.map(\.licenseID).filter { seen.insert($0).inserted }.compactMap { licenses[$0] }
+            .joined(separator: "\n\n———\n\n")
+    }
+
+    public subscript(id: String) -> SdkPackage? { packages.first { $0.id == id } }
+
+    /// Everything a first instance needs that is not there yet.
+    public func missing() -> [SdkPackage] {
+        var ids: [String] = []
+        if EngineBinary.installed.first?.isSupported != true { ids.append("emulator") }
+        if Sdk.adb == nil { ids.append("platform-tools") }
+        if SystemImage.installed.isEmpty { ids.append(Engine.playImage) }
+        return ids.compactMap { self[$0] }
+    }
+
+    public var images: [SdkPackage] { packages.filter { SystemImage(id: $0.id) != nil } }
+
+    public static func fetch() async throws -> SdkIndex {
+        var packages: [SdkPackage] = [], licenses: [String: String] = [:]
+        for file in ["repository2-3.xml", "sys-img/google_apis_playstore/sys-img2-3.xml", "sys-img/google_apis/sys-img2-3.xml"] {
+            let url = base.appendingPathComponent(file)
+            let (data, response) = try await URLSession.shared.data(from: url)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+                throw GawportError.failed(tr("Google's download server did not answer. Try again later."))
+            }
+            let part = try parse(data, from: url.deletingLastPathComponent())
+            packages += part.packages
+            licenses.merge(part.licenses) { $1 }
+        }
+        return SdkIndex(packages: packages, licenses: licenses)
+    }
+
+    /// Reads the stable releases that run on Apple silicon.
+    public static func parse(_ data: Data, from folder: URL) throws -> SdkIndex {
+        let document = try XMLDocument(data: data, options: .nodeLoadExternalEntitiesNever)
+        func text(_ node: XMLNode, _ path: String) -> String? { try? node.nodes(forXPath: path).first?.stringValue }
+        var licenses: [String: String] = [:]
+        for node in try document.nodes(forXPath: "//*[local-name()='license']") {
+            if let id = (node as? XMLElement)?.attribute(forName: "id")?.stringValue { licenses[id] = node.stringValue }
+        }
+        let packages = try document.nodes(forXPath: "//*[local-name()='remotePackage']").compactMap { node -> SdkPackage? in
+            guard let id = (node as? XMLElement)?.attribute(forName: "path")?.stringValue,
+                  ["emulator", "platform-tools"].contains(id) || SystemImage(id: id).map({ $0.version >= [34] && !$0.kind.contains("tablet") }) == true,
+                  text(node, "channelRef/@ref") == "channel-0", let title = text(node, "display-name"),
+                  let license = text(node, "uses-license/@ref"),
+                  let archive = try? node.nodes(forXPath: """
+                  archives/archive[(not(host-os) or host-os='macosx') and (not(host-arch) or host-arch='aarch64')]/complete
+                  """).first,
+                  let size = text(archive, "size").flatMap(Int64.init), let sha1 = text(archive, "checksum"),
+                  let file = text(archive, "url"), !file.contains("/"), !file.contains("..") else { return nil }
+            let version = ["major", "minor", "micro"].compactMap { text(node, "revision/\($0)") }.joined(separator: ".")
+            return SdkPackage(id: id, title: title, version: version, bytes: size, url: folder.appendingPathComponent(file),
+                              sha1: sha1, licenseID: license)
+        }
+        return SdkIndex(packages: packages, licenses: licenses)
+    }
+}
+
+extension SystemImage {
+    /// "36.1" as [36, 1], for comparing. Previews have none.
+    var version: [Int] { release.split(separator: ".").map { Int($0) ?? 0 } }
+}
+
+private func >= (a: [Int], b: [Int]) -> Bool { !a.lexicographicallyPrecedes(b) }
+
+/// Downloads packages into Gawport's own SDK, next to Android Studio's if any.
+public enum SdkInstaller {
+    public enum Step: Equatable, Sendable {
+        case downloading(Int64)
+        case checking, unpacking
+    }
+
+    public static func install(_ package: SdkPackage, progress: @escaping @Sendable (Step) -> Void) async throws {
+        let fm = FileManager.default, target = Sdk.managed.appendingPathComponent(package.path)
+        let parent = target.deletingLastPathComponent()
+        try fm.createDirectory(at: parent, withIntermediateDirectories: true)
+        // The archive and what comes out of it, side by side for a moment.
+        let needed = package.bytes * 4
+        let free = try parent.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage ?? .max
+        guard free > needed else {
+            let size = ByteCountFormatter.string(fromByteCount: needed, countStyle: .file)
+            throw GawportError.failed(tr("\(package.title) needs \(size) of free space."))
+        }
+
+        let scratch = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: parent, create: true)
+        defer { try? fm.removeItem(at: scratch) }
+        let archive = scratch.appendingPathComponent("package.zip")
+        try await Download(package.url, to: archive) { progress(.downloading($0)) }.run()
+
+        progress(.checking)
+        guard try sha1(of: archive) == package.sha1 else {
+            throw GawportError.failed(tr("\(package.title) arrived damaged. Try again."))
+        }
+        progress(.unpacking)
+        let content = scratch.appendingPathComponent(target.lastPathComponent)
+        do { try unpack(archive, into: scratch) } catch {
+            throw GawportError.failed(tr("\(package.title) could not be unpacked: \(error.localizedDescription)"))
+        }
+        try Task.checkCancellation()
+        if fm.fileExists(atPath: target.path) {
+            // Its files are in use by every running instance.
+            guard EngineProcess.running().isEmpty else { throw GawportError.failed(tr("Stop all instances first, then update.")) }
+            _ = try fm.replaceItemAt(target, withItemAt: content)
+        } else {
+            try fm.moveItem(at: content, to: target)
+        }
+    }
+
+    /// `tar` goes by the index at the end of a ZIP. `ditto` reads from entry to
+    /// entry and gets lost in Google's images of more than 4 GB, where nothing
+    /// in front of the data says how long the trailer behind it is.
+    public static func unpack(_ archive: URL, into folder: URL) throws {
+        let result = try Shell.run(URL(fileURLWithPath: "/usr/bin/tar"), ["-xf", archive.path, "-C", folder.path])
+        guard result.ok else { throw GawportError.failed(result.combined) }
+    }
+
+    private static func sha1(of file: URL) throws -> String {
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+        var hash = Insecure.SHA1()
+        while let chunk = try handle.read(upToCount: 4 << 20), !chunk.isEmpty { hash.update(data: chunk) }
+        return hash.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+/// One file over HTTP. Goes on where it stopped when the connection drops,
+/// for which it has to come as it is: Google compresses some packages for
+/// whoever allows it, and nobody can start in the middle of that.
+private final class Download: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    private let url: URL, file: URL
+    private let progress: @Sendable (Int64) -> Void
+    private let lock = NSLock()
+    private var waiting: CheckedContinuation<Void, Error>?
+    private var task: URLSessionDownloadTask?
+    private var isCancelled = false
+
+    init(_ url: URL, to file: URL, progress: @escaping @Sendable (Int64) -> Void) {
+        (self.url, self.file, self.progress) = (url, file, progress)
+    }
+
+    func run() async throws {
+        let session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        var request = URLRequest(url: url)
+        request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        var rest: Data?, tries = 0
+        while true {
+            do {
+                return try await withTaskCancellationHandler {
+                    try await withCheckedThrowingContinuation { continuation in
+                        let task = rest.map(session.downloadTask(withResumeData:)) ?? session.downloadTask(with: request)
+                        let stop = lock.withLock {
+                            (waiting, self.task) = (continuation, task)
+                            return isCancelled
+                        }
+                        if stop { task.cancel() } else { task.resume() }
+                    }
+                } onCancel: {
+                    lock.withLock {
+                        isCancelled = true
+                        task?.cancel()
+                    }
+                }
+            } catch {
+                rest = (error as NSError).userInfo[NSURLSessionDownloadTaskResumeData] as? Data
+                tries += 1
+                if Task.isCancelled { throw CancellationError() }
+                // Without resume data it would start from zero over and over.
+                guard rest != nil, tries < 20 else { throw error }
+                try await Task.sleep(for: .seconds(min(tries * 2, 20)))
+            }
+        }
+    }
+
+    private func finish(_ result: Result<Void, Error>) {
+        lock.withLock {
+            waiting?.resume(with: result)
+            waiting = nil
+        }
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
+                    totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) { progress(totalBytesWritten) }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        // The file at `location` is gone once this returns.
+        guard (downloadTask.response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) == true else {
+            return finish(.failure(GawportError.failed(tr("Google's download server did not answer. Try again later."))))
+        }
+        finish(Result { try FileManager.default.moveItem(at: location, to: file) })
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let error { finish(.failure(error)) }
+    }
+}

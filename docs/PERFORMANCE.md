@@ -40,7 +40,7 @@ settings lift that; one alone does not:
 | 120 Hz display (`hw.lcd.vsync=120`) | 60 | |
 | 120 Hz display and `cmd game set --fps 120 <package>` | 115 to 120 | 120 FPS, p95 8.5 to 9 ms |
 
-Nemu sets both: the refresh rate is a hardware setting, and the player gives
+Gawport sets both: the refresh rate is a hardware setting, and the player gives
 each app that comes to the front the matching override. Load average was 5 and
 the window showed every pixel of the panel in the last row.
 
@@ -94,7 +94,7 @@ and stream at its natural aspect (576x259 for 1600x720).
 ```sh
 adb shell perfetto -o /data/misc/perfetto-traces/tune.pftrace -t 12s \
   sched gfx view am wm hal freq idle
-NEMU_STREAM_STATS=1 build/Nemu.app/Contents/MacOS/NemuApp --player <name>
+GAWPORT_STREAM_STATS=1 build/Gawport.app/Contents/MacOS/GawportApp --player <name>
 ```
 
 ## Vulkan workload + two-instance soak (2026-12-12)
@@ -117,7 +117,7 @@ Results:
 |---|---|
 | Vulkan stress | 255,705 submits / 2,045,640 dispatches over 900 s = **2,273 dispatch/s** sustained |
 | Same stress, single instance (earlier) | 2,774 dispatch/s → **−18%** with a second instance + game load |
-| Stream, Test | every 30 s sample served a frame (`nemuctl shot`), PNG 1.02 → 1.13 MB as the race animated |
+| Stream, Test | every 30 s sample served a frame (`gawport shot`), PNG 1.02 → 1.13 MB as the race animated |
 | Stream, EngineTest | served a static 772 KB frame each sample |
 | Engine processes | 0.64–0.88 CPU (ps); RSS swung 0.10–1.01 GB per engine (page cache/reclaim), no monotonic growth |
 | Host swap | 8.4 GB used at the start of the window, 8.0 GB at the end (system-wide, not engine-only) |
@@ -167,7 +167,7 @@ First real game-engine run over the guest Vulkan path, not a synthetic harness.
   streamed landscape 1600x720.
 - App: Godot **4.3-stable**, `godot-demo-projects` `3d/platformer` (branch 4.3),
   Forward Mobile renderer (Vulkan), debug export, arm64, 27 MB APK.
-- Launch: `nemuctl install Test platformer43.apk`, `nemuctl launch Test
+- Launch: `gawport install Test platformer43.apk`, `gawport launch Test
   org.godotengine.platformer3d`; FPS from an autoload printing
   `Engine.get_frames_per_second()` to logcat every 5 s.
 
@@ -242,7 +242,7 @@ Attempted to open a non-FIFO present mode end to end. Result: no effect,
 because the host Metal presenter is not in the app's swapchain path.
 
 - Patch: gfxstream host `VkDecoder` (the `vkCreateSwapchainKHR` case) overrode
-  `presentMode` to IMMEDIATE behind `NEMU_VK_PRESENT_MODE`, with a FIFO retry
+  `presentMode` to IMMEDIATE behind `GAWPORT_VK_PRESENT_MODE`, with a FIFO retry
   when the driver rejected it. Built into `libgfxstream_backend.dylib`; the
   marker string was present in the binary.
 - It never fired: `hardware/google/gfxstream/guest/vulkan_enc/func_table.cpp`

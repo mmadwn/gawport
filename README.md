@@ -1,10 +1,13 @@
-# Nemu
+# Gawport
 
-Android apps and games on a Mac, in windows of their own. Nemu runs Google's
+![SuperTuxKart running in a Gawport window](site/img/player.webp)
+
+Android apps and games on a Mac, in windows of their own. Gawport runs Google's
 Android Emulator without its interface, reads its frames from shared memory and
 draws them with Metal, and sends keyboard, mouse and gamepad back.
 
-It is a personal project. The measurements in `docs/PERFORMANCE.md` come from
+It is a personal project, with a [page of its own](https://mmadwn.github.io/gawport/).
+The measurements in `docs/PERFORMANCE.md` come from
 one machine (Apple M5, 16 GB, macOS 26.5.2).
 
 ## Install
@@ -12,15 +15,15 @@ one machine (Apple M5, 16 GB, macOS 26.5.2).
 You need a Mac with Apple silicon, macOS 13 or later, and about 12 GB of free
 space.
 
-1. Download the disk image from [Releases](https://github.com/mmadwn/nemu-mac/releases)
-   and drag Nemu into Applications.
-2. Open it. macOS says it cannot check the app, because Nemu is not signed with
+1. [Download Gawport](https://github.com/mmadwn/gawport/releases/latest/download/Gawport.dmg)
+   (15 MB), open the disk image and drag Gawport into Applications.
+2. Open it. macOS says it cannot check the app, because Gawport is not signed with
    a paid Apple developer account. Click Done, then open System Settings ›
    Privacy & Security and click Open Anyway. You do this once.
-3. Nemu shows Google's terms and downloads the emulator and an Android image
+3. Gawport shows Google's terms and downloads the emulator and an Android image
    (about 2.4 GB) straight from Google. No terminal, Java or Android Studio.
 
-Nemu keeps these in its own folder and leaves an Android Studio on the same Mac
+Gawport keeps these in its own folder and leaves an Android Studio on the same Mac
 alone. If you already have an SDK, it uses what is there.
 
 ## What it does
@@ -45,11 +48,11 @@ alone. If you already have an SDK, it uses what is there.
   shake, the Mac's camera and microphone, and root for adb on images without the
   Play Store.
 - English and Indonesian. Everything that is not interactive is also in
-  `nemuctl`.
+  `gawport`.
 
 What it does not:
 
-- Run every game. Some refuse emulators, and Nemu does not hide that it is one.
+- Run every game. Some refuse emulators, and Gawport does not hide that it is one.
 - Go faster than the instance's refresh rate: 60, 90 or 120.
 - Run Godot 4.7 games before macOS 26: their shaders need more samplers than
   MoltenVK has (godotengine/godot#123421).
@@ -61,7 +64,7 @@ What it does not:
 You need a Swift 6.2 toolchain. The Xcode Command Line Tools are enough.
 
 ```sh
-./scripts/make-app.sh        # release build, assembles build/Nemu.app
+./scripts/make-app.sh        # release build, assembles build/Gawport.app
 ./scripts/check.sh           # the merge gate: tests, app bundle, signature
 ./scripts/make-dmg.sh        # the disk image for a release
 ```
@@ -69,21 +72,21 @@ You need a Swift 6.2 toolchain. The Xcode Command Line Tools are enough.
 `make-app.sh` puts the CLI into the bundle:
 
 ```sh
-alias nemuctl=$PWD/build/Nemu.app/Contents/MacOS/nemuctl
-nemuctl setup                # what is missing, and Google's terms
-nemuctl create Pixel --device pixel_9 --profile high
-nemuctl boot Pixel --wait
-nemuctl install Pixel game.xapk
+alias gawport=$PWD/build/Gawport.app/Contents/MacOS/gawport
+gawport setup                # what is missing, and Google's terms
+gawport create Pixel --device pixel_9 --profile high
+gawport boot Pixel --wait
+gawport install Pixel game.xapk
 ```
 
-Run `nemuctl` without arguments for the full list. State lives in
-`~/Library/Application Support/Nemu/`, logs in `~/Library/Logs/Nemu/`.
+Run `gawport` without arguments for the full list. State lives in
+`~/Library/Application Support/Gawport/`, logs in `~/Library/Logs/Gawport/`.
 
 ## The engine
 
-Nemu runs Google's Android Emulator, the newest version it finds in its own
+Gawport runs Google's Android Emulator, the newest version it finds in its own
 folder, in `ANDROID_SDK_ROOT` or `ANDROID_HOME`, or in Android Studio's SDK.
-Settings (⌘,) or `nemuctl engine` shows which one is in use and lets you pick
+Settings (⌘,) or `gawport engine` shows which one is in use and lets you pick
 another, including a local build. Versions before 37.2.12 are refused because
 they can crash while streaming on Apple silicon.
 
@@ -93,45 +96,41 @@ the fork is retired; its build scripts are kept in `tools/engine-fork/`.
 ## How it works
 
 ```
-NemuApp (GUI) ─────┐
-                   ├── NemuCore ── spawns emulator / qemu-system-aarch64 (gRPC + token)
-nemuctl (CLI) ─────┘                    │
-                                        │ gRPC: EmulatorController
-NemuGRPC ── streamScreenshot (MMAP) ────┘
+GawportApp (GUI) ──┐
+                   ├── GawportCore ── spawns emulator / qemu-system-aarch64 (gRPC + token)
+gawport (CLI) ─────┘                       │
+                                           │ gRPC: EmulatorController
+GawportGRPC ── streamScreenshot (MMAP) ────┘
    │
    └── shared mmap region ── MTLBuffer(bytesNoCopy) ── Metal texture ── CAMetalLayer
 ```
 
-- `NemuCore` owns instances and their AVD files, the engine process and its boot
+- `GawportCore` owns instances and their AVD files, the engine process and its boot
   lifecycle, downloads from Google, and the on-disk paths.
-- `NemuGRPC` is the emulator-controller client. It asks for frames with the
+- `GawportGRPC` is the emulator-controller client. It asks for frames with the
   MMAP transport, so the engine writes pixels into a region the client mapped,
   and the player wraps that region in an `MTLBuffer` without a copy. When the
-  row stride is not aligned, or `NEMU_NO_MMAP` is set, it falls back to
+  row stride is not aligned, or `GAWPORT_NO_MMAP` is set, it falls back to
   uploading the protobuf payload.
-- `NemuInput` turns mouse and keyboard into touches and keys, with or without a
-  keymap; `DisplayGeometry` in `NemuCore` maps both to the guest's panel.
-- `nemuctl` and `NemuApp` share `NemuCore`, so the GUI picks up instances the
+- `GawportInput` turns mouse and keyboard into touches and keys, with or without a
+  keymap; `DisplayGeometry` in `GawportCore` maps both to the guest's panel.
+- `gawport` and `GawportApp` share `GawportCore`, so the GUI picks up instances the
   CLI boots or stops.
 - `tools/gpu-offbench/` holds the offscreen GPU benchmarks behind the numbers in
   `docs/PERFORMANCE.md`.
 
-Useful environment variables: `NEMU_STREAM_STATS=1` logs FPS and frame-time
-percentiles every second, `NEMU_NO_AUDIO=1` and `NEMU_NO_SNAPSHOT=1` turn those
+Useful environment variables: `GAWPORT_STREAM_STATS=1` logs FPS and frame-time
+percentiles every second, `GAWPORT_NO_AUDIO=1` and `GAWPORT_NO_SNAPSHOT=1` turn those
 off.
-
-## Related
-
-- `docs/MUMU-FLOW.md`: notes comparing Nemu's launch flow with MuMu Player Pro.
 
 ## License
 
-Nemu is released under the MIT License; see [LICENSE](LICENSE).
+Gawport is released under the MIT License; see [LICENSE](LICENSE).
 
 Two parts of the repository come from other projects and keep their own
 licenses:
 
-- `Sources/NemuGRPC/Generated/` is generated from the Android emulator's
+- `Sources/GawportGRPC/Generated/` is generated from the Android emulator's
   `emulator_controller.proto` (Copyright The Android Open Source Project) and
   stays under the Apache License 2.0, as its header states.
 - `tools/engine-fork/` modifies files in the AOSP emulator, gfxstream and a

@@ -2,7 +2,7 @@
 import AppKit
 
 let out = URL(fileURLWithPath: CommandLine.arguments[1])
-let set = FileManager.default.temporaryDirectory.appendingPathComponent("Nemu.iconset")
+let set = FileManager.default.temporaryDirectory.appendingPathComponent("Gawport.iconset")
 try? FileManager.default.removeItem(at: set)
 try FileManager.default.createDirectory(at: set, withIntermediateDirectories: true)
 

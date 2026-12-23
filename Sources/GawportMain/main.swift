@@ -1,0 +1,3 @@
+import GawportApp
+
+GawportApp.main()
