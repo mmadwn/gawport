@@ -46,6 +46,13 @@ extension NSView {
 extension NSWindow {
     var frameView: NSView { contentView?.superview ?? contentView! }
 
+    /// Types into a field the way a keyboard does.
+    func type(_ text: String, into kind: (some NSTextField).Type) {
+        guard let field = frameView.find(kind) else { return }
+        field.stringValue = text
+        field.sendAction(field.action, to: field.target)
+    }
+
     /// Picks a segment the way a click does.
     func pick(segment: Int) {
         guard let tabs = frameView.find(NSSegmentedControl.self) else { return }

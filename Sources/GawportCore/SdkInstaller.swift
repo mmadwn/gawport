@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import os
 
 /// One thing Google offers for download: the emulator, adb, or an Android image.
 public struct SdkPackage: Identifiable, Equatable, Sendable {
@@ -100,15 +101,33 @@ private func >= (a: [Int], b: [Int]) -> Bool { !a.lexicographicallyPrecedes(b) }
 public enum SdkInstaller {
     public enum Step: Equatable, Sendable {
         case downloading(Int64)
+        /// The connection is lost. The download goes on by itself once it is back.
+        case waiting(Int64)
         case checking, unpacking
+    }
+
+    /// An archive and what comes out of it lie side by side for a moment.
+    public static func space(for packages: [SdkPackage]) -> Int64 { packages.map(\.bytes).reduce(0, +) * 4 }
+
+    /// The space these need when this Mac has less, and what it has.
+    public static func shortage(for packages: [SdkPackage]) -> (needed: Int64, free: Int64)? {
+        let home = FileManager.default.homeDirectoryForCurrentUser, needed = space(for: packages)
+        let free = (try? home.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage ?? .max
+        return free > needed ? nil : (needed, free)
+    }
+
+    /// Whether an error means that the Mac did not reach Google.
+    public static func isOffline(_ error: Error) -> Bool {
+        let lost: [URLError.Code] = [.notConnectedToInternet, .networkConnectionLost, .cannotFindHost, .cannotConnectToHost,
+                                     .dnsLookupFailed, .timedOut, .dataNotAllowed, .internationalRoamingOff]
+        return (error as? URLError).map { lost.contains($0.code) } ?? false
     }
 
     public static func install(_ package: SdkPackage, progress: @escaping @Sendable (Step) -> Void) async throws {
         let fm = FileManager.default, target = Sdk.managed.appendingPathComponent(package.path)
         let parent = target.deletingLastPathComponent()
         try fm.createDirectory(at: parent, withIntermediateDirectories: true)
-        // The archive and what comes out of it, side by side for a moment.
-        let needed = package.bytes * 4
+        let needed = space(for: [package])
         let free = try parent.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage ?? .max
         guard free > needed else {
             let size = ByteCountFormatter.string(fromByteCount: needed, countStyle: .file)
@@ -118,7 +137,7 @@ public enum SdkInstaller {
         let scratch = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: parent, create: true)
         defer { try? fm.removeItem(at: scratch) }
         let archive = scratch.appendingPathComponent("package.zip")
-        try await Download(package.url, to: archive) { progress(.downloading($0)) }.run()
+        try await Download(package.url, to: archive, progress: progress).run()
 
         progress(.checking)
         guard try sha1(of: archive) == package.sha1 else {
@@ -161,13 +180,17 @@ public enum SdkInstaller {
 /// whoever allows it, and nobody can start in the middle of that.
 private final class Download: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     private let url: URL, file: URL
-    private let progress: @Sendable (Int64) -> Void
+    private let progress: @Sendable (SdkInstaller.Step) -> Void
     private let lock = NSLock()
     private var waiting: CheckedContinuation<Void, Error>?
     private var task: URLSessionDownloadTask?
     private var isCancelled = false
+    private var bytes: Int64 = 0
+    /// What is left of downloads that were cancelled or given up, so that the next try goes on there.
+    private static let unfinished = OSAllocatedUnfairLock<[URL: Data]>(initialState: [:])
+    private static func keep(_ rest: Data?, of url: URL) { unfinished.withLock { $0[url] = rest } }
 
-    init(_ url: URL, to file: URL, progress: @escaping @Sendable (Int64) -> Void) {
+    init(_ url: URL, to file: URL, progress: @escaping @Sendable (SdkInstaller.Step) -> Void) {
         (self.url, self.file, self.progress) = (url, file, progress)
     }
 
@@ -176,7 +199,7 @@ private final class Download: NSObject, URLSessionDownloadDelegate, @unchecked S
         defer { session.finishTasksAndInvalidate() }
         var request = URLRequest(url: url)
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
-        var rest: Data?, tries = 0
+        var rest = Self.unfinished.withLock { $0.removeValue(forKey: url) }, isOld = rest != nil, tries = 0
         while true {
             do {
                 return try await withTaskCancellationHandler {
@@ -191,16 +214,28 @@ private final class Download: NSObject, URLSessionDownloadDelegate, @unchecked S
                 } onCancel: {
                     lock.withLock {
                         isCancelled = true
-                        task?.cancel()
+                        task?.cancel { [url] rest in Self.keep(rest, of: url) }
                     }
                 }
             } catch {
-                rest = (error as NSError).userInfo[NSURLSessionDownloadTaskResumeData] as? Data
-                tries += 1
                 if Task.isCancelled { throw CancellationError() }
+                let isOffline = SdkInstaller.isOffline(error)
+                rest = (error as NSError).userInfo[NSURLSessionDownloadTaskResumeData] as? Data ?? (isOffline ? rest : nil)
+                // The file behind an earlier try may be gone by now, and then it starts over, once.
+                let startsOver = isOld && rest == nil
+                isOld = false
+                if startsOver { continue }
+                tries += 1
                 // Without resume data it would start from zero over and over.
-                guard rest != nil, tries < 20 else { throw error }
-                try await Task.sleep(for: .seconds(min(tries * 2, 20)))
+                guard rest != nil, tries < 20 else {
+                    Self.keep(rest, of: url)
+                    throw error
+                }
+                progress(.waiting(lock.withLock { bytes }))
+                do { try await Task.sleep(for: .seconds(min(tries * 2, 20))) } catch {
+                    Self.keep(rest, of: url)
+                    throw error
+                }
             }
         }
     }
@@ -213,7 +248,10 @@ private final class Download: NSObject, URLSessionDownloadDelegate, @unchecked S
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
-                    totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) { progress(totalBytesWritten) }
+                    totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        lock.withLock { bytes = totalBytesWritten }
+        progress(.downloading(totalBytesWritten))
+    }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
         // The file at `location` is gone once this returns.

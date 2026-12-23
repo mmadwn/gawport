@@ -5,16 +5,9 @@ struct MainView: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        NavigationSplitView {
-            Sidebar().navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 340)
-        } detail: {
-            if model.needsSetup {
-                ScrollView { SetupView(setup: model.setup) { model.setupFinished() }.padding(32) }.frame(maxWidth: .infinity)
-            } else if let instance = model.selected {
-                InstanceDetail(instance: instance, state: model.state(of: instance))
-            } else {
-                EmptyDetail()
-            }
+        Group {
+            // Nothing to pick from yet, so there is no sidebar.
+            if model.needsSetup { FirstRunView(setup: model.setup) } else { devices }
         }
         .sheet(item: $model.sheet) { sheet in
             switch sheet {
@@ -26,11 +19,11 @@ struct MainView: View {
                 }
             case .clone(let instance):
                 NameForm(title: tr("Duplicate \(instance.name)"), label: tr("Name"), action: tr("Duplicate"),
-                         note: tr("The copy has the same apps and accounts. Snapshots are not copied."),
+                         note: tr("The copy has the same apps and accounts, but no snapshots."),
                          text: tr("\(instance.name) copy")) { model.clone(instance, named: $0) }
             case .saveSnapshot(let instance):
                 NameForm(title: tr("Save a snapshot of \(instance.name)"), label: tr("Snapshot name"), action: tr("Save"),
-                         note: tr("Letters, digits, dots, dashes and underscores. You can boot from it later.")) {
+                         note: tr("Use letters, digits, dots, dashes and underscores. You can start the device from it later.")) {
                     model.saveSnapshot(of: instance, name: try Engine.validateSnapshotName($0))
                 }
             }
@@ -41,6 +34,23 @@ struct MainView: View {
         .alert(model.problem?.title ?? "", isPresented: hasProblem, presenting: model.problem) { _ in
             Button("OK") {}
         } message: { Text($0.message) }
+    }
+
+    private var devices: some View {
+        NavigationSplitView {
+            Sidebar().navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 340)
+        } detail: {
+            Group {
+                if let instance = model.selected {
+                    InstanceDetail(instance: instance, state: model.state(of: instance))
+                } else {
+                    NoDevices()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(.stage)
+            .toolbarBackground(.hidden, for: .windowToolbar)
+        }
     }
 
     private var isConfirming: Binding<Bool> {
@@ -72,37 +82,42 @@ private extension AppModel.Confirmation {
     var title: String {
         switch self {
         case .delete(let instance): return tr("Delete \(instance.name)?")
-        case .forceStop(let instance): return tr("Force stop \(instance.name)?")
+        case .forceStop(let instance): return tr("Force \(instance.name) to stop?")
         case .deleteSnapshot(_, let name): return tr("Delete snapshot \(name)?")
-        case .uninstall(let instance, let app): return tr("Uninstall \(app) from \(instance.name)?")
-        case .emptyTrash: return tr("Permanently delete Gawport's items in the Trash?")
+        case .uninstall(let instance, let app): return tr("Uninstall \(app.name) from \(instance.name)?")
+        case .emptyTrash: return tr("Permanently delete the devices in the Trash?")
         }
     }
 
     var message: String {
         switch self {
         case .delete:
-            return tr("Its disk moves to the Trash and stays there until you empty it.")
+            return tr("Its apps, accounts and saved games go to the Trash with it. You can undo this for one minute.")
         case .forceStop:
-            return tr("The engine is killed without saving, so the next boot is a cold boot. Named snapshots are kept.")
-        case .deleteSnapshot: return tr("Its saved state is removed permanently.")
-        case .uninstall: return tr("The app's data in this instance is removed with it.")
-        case .emptyTrash: return tr("The disks of deleted instances cannot be restored after this. Other files stay.")
+            return tr("Whatever is open on it and not saved is lost. Its apps, accounts and snapshots stay.")
+        case .deleteSnapshot: return tr("The device itself stays as it is. You cannot undo this.")
+        case .uninstall: return tr("What the app has saved on this device is deleted with it. You cannot undo this.")
+        case .emptyTrash: return tr("Their apps, accounts and saved games cannot be restored after this. Everything else in the Trash stays.")
         }
     }
 }
 
-private struct EmptyDetail: View {
+private struct NoDevices: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "iphone.gen3").font(.system(size: 40, weight: .light)).foregroundStyle(.secondary)
-            Text("No instances yet").font(.title2)
-            Text("An instance is one Android phone with its own apps and storage.").foregroundStyle(.secondary)
-            Button("New Instance…") { model.sheet = .create }.controlSize(.large).keyboardShortcut(.defaultAction)
+        VStack(spacing: 0) {
+            Port(state: .stopped, size: CGSize(width: 340, height: 26))
+                .accessibilityHidden(true)
+            Text("No devices yet").font(.screenTitle).padding(.top, 32)
+            Text("A device is an Android phone or tablet in a window on your Mac, with its own apps and accounts.")
+                .foregroundStyle(.quiet).multilineTextAlignment(.center).frame(maxWidth: 340).padding(.top, 8)
+            Button("New Device…") { model.sheet = .create }
+                .primaryAction().controlSize(.large).keyboardShortcut(.defaultAction).padding(.top, 24)
         }
+        .padding(28)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .navigationTitle("Gawport")
     }
 }
 
@@ -111,10 +126,9 @@ private struct Sidebar: View {
 
     var body: some View {
         List(selection: Binding { model.selection } set: { if $0 != nil { model.selection = $0 } }) {
-            Section("Instances") {
+            Section("Devices") {
                 ForEach(model.instances) { instance in
-                    InstanceRowView(instance: instance, state: model.state(of: instance),
-                                    isBusy: model.isBusy(instance))
+                    DeviceRow(instance: instance, picture: model.state(of: instance).picture, port: model.port(of: instance), word: model.word(for: instance))
                         .contextMenu { InstanceActions(model: model, instance: instance) }
                 }
             }
@@ -123,7 +137,7 @@ private struct Sidebar: View {
             if model.isRestoring {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("Restoring backup…")
+                    Text("Restoring a backup…")
                 }
                 .padding(10)
             } else if let record = model.deleted {
@@ -138,42 +152,60 @@ private struct Sidebar: View {
             }
         }
         .toolbar {
-            Button { model.sheet = .create } label: { Label("New Instance", systemImage: "plus") }
-                .help("New instance").disabled(model.needsSetup)
+            Button { model.sheet = .create } label: { Label("New Device", systemImage: "plus") }
+                .help("New device")
         }
     }
 }
 
-private struct InstanceRowView: View {
+private struct DeviceRow: View {
     let instance: Instance
-    let state: AppModel.Live
-    let isBusy: Bool
+    let picture: ScreenPicture?
+    let port: PortState
+    let word: String
 
     var body: some View {
-        HStack(spacing: 10) {
-            StatusDot(state: state, isBusy: isBusy)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(instance.name).fontWeight(.medium).lineLimit(1)
-                Text(verbatim: "\(instance.width)×\(instance.height) · " + tr("\(instance.cores) cores") + " · \(instance.memoryMB) MB")
-                    .font(.caption).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+        HStack(spacing: 8) {
+            DeviceScreen(panel: picture?.image.size ?? instance.panel, picture: picture?.small, light: ScreenLight(port))
+                .frame(width: 36, height: 36)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(instance.name).lineLimit(1)
+                status.font(.callout).lineLimit(1)
             }
+            Spacer(minLength: 4)
+            Port(state: port).accessibilityHidden(true)
         }
         .padding(.vertical, 4)
+        .help(instance.name)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private var status: some View {
+        if #available(macOS 14, *) {
+            OnSelection { Text(word).foregroundStyle($0 ? .white : .quiet) }
+        } else {
+            Text(word).foregroundStyle(.secondary)
+        }
     }
 }
 
-/// Color carries the state, and the tooltip and VoiceOver say it in words.
-struct StatusDot: View {
-    let state: AppModel.Live
-    let isBusy: Bool
+extension Instance {
+    var panel: CGSize { CGSize(width: width, height: height) }
+}
 
-    private var look: (Color, String) {
-        if isBusy || [.spawning, .booting].contains(state.life.phase) && state.isRunning { return (.orange, tr("Busy")) }
-        if state.isRunning { return (.green, tr("Running")) }
-        return state.life.phase == .failed ? (.red, tr("Failed")) : (.secondary.opacity(0.5), tr("Stopped"))
-    }
-
-    var body: some View {
-        Circle().fill(look.0).frame(width: 8, height: 8).help(look.1).accessibilityLabel(look.1)
+extension AppModel {
+    /// The state of a device in one word.
+    func word(for instance: Instance) -> String {
+        let life = state(of: instance).life
+        switch port(of: instance) {
+        case .running: return tr("Running")
+        case .filling: return tr("Starting")
+        case .failed: return life.failure?.kind == .adbUnavailable && state(of: instance).isRunning ? tr("Needs your permission") : tr("Did not start")
+        case .stopped:
+            if operations[instance.id]?.kind == .stop || life.phase == .stopping { return tr("Stopping") }
+            return life.milestones.spawnedAt == nil ? tr("New") : tr("Stopped")
+        }
     }
 }

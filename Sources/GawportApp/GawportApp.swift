@@ -49,15 +49,15 @@ private struct GawportCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("New Instance…") { model.sheet = .create }.keyboardShortcut("n").disabled(model.needsSetup)
+            Button("New Device…") { model.sheet = .create }.keyboardShortcut("n").disabled(model.needsSetup)
             Button("Restore from Backup…") { model.chooseBackupToRestore() }.disabled(model.isRestoring || model.needsSetup)
         }
-        CommandMenu("Instance") {
+        CommandMenu("Device") {
             if let instance = model.selected {
                 InstanceActions(model: model, instance: instance)
             }
             Divider()
-            Button("Empty Gawport Items from Trash…") { model.confirmation = .emptyTrash }
+            Button("Empty Deleted Devices from Trash…") { model.confirmation = .emptyTrash }
         }
         CommandGroup(before: .toolbar) {
             Button("Edit Game Controls") { model.currentPlayer?.toggleControlsEditor() }.keyboardShortcut("k")

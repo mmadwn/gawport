@@ -25,7 +25,7 @@ enum Samples {
     // MARK: Apps
 
     static let apps = [
-        app("Blocks", "org.example.puzzle.blocks"), app("Camera", "com.example.camera", isSystem: true), app("Chess", "com.example.chess"),
+        app("Blocks", "org.example.puzzle.blocks", isGame: true), app("Camera", "com.example.camera", isSystem: true), app("Chess", "com.example.chess"),
         app("Files", "com.example.files", isSystem: true), app("Notes", "org.example.notes"), app("Phone", "com.example.phone", isSystem: true),
         app("Podcasts", "org.example.podcasts"), app("Racing Dash", "org.example.racing.dash"), app("Settings", "com.example.settings", isSystem: true),
         app("Somegame", "com.example.verylongpublisher.somegame.global"),
@@ -44,8 +44,8 @@ enum Samples {
     }
 
     /// Without a version there is no icon either, as with an app the guest helper could not read.
-    private static func app(_ name: String, _ package: String, version: String = "1", isSystem: Bool = false) -> GuestApp {
-        GuestApp(package: package, name: name, version: version, isSystem: isSystem)
+    private static func app(_ name: String, _ package: String, version: String = "1", isSystem: Bool = false, isGame: Bool = false) -> GuestApp {
+        GuestApp(package: package, name: name, version: version, isSystem: isSystem, isGame: isGame)
     }
 
     /// Leaves the apps where `GuestApps` keeps them once a device has listed its own.
@@ -59,25 +59,34 @@ enum Samples {
 
     // MARK: States
 
-    static func life(_ phase: InstancePhase, spawned: TimeInterval = 26, engineReady: TimeInterval? = 2, failure: LaunchFailure? = nil) -> LifecycleSnapshot {
-        let start = Date(timeIntervalSinceNow: -spawned)
+    /// Half a second more, so that a second passes at the same place in every picture.
+    static func life(_ phase: InstancePhase, spawned: TimeInterval = 26, engineReady: TimeInterval? = 2, adbReady: TimeInterval? = 9,
+                     usual: Double? = 26, failure: LaunchFailure? = nil) -> LifecycleSnapshot {
+        let start = Date(timeIntervalSinceNow: -spawned - 0.5)
         return LifecycleSnapshot(avd: "", phase: phase, milestones: BootMilestones(
-            spawnedAt: start, grpcReadyAt: engineReady.map { start.addingTimeInterval($0) },
-            bootCompletedAt: phase == .ready ? start.addingTimeInterval(26) : nil), failure: failure)
+            spawnedAt: start, grpcReadyAt: engineReady.map { start.addingTimeInterval($0) }, adbReadyAt: adbReady.map { start.addingTimeInterval($0) },
+            bootCompletedAt: phase == .ready ? start.addingTimeInterval(26) : nil), failure: failure, starts: usual.map { [$0] })
     }
 
     /// The apps are on disk too, with their names and icons.
     static func running(_ device: Instance, _ picture: NSImage, _ apps: [GuestApp] = apps) -> AppModel.Live {
         keep(apps, of: device)
-        return .init(isRunning: true, life: life(.ready), apps: apps.filter { !$0.isSystem }.map(\.package), preview: picture.tiffRepresentation)
+        return .init(isRunning: true, life: life(.ready), picture: shot(picture))
     }
 
-    static let starting = AppModel.Live(isRunning: true, life: life(.booting, spawned: 9))
-    static let stopped = AppModel.Live(life: life(.stopped))
-    static let failed = AppModel.Live(life: life(.failed, failure: LaunchFailure(kind: .engineExited, message: """
-        The engine ended with code 134. dyld: Library not loaded: @rpath/libsomething_with_a_long_name.dylib, referenced from \
-        qemu-system-aarch64-headless, tried in every folder that it knows, and also in the ones it does not. Reason: image not found.
-        """)))
+    static func starting(_ picture: NSImage? = home720) -> AppModel.Live { .init(isRunning: true, life: life(.booting, spawned: 12), picture: shot(picture)) }
+    static func stopped(_ picture: NSImage? = home720) -> AppModel.Live { .init(life: life(.stopped), picture: shot(picture)) }
+    /// Named and shaped, and that is all.
+    static let new = AppModel.Live(life: LifecycleSnapshot(avd: "", phase: .stopped, milestones: BootMilestones()))
+
+    static func failed(_ kind: LaunchFailure.Kind = .engineExited, _ picture: NSImage? = home720) -> AppModel.Live {
+        .init(isRunning: kind == .adbUnavailable, life: life(.failed, failure: LaunchFailure(kind: kind, message: """
+            The engine ended with code 134. dyld: Library not loaded: @rpath/libsomething_with_a_long_name.dylib, referenced from \
+            qemu-system-aarch64-headless, tried in every folder that it knows, and also in the ones it does not. Reason: image not found.
+            """)), picture: shot(picture))
+    }
+
+    private static func shot(_ picture: NSImage?) -> ScreenPicture? { picture?.tiffRepresentation.flatMap(ScreenPicture.init) }
 
     // MARK: Disk
 

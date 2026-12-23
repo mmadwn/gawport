@@ -9,24 +9,39 @@ final class Setup: ObservableObject {
         /// Waiting for a yes to the terms.
         case ready
         case installing(String, SdkInstaller.Step)
-        case failed(String)
+        case failed(Failure)
         case done
+    }
+
+    enum Failure: Equatable {
+        case offline
+        case full(needed: Int64, free: Int64)
+        case other(String)
+
+        init(_ error: Error) { self = SdkInstaller.isOffline(error) ? .offline : .other(error.localizedDescription) }
     }
 
     @Published private(set) var phase = Phase.loading
     @Published private(set) var packages: [SdkPackage] = []
-    @Published private(set) var index: SdkIndex?
+    /// Of all packages, what has arrived. Never an estimate.
+    @Published private(set) var arrived: Int64 = 0
     private(set) var terms = ""
+    private(set) var pace = Pace()
+    /// Packages that need no second download when a later one fails.
+    private var finished = Set<String>()
+    private var reported = Date.distantPast
     private var work: Task<Void, Never>?
 
     init() {}
 
     /// Shows this and downloads nothing, for pictures of the view.
-    init(showing phase: Phase, packages: [SdkPackage] = [], terms: String = "") {
-        (self.phase, self.packages, self.terms) = (phase, packages, terms)
+    init(showing phase: Phase, packages: [SdkPackage] = [], arrived: Int64 = 0, pace: Pace = Pace(), terms: String = "") {
+        (self.phase, self.packages, self.arrived, self.pace, self.terms) = (phase, packages, arrived, pace, terms)
     }
 
     var bytes: Int64 { packages.map(\.bytes).reduce(0, +) }
+    var progress: Double { bytes > 0 ? Double(arrived) / Double(bytes) : 0 }
+    var secondsLeft: Double? { pace.seconds(for: bytes - arrived) }
 
     /// Looks up what is missing, or the packages with these ids.
     func load(_ ids: [String]? = nil) {
@@ -34,151 +49,252 @@ final class Setup: ObservableObject {
         Task {
             do {
                 let index = try await SdkIndex.fetch()
-                self.index = index
                 packages = ids?.compactMap { index[$0] } ?? index.missing()
                 terms = index.terms(of: packages)
                 phase = packages.isEmpty ? .done : .ready
-            } catch { phase = .failed(error.localizedDescription) }
+            } catch { phase = .failed(Failure(error)) }
         }
     }
 
+    /// Downloads what is not there yet, also after a failure.
     func install() {
-        let packages = packages
+        let left = packages.filter { !finished.contains($0.id) }
+        // Said before the download, not after most of it.
+        if let short = SdkInstaller.shortage(for: left) { return phase = .failed(.full(needed: short.needed, free: short.free)) }
+        guard let first = left.first else { return phase = .done }
+        // At once, so that a second click does not start a second download.
+        report(first, .downloading(0))
         work = Task {
             do {
-                for package in packages where !package.isInstalled() || package.id == "emulator" {
-                    phase = .installing(package.id, .downloading(0))
-                    try await SdkInstaller.install(package) { step in
-                        Task { @MainActor [weak self] in
-                            // Late reports of a package that is done are not news.
-                            if case .installing(package.id, _) = self?.phase { self?.phase = .installing(package.id, step) }
-                        }
-                    }
+                for package in left {
+                    report(package, .downloading(0))
+                    try await SdkInstaller.install(package) { step in Task { @MainActor [weak self] in self?.late(package, step) } }
+                    finished.insert(package.id)
                 }
                 phase = .done
             } catch is CancellationError {
                 phase = .ready
-            } catch { phase = .failed(error.localizedDescription) }
+            } catch { phase = .failed(Failure(error)) }
         }
     }
 
     func cancel() { work?.cancel() }
+
+    func retry(_ ids: [String]? = nil) { packages.isEmpty ? load(ids) : install() }
+
+    /// Reports take a moment to get here, and those of a package that is done are not news.
+    private func late(_ package: SdkPackage, _ step: SdkInstaller.Step) {
+        if case .installing(package.id, _) = phase { report(package, step) }
+    }
+
+    func report(_ package: SdkPackage, _ step: SdkInstaller.Step) {
+        let before = packages.filter { finished.contains($0.id) }.map(\.bytes).reduce(0, +)
+        let part: Int64
+        switch step {
+        case .downloading(let bytes):
+            part = bytes
+            pace.add(before + bytes)
+            // Hundreds of these come in a second.
+            if case .installing(package.id, .downloading) = phase, bytes < package.bytes, -reported.timeIntervalSinceNow < 0.25 { return }
+            reported = Date()
+        case .waiting(let bytes):
+            part = bytes
+            pace = Pace()
+        case .checking, .unpacking: part = package.bytes
+        }
+        arrived = before + part
+        phase = .installing(package.id, step)
+    }
 }
 
-/// What a new user sees first: what is needed, from whom, on which terms.
+/// How fast a download has been in the last seconds.
+struct Pace {
+    private var marks: [(at: Date, bytes: Int64)] = []
+
+    mutating func add(_ bytes: Int64, at now: Date = Date()) {
+        if let last = marks.last, now.timeIntervalSince(last.at) < 1 { return }
+        marks.append((now, bytes))
+        marks.removeAll { now.timeIntervalSince($0.at) > 20 }
+    }
+
+    /// Nil as long as it would be a guess.
+    func seconds(for rest: Int64) -> Double? {
+        guard let first = marks.first, let last = marks.last, last.bytes > first.bytes else { return nil }
+        let span = last.at.timeIntervalSince(first.at)
+        return span < 4 ? nil : Double(rest) * span / Double(last.bytes - first.bytes)
+    }
+}
+
+/// Google's terms and the yes that Google asks for, then the download.
+struct Agreement: View {
+    @ObservedObject var setup: Setup
+    @State private var isAccepted = false
+    @State private var showsTerms = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Android comes straight from Google, under Google's terms.").fixedSize(horizontal: false, vertical: true)
+                Button("Read Google's Terms") { showsTerms = true }.buttonStyle(.link)
+                Toggle("I have read Google's terms and accept them", isOn: $isAccepted).padding(.top, 4)
+            }
+            Button("Download") { setup.install() }.primaryAction().controlSize(.large).keyboardShortcut(.defaultAction).disabled(!isAccepted)
+            HStack(spacing: 6) {
+                Text("\(size(setup.bytes)) to download, \(size(SdkInstaller.space(for: setup.packages))) of free space needed").foregroundStyle(.quiet).monospacedDigit()
+                PackageDetails(setup: setup)
+            }
+        }
+        .sheet(isPresented: $showsTerms) { TermsSheet(terms: setup.terms) }
+    }
+}
+
+struct TermsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let terms: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Google's Terms").font(.screenTitle).padding(20)
+            Divider()
+            ScrollView {
+                Text(verbatim: terms).textSelection(.enabled).frame(maxWidth: 560, alignment: .leading).padding(20).frame(maxWidth: .infinity)
+            }
+            Divider()
+            HStack {
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+            .padding(16)
+        }
+        .frame(width: 620, height: 520)
+    }
+}
+
+/// The three packages, for those who want to know.
+struct PackageDetails: View {
+    @ObservedObject var setup: Setup
+    @State private var isShown = false
+
+    var body: some View {
+        Button { isShown.toggle() } label: { Label("Details", systemImage: "info.circle") }
+            .labelStyle(.iconOnly).buttonStyle(.borderless).help("Details")
+            .popover(isPresented: $isShown, arrowEdge: .bottom) { PackageList(setup: setup) }
+    }
+}
+
+struct PackageList: View {
+    @ObservedObject var setup: Setup
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 24, verticalSpacing: 8) {
+                ForEach(setup.packages) { package in
+                    GridRow {
+                        Text(package.localizedTitle)
+                        Text(state(of: package)).foregroundStyle(.quiet).monospacedDigit().gridColumnAlignment(.trailing)
+                    }
+                }
+            }
+            Text("They are kept in Gawport's own folder, apart from Android Studio.").foregroundStyle(.quiet)
+        }
+        .padding(20)
+    }
+
+    private func state(of package: SdkPackage) -> String {
+        if case .installing(package.id, let step) = setup.phase {
+            switch step {
+            case .downloading(let bytes), .waiting(let bytes): return tr("\(size(bytes)) of \(size(package.bytes))")
+            case .checking: return tr("Checking")
+            case .unpacking: return tr("Unpacking")
+            }
+        }
+        if case .installing = setup.phase, package.isInstalled() { return tr("Installed") }
+        return size(package.bytes)
+    }
+}
+
+/// How far the download is, in words. The port next to it says the same.
+struct DownloadStatus: View {
+    @ObservedObject var setup: Setup
+    let step: SdkInstaller.Step
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("\(size(setup.arrived)) of \(size(setup.bytes))").font(.largeNumber).fixedSize()
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    line.foregroundStyle(.quiet).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+                    PackageDetails(setup: setup)
+                }
+            }
+            Spacer(minLength: 0)
+            Button("Cancel") { setup.cancel() }
+        }
+    }
+
+    private var line: Text {
+        switch step {
+        case .waiting: return Text("Waiting for the internet. The download then goes on by itself.")
+        case .checking: return Text("Checking what has arrived")
+        case .unpacking: return Text("Unpacking. This can take a few minutes.")
+        case .downloading: return setup.secondsLeft.map { Text(timeLeft($0)) } ?? Text("Downloading from Google")
+        }
+    }
+}
+
+extension Setup.Failure {
+    var title: String {
+        switch self {
+        case .offline: return tr("No internet connection")
+        case .full: return tr("Not enough free space")
+        case .other: return tr("The download stopped")
+        }
+    }
+
+    var message: String {
+        switch self {
+        case .offline: return tr("Gawport gets Android from Google. Connect this Mac to the internet, then try again. What has already arrived is kept.")
+        case .full(let needed, let free): return tr("Android needs \(size(needed)) while it is unpacked, and this Mac has \(size(free)). Make some room, then try again.")
+        case .other(let reason): return reason
+        }
+    }
+}
+
+/// Downloads chosen in Settings: a newer engine, or another Android.
 struct SetupView: View {
     @StateObject private var setup: Setup
-    /// Nil installs whatever is missing.
-    let only: [String]?
+    let only: [String]
     let done: () -> Void
-    @State private var accepted = false
 
-    init(only: [String]? = nil, setup: @autoclosure @escaping () -> Setup = Setup(), done: @escaping () -> Void) {
+    init(only: [String], setup: @autoclosure @escaping () -> Setup = Setup(), done: @escaping () -> Void) {
         _setup = StateObject(wrappedValue: setup())
         (self.only, self.done) = (only, done)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(only == nil ? tr("Set up Android") : tr("Download from Google")).font(.title2).fontWeight(.semibold)
-            Text("Gawport runs Google's Android Emulator. It is downloaded from Google to this Mac, under Google's terms.")
-                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text("Download from Google").font(.screenTitle)
             switch setup.phase {
-            case .loading:
-                ProgressView().frame(maxWidth: .infinity, minHeight: 160)
-            case .failed(let reason):
-                Label(reason, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).textSelection(.enabled)
-                HStack {
-                    Spacer()
-                    Button("Try Again") { setup.packages.isEmpty ? setup.load(only) : setup.install() }.keyboardShortcut(.defaultAction)
-                }
-            default:
-                PackageList(setup: setup)
-                if case .ready = setup.phase { agreement }
-                if case .installing = setup.phase {
-                    HStack {
-                        Text("You can keep using this Mac meanwhile.").font(.callout).foregroundStyle(.secondary)
-                        Spacer()
-                        Button("Cancel") { setup.cancel() }
-                    }
-                }
+            case .loading, .done: ProgressView().frame(maxWidth: .infinity, minHeight: 120)
+            case .ready: Agreement(setup: setup)
+            case .installing(_, let step):
+                Port(state: .filling(setup.progress), size: CGSize(width: 440, height: Metrics.portStage))
+                DownloadStatus(setup: setup, step: step)
+            case .failed(let failure):
+                Text(failure.title).foregroundStyle(.alarm)
+                Text(failure.message).foregroundStyle(.quiet).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                Button("Try Again") { setup.retry(only) }.primaryAction().keyboardShortcut(.defaultAction)
             }
         }
-        .frame(maxWidth: 560, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear { if setup.phase == .loading { setup.load(only) } }
         .onChange(of: setup.phase) { if $0 == .done { done() } }
-    }
-
-    private var agreement: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ScrollView {
-                Text(setup.terms).font(.system(size: 11)).textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(10)
-            }
-            .frame(height: 170)
-            .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
-            HStack {
-                Toggle("I have read Google's terms and accept them", isOn: $accepted)
-                Spacer()
-                Button("Download \(ByteCountFormatter.string(fromByteCount: setup.bytes, countStyle: .file))") { setup.install() }
-                    .keyboardShortcut(.defaultAction).disabled(!accepted)
-            }
-        }
-    }
-}
-
-private struct PackageList: View {
-    @ObservedObject var setup: Setup
-
-    var body: some View {
-        VStack(spacing: 0) {
-            ForEach(setup.packages) { package in
-                HStack(spacing: 10) {
-                    icon(for: package).frame(width: 18)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(package.localizedTitle)
-                        if case .installing(package.id, .downloading(let bytes)) = setup.phase {
-                            ProgressView(value: Double(bytes), total: Double(package.bytes))
-                        }
-                    }
-                    Spacer()
-                    Text(detail(of: package)).foregroundStyle(.secondary).monospacedDigit()
-                }
-                .padding(.vertical, 8)
-                if package.id != setup.packages.last?.id { Divider() }
-            }
-        }
-        .padding(.horizontal, 12)
-        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
-    }
-
-    @ViewBuilder
-    private func icon(for package: SdkPackage) -> some View {
-        if case .installing(package.id, _) = setup.phase {
-            ProgressView().controlSize(.small)
-        } else if package.isInstalled(), setup.phase != .ready {
-            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityLabel("Installed")
-        } else {
-            Image(systemName: "arrow.down.circle").foregroundStyle(.secondary)
-        }
-    }
-
-    private func detail(of package: SdkPackage) -> String {
-        let size = ByteCountFormatter.string(fromByteCount: package.bytes, countStyle: .file)
-        guard case .installing(package.id, let step) = setup.phase else { return size }
-        switch step {
-        case .downloading(let bytes): return "\(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)) / \(size)"
-        case .checking: return tr("checking")
-        case .unpacking: return tr("unpacking")
-        }
     }
 }
 
 extension SdkPackage {
     var localizedTitle: String {
-        if let image = SystemImage(id: id) {
-            return image.hasPlayStore ? tr("Android \(image.release) with the Play Store") : tr("Android \(image.release) with root, no Play Store")
-        }
+        if let image = SystemImage(id: id) { return image.title() }
         return id == "emulator" ? "Android Emulator \(version)" : "Android Debug Bridge (adb) \(version)"
     }
 }
@@ -201,16 +317,20 @@ struct ImagesSection: View {
             .sorted { $0.id.compare($1.id, options: .numeric) == .orderedDescending }
     }
 
+    /// Everything that is listed here, to tell two releases of one Android apart.
+    private var known: [SystemImage] { installed + offers.compactMap { SystemImage(id: $0.id) } }
+
     var body: some View {
         Section("Android Images") {
             ForEach(installed, id: \.id) { image in
-                LabeledContent(image.hasPlayStore ? tr("Android \(image.release) with the Play Store")
-                                                  : tr("Android \(image.release) with root, no Play Store")) { Text("Installed") }
+                LabeledContent(image.title(among: known)) { Text("Installed") }
             }
             if let failure { Text(failure).foregroundStyle(.red) }
             Menu("Download…") {
                 if index == nil { Text("Looking at what Google offers…") }
-                ForEach(offers) { offer in Button(offer.localizedTitle) { chosen = Download(id: offer.id) } }
+                ForEach(offers) { offer in
+                    Button(SystemImage(id: offer.id)?.title(among: known) ?? offer.title) { chosen = Download(id: offer.id) }
+                }
             }
             .fixedSize()
         }

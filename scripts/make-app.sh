@@ -37,8 +37,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>NSHighResolutionCapable</key><true/>
-    <key>NSCameraUsageDescription</key><string>Android apps see this Mac's camera when you turn it on for an instance.</string>
-    <key>NSMicrophoneUsageDescription</key><string>Android apps hear this Mac's microphone when you turn it on for an instance.</string>
+    <key>NSCameraUsageDescription</key><string>Android apps see this Mac's camera when you turn it on for a device.</string>
+    <key>NSMicrophoneUsageDescription</key><string>Android apps hear this Mac's microphone when you turn it on for a device.</string>
 </dict>
 </plist>
 PLIST
