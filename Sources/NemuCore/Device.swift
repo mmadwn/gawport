@@ -13,6 +13,9 @@ public struct SystemImage: Equatable, Hashable, Sendable {
         (self.id, release, kind) = (id, parts[1].replacingOccurrences(of: "android-", with: ""), parts[2])
     }
 
+    /// Where it sits in an SDK.
+    var path: String { "system-images/android-\(release)/\(kind)/arm64-v8a" }
+
     public var hasPlayStore: Bool { kind.contains("playstore") }
     /// Google locks the images with the Play Store; the others are debug builds.
     public var allowsRoot: Bool { !hasPlayStore }
@@ -40,39 +43,45 @@ public struct SystemImage: Equatable, Hashable, Sendable {
     }
 }
 
-/// A phone or tablet from the SDK's own list, with its screen.
+/// A phone or tablet and its screen, from Android Studio's list. Only the
+/// screen: the guest does not pretend to be this device.
 public struct DeviceModel: Equatable, Hashable, Sendable {
     public let id: String
     public let name: String
+    let width: Int, height: Int, dpi: Int
 
-    /// Reads `avdmanager list device`, leaving out what is not a phone or tablet.
-    public static func installed() throws -> [DeviceModel] {
-        guard let tool = Sdk.avdmanager, let java = Sdk.javaHome else { throw NemuError.missingTool("Android SDK cmdline-tools or Java") }
-        return parse(try Shell.run(tool, ["list", "device"], env: ["JAVA_HOME": java.path], timeout: 60).out)
+    private init(_ id: String, _ name: String, _ width: Int, _ height: Int, _ dpi: Int) {
+        (self.id, self.name, self.width, self.height, self.dpi) = (id, name, width, height, dpi)
     }
 
-    /// Blocks of `id: 30 or "pixel_9"`, `Name: Pixel 9`, `OEM : Google`, `Tag : ...`.
-    public static func parse(_ text: String) -> [DeviceModel] {
-        text.components(separatedBy: "---------").compactMap { block in
-            var fields: [String: String] = [:]
-            for line in block.split(separator: "\n") {
-                guard let colon = line.firstIndex(of: ":") else { continue }
-                fields[line[..<colon].trimmingCharacters(in: .whitespaces)] =
-                    line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
-            }
-            // The list also has watches, cars, TVs and phones from before 2015.
-            guard let id = fields["id"]?.split(separator: "\"").last.map(String.init), let name = fields["Name"],
-                  id.range(of: "^(pixel|medium|small)", options: .regularExpression) != nil else { return nil }
-            return DeviceModel(id: id, name: name)
-        }
+    public func applied(to hardware: InstancePreferences) -> InstancePreferences {
+        var result = hardware
+        (result.width, result.height, result.dpi) = (width, height, dpi)
+        return result
     }
+
+    public static let all = [
+        DeviceModel("small_phone", "Small Phone", 720, 1280, 320),
+        DeviceModel("medium_phone", "Medium Phone", 1080, 2400, 420),
+        DeviceModel("pixel_6", "Pixel 6", 1080, 2400, 420),
+        DeviceModel("pixel_6_pro", "Pixel 6 Pro", 1440, 3120, 560),
+        DeviceModel("pixel_7", "Pixel 7", 1080, 2400, 420),
+        DeviceModel("pixel_7_pro", "Pixel 7 Pro", 1440, 3120, 560),
+        DeviceModel("pixel_8", "Pixel 8", 1080, 2400, 420),
+        DeviceModel("pixel_8_pro", "Pixel 8 Pro", 1344, 2992, 480),
+        DeviceModel("pixel_9", "Pixel 9", 1080, 2424, 420),
+        DeviceModel("pixel_9_pro", "Pixel 9 Pro", 1280, 2856, 480),
+        DeviceModel("pixel_9_pro_xl", "Pixel 9 Pro XL", 1344, 2992, 480),
+        DeviceModel("medium_tablet", "Medium Tablet", 2560, 1600, 320),
+        DeviceModel("pixel_tablet", "Pixel Tablet", 2560, 1600, 320),
+    ]
 }
 
 extension Actions {
     /// Turns adb's shell into root or back. Only debug images allow it.
     public static func setRoot(_ instance: Instance, _ isRoot: Bool) throws {
         guard SystemImage(id: instance.systemImage)?.allowsRoot == true else {
-            throw NemuError.failed("\(instance.name) runs an image with the Play Store, which Google keeps locked. Create an instance with a Google APIs image for root.")
+            throw NemuError.failed("\(instance.name) runs an image with the Play Store, which Google keeps locked. Create an instance with an image without it for root.")
         }
         let adb = try adb(for: instance)
         _ = try adb.run([isRoot ? "root" : "unroot"], timeout: Adb.probeTimeout)

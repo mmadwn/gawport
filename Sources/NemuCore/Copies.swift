@@ -68,10 +68,8 @@ extension Engine {
     /// Lists a new instance around AVD files that `fill` puts in place.
     private static func adopt(name: String, like original: Instance, _ fill: (URL) throws -> Void) throws -> Instance {
         let name = try validName(name)
-        guard let images = SystemImage(id: original.systemImage).map({ _ in original.systemImage }),
-              Sdk.roots.contains(where: { FileManager.default.fileExists(atPath: $0.appendingPathComponent(
-                images.replacingOccurrences(of: ";", with: "/")).path) }) else {
-            throw NemuError.failed("This instance needs \(original.systemImage), which is not installed.")
+        guard let image = SystemImage(id: original.systemImage), Sdk.root(with: image) != nil else {
+            throw NemuError.failed("This instance needs the Android image \(original.systemImage), which is not installed.")
         }
         let listed = InstanceStore.shared.all
         let id = String((avdIDsOnDisk().union(listed.compactMap { Int($0.id) }).max() ?? 0) + 1)
@@ -89,9 +87,7 @@ extension Engine {
             config["avd.name"] = copy.avdName
             config["avd.ini.displayname"] = name
             try config.write(to: copy.configFile)
-            let release = copy.systemImage.split(separator: ";").dropFirst().first.map(String.init) ?? "android-36.1"
-            try "avd.ini.encoding=UTF-8\npath=\(copy.avdDir.path)\npath.rel=avd/\(copy.avdName).avd\ntarget=\(release)\n"
-                .write(to: copy.avdIni, atomically: true, encoding: .utf8)
+            try writeIni(of: copy)
         } catch {
             try? FileManager.default.removeItem(at: copy.avdDir)
             try? FileManager.default.removeItem(at: copy.avdIni)

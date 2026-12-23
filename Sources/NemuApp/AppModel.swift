@@ -259,9 +259,9 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func create(name: String, hardware: InstancePreferences, driver: GraphicsDriver, image: String, device: String?) async throws {
+    func create(name: String, hardware: InstancePreferences, driver: GraphicsDriver, image: String, storageGB: Int) async throws {
         let instance = try await offMain {
-            try Engine.create(name: name, hardware: hardware, driver: driver, systemImage: image, device: device)
+            try Engine.create(name: name, hardware: hardware, driver: driver, systemImage: image, storageGB: storageGB)
         }
         list.reload()
         selection = instance.id

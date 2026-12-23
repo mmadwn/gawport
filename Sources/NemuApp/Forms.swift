@@ -13,8 +13,8 @@ struct InstanceForm: View {
     @State private var image = Engine.playImage
     @State private var images: [SystemImage] = []
     /// Nil uses the numbers below instead of a real phone's screen.
-    @State private var device: String?
-    @State private var devices: [DeviceModel] = []
+    @State private var device: DeviceModel?
+    @State private var storage = 16
     @State private var failure: String?
     @State private var isWorking = false
 
@@ -34,8 +34,11 @@ struct InstanceForm: View {
                             }
                         }
                         Picker("Screen", selection: $device) {
-                            Text("Custom").tag(String?.none)
-                            ForEach(devices, id: \.id) { Text($0.name).tag(String?.some($0.id)) }
+                            Text("Custom").tag(DeviceModel?.none)
+                            ForEach(DeviceModel.all, id: \.id) { Text($0.name).tag(DeviceModel?.some($0)) }
+                        }
+                        Picker("Storage", selection: $storage) {
+                            ForEach(Engine.storageSizes, id: \.self) { Text("\($0) GB").tag($0) }
                         }
                     }
                 }
@@ -97,10 +100,7 @@ struct InstanceForm: View {
                 image = images.first?.id ?? Engine.playImage
             }
         }
-        .task {
-            // avdmanager takes a second or two to list them.
-            if instance == nil { devices = (try? await offMain { try DeviceModel.installed() }) ?? [] }
-        }
+
     }
 
     /// The allowed range is part of the label, before anyone gets it wrong.
@@ -117,11 +117,12 @@ struct InstanceForm: View {
         Task {
             defer { isWorking = false }
             do {
-                let hardware = try draft.parsed()
+                var hardware = try draft.parsed()
+                if let device { hardware = device.applied(to: hardware) }
                 if let instance {
                     try model.updateHardware(of: instance, to: hardware, driver: driver)
                 } else {
-                    try await model.create(name: name, hardware: hardware, driver: driver, image: image, device: device)
+                    try await model.create(name: name, hardware: hardware, driver: driver, image: image, storageGB: storage)
                 }
                 dismiss()
             } catch {

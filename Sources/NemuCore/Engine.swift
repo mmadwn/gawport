@@ -33,84 +33,76 @@ public enum Engine {
 
     public static let playImage = "system-images;android-36.1;google_apis_playstore;arm64-v8a"
 
-    /// Creates an AVD. With a `device`, its screen replaces the one in `hardware`.
+    public static let storageSizes = [8, 16, 32, 64, 128]
+
+    /// Creates an AVD: a text file that names it and one that describes it. The
+    /// engine makes the disks on first boot, and they only grow as they fill.
     public static func create(name: String, hardware: InstancePreferences = .standard, driver: GraphicsDriver = .automatic,
-                              systemImage: String = playImage, device: String? = nil) throws -> Instance {
+                              systemImage: String = playImage, storageGB: Int = 16) throws -> Instance {
         let name = try validName(name)
         try hardware.validate()
+        guard storageSizes.contains(storageGB) else {
+            throw NemuError.failed("Storage is \(storageSizes.map(String.init).joined(separator: ", ")) GB.")
+        }
+        guard let image = SystemImage(id: systemImage), Sdk.root(with: image) != nil else {
+            throw NemuError.failed("The Android image \(systemImage) is not installed.")
+        }
         try NemuPaths.ensure()
-        guard let avdmanager = Sdk.avdmanager, let javaHome = Sdk.javaHome else {
-            throw NemuError.missingTool("Android SDK cmdline-tools or Java (Android Studio JBR)")
-        }
-
-        var imageComponents = systemImage.split(separator: ";").map(String.init)
-        if imageComponents.first == "system-images" { imageComponents.removeFirst() }
-        let imagePath = imageComponents.joined(separator: "/")
-        guard let images = Sdk.systemImages,
-              FileManager.default.fileExists(atPath: images.appendingPathComponent(imagePath).path) else {
-            throw NemuError.failed("System image not installed: \(systemImage).\nInstall it with sdkmanager first.")
-        }
 
         // A name that has files on disk is taken, listed or not: they may be
-        // the only copy of someone's instance. Hence no --force either.
+        // the only copy of someone's instance.
         let existing = InstanceStore.shared.all
-        let taken = avdIDsOnDisk().union(existing.compactMap { Int($0.id) })
-        let id = String((taken.max() ?? 0) + 1)
-        let avdName = "nemu_\(id)"
-
-        let result = try Shell.run(
-            avdmanager,
-            ["create", "avd", "-n", avdName, "-k", systemImage, "-d", device ?? "medium_phone"],
-            env: ["JAVA_HOME": javaHome.path],
-            input: "no\n"
-        )
-        let configURL = NemuPaths.avdRoot.appendingPathComponent("\(avdName).avd/config.ini")
-        guard FileManager.default.fileExists(atPath: configURL.path) else {
-            throw NemuError.failed("avdmanager failed to create \(avdName):\n\(result.combined)")
-        }
-
-        // avdmanager (cmdline-tools vs SDK XML v4) writes `target=android-0`, which
-        // makes the emulator think the ABI is unknown and silently falls back to TCG.
-        // The target string is what enables HVF on Apple Silicon.
-        let iniURL = NemuPaths.avdRoot.appendingPathComponent("\(avdName).ini")
-        var ini = try ConfigFile(contents: String(contentsOf: iniURL, encoding: .utf8))
-        let apiName = systemImage.split(separator: ";").dropFirst().first.map(String.init) ?? "android-36.1"
-        ini["target"] = apiName.hasPrefix("android-") ? apiName : "android-" + apiName
-        try ini.write(to: iniURL)
-
-        var cfg = try ConfigFile(contents: String(contentsOf: configURL, encoding: .utf8))
-        cfg["avd.id"] = avdName
-        cfg["avd.name"] = avdName
-        cfg["avd.ini.displayname"] = name
-        var hardware = hardware
-        if device != nil, let width = cfg["hw.lcd.width"].flatMap(Int.init), let height = cfg["hw.lcd.height"].flatMap(Int.init),
-           let dpi = cfg["hw.lcd.density"].flatMap(Int.init) {
-            (hardware.width, hardware.height, hardware.dpi) = (width, height, dpi)
-        }
-        hardware.write(to: &cfg)
-        cfg["hw.gpu.enabled"] = "yes"
-        cfg["hw.gpu.mode"] = "host"
-        cfg["hw.keyboard"] = "yes"
-        cfg["PlayStore.enabled"] = SystemImage(id: systemImage)?.hasPlayStore == false ? "no" : "true"
-        cfg["disk.dataPartition.size"] = "8G"
-        cfg["fastboot.forceColdBoot"] = "no"
-        cfg["fastboot.forceFastBoot"] = "yes"
-        cfg.remove { line in
-            let key = line.split(separator: "=", maxSplits: 1).first.map(String.init) ?? line
-            return key.hasPrefix("skin.") || key == "disk.dataPartition.path"
-        }
-        try cfg.write(to: configURL)
-
-        let port = allocatePort(excluding: Set(existing.map(\.port)))
+        let id = String((avdIDsOnDisk().union(existing.compactMap { Int($0.id) }).max() ?? 0) + 1)
         let instance = Instance(
-            id: id, name: name, avdName: avdName, port: port,
+            id: id, name: name, avdName: "nemu_\(id)", port: allocatePort(excluding: Set(existing.map(\.port))),
             cores: hardware.cores, memoryMB: hardware.memoryMB,
             width: hardware.width, height: hardware.height, dpi: hardware.dpi,
-            systemImage: systemImage, device: device ?? "medium_phone",
+            systemImage: systemImage, device: "medium_phone",
             createdAt: Date(), lastPid: 0, graphicsDriver: driver
         )
+        var config = ConfigFile(contents: """
+        avd.ini.encoding=UTF-8
+        avd.id=\(instance.avdName)
+        avd.name=\(instance.avdName)
+        avd.ini.displayname=\(name)
+        abi.type=arm64-v8a
+        hw.cpu.arch=arm64
+        image.sysdir.1=\(image.path)/
+        tag.id=\(image.kind)
+        PlayStore.enabled=\(image.hasPlayStore ? "yes" : "no")
+        disk.dataPartition.size=\(storageGB)G
+        vm.heapSize=228M
+        hw.device.name=medium_phone
+        hw.gpu.enabled=yes
+        hw.gpu.mode=host
+        hw.keyboard=yes
+        hw.dPad=no
+        hw.mainKeys=no
+        hw.trackBall=no
+        hw.lcd.depth=16
+        fastboot.forceColdBoot=no
+        fastboot.forceFastBoot=yes
+
+        """)
+        hardware.write(to: &config)
+        try FileManager.default.createDirectory(at: instance.avdDir, withIntermediateDirectories: true)
+        try config.write(to: instance.configFile)
+        try writeIni(of: instance)
         InstanceStore.shared.add(instance)
         return instance
+    }
+
+    /// The file that says where an AVD is. Its `target` has to name the release:
+    /// without it the engine runs the guest without the Mac's virtualization.
+    static func writeIni(of instance: Instance) throws {
+        let release = SystemImage(id: instance.systemImage)?.release ?? "36.1"
+        try """
+        avd.ini.encoding=UTF-8
+        path=\(instance.avdDir.path)
+        path.rel=avd/\(instance.avdName).avd
+        target=android-\(release)
+
+        """.write(to: instance.avdIni, atomically: true, encoding: .utf8)
     }
 
     /// Numbers of the `nemu_<n>` AVDs that have files, whether listed or not.
@@ -201,7 +193,14 @@ public enum Engine {
         if ProcessInfo.processInfo.environment["NEMU_NO_AUDIO"] == "1" { args.append("-no-audio") }
 
         var childEnv = ProcessInfo.processInfo.environment
-        if let sdk = Sdk.root { childEnv["ANDROID_SDK_ROOT"] = sdk.path }
+        // The engine looks for the image in the one SDK it is told about.
+        let image = SystemImage(id: instance.systemImage)
+        guard let sdk = image.flatMap(Sdk.root) else {
+            throw NemuError.failed("The Android image of \(instance.name) is not installed: \(instance.systemImage)")
+        }
+        childEnv["ANDROID_SDK_ROOT"] = sdk.path
+        childEnv["ANDROID_HOME"] = sdk.path
+        childEnv["ANDROID_AVD_HOME"] = NemuPaths.avdRoot.path
         childEnv.merge(engine.environment) { mine, _ in mine }
         childEnv.merge(instance.graphicsDriver?.environment ?? [:]) { $1 }
 

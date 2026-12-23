@@ -13,6 +13,8 @@ func testBadArguments() {
     let word = box.ctl("config", "One", "--ram", "lots")
     expect(word.status == 1 && word.combined.contains("--ram"), "a word where a number belongs is refused: \(word.combined)")
     expect(box.ctl("create", "Two", "--ram", "1").status == 1, "create refuses a size the engine cannot use")
+    expect(box.ctl("create", "Two", "--image", "system-images;android-99;default;arm64-v8a").combined.contains("not installed"),
+           "and an image that is not there")
     let typo = box.ctl("config", "One", "--memory", "3072")
     expect(typo.status == 1 && typo.combined.contains("--memory"), "an unknown option is refused: \(typo.combined)")
     expect(box.ctl("list").out.contains("2048MB"), "nothing changed along the way")
@@ -74,4 +76,17 @@ func testPerformanceSettings() {
     let small = PerformanceProfile.high.applied(to: .standard, cores: 8, memoryMB: 8_192)
     expect(big.cores == 8 && big.memoryMB == 8192 && small.cores == 4 && small.memoryMB == 4096,
            "the high profile fits the Mac")
+}
+
+func testCreatedFiles() {
+    let box = Sandbox()
+    expect(box.ctl("create", "Tab", "--device", "pixel_tablet", "--storage", "32", "--hz", "120").ok, "an instance is created")
+    let config = (try? String(contentsOf: box.avdRoot.appendingPathComponent("nemu_1.avd/config.ini"), encoding: .utf8)) ?? ""
+    for line in ["hw.lcd.width=2560", "hw.lcd.height=1600", "hw.lcd.vsync=120", "disk.dataPartition.size=32G", "avd.ini.displayname=Tab",
+                 "image.sysdir.1=system-images/android-36.1/google_apis_playstore/arm64-v8a/", "hw.cpu.arch=arm64"] {
+        expect(config.contains(line + "\n"), "its settings have \(line)")
+    }
+    let ini = (try? String(contentsOf: box.avdRoot.appendingPathComponent("nemu_1.ini"), encoding: .utf8)) ?? ""
+    expect(ini.contains("target=android-36.1\n") && ini.contains("nemu_1.avd\n"),
+           "the engine is told the release, or it would emulate the processor: \(ini)")
 }

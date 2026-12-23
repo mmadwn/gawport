@@ -7,9 +7,9 @@ let usage = """
 nemuctl — Android emulator instance manager
 
   nemuctl list
-  nemuctl create <name> [hardware] [--image ID] [--device ID]
+  nemuctl create <name> [hardware] [--image ID] [--device ID] [--storage GB]
   nemuctl images                  Android images installed on this Mac
-  nemuctl devices                 phones and tablets to choose from
+  nemuctl devices                 screens of real phones and tablets
   nemuctl config <name> [hardware] [--preset NAME]
       hardware: --cores N --ram MB --width W --height H --dpi D --hz 60|90|120
                 --profile economy|balanced|high --driver automatic|kosmickrisp|moltenvk
@@ -168,12 +168,18 @@ func run(_ command: String, _ args: inout Arguments) async throws {
 
     case "create":
         let name = try args.word("name")
-        let base = try args.choice("--profile", PerformanceProfile.self)?.applied(to: .standard) ?? .standard
+        var base = try args.choice("--profile", PerformanceProfile.self)?.applied(to: .standard) ?? .standard
+        if let id = try args.option("--device") {
+            guard let device = DeviceModel.all.first(where: { $0.id == id }) else {
+                throw NemuError.failed("Unknown device \(id). Use nemuctl devices.")
+            }
+            base = device.applied(to: base)
+        }
         let hardware = try SettingsRequest(explicit: args.hardware()).resolve(over: base).preferences
         let driver = try args.choice("--driver", GraphicsDriver.self) ?? .automatic
-        let image = try args.option("--image") ?? Engine.playImage, device = try args.option("--device")
+        let image = try args.option("--image") ?? Engine.playImage, storage = try args.number("--storage") ?? 16
         try args.finish()
-        let i = try Engine.create(name: name, hardware: hardware, driver: driver, systemImage: image, device: device)
+        let i = try Engine.create(name: name, hardware: hardware, driver: driver, systemImage: image, storageGB: storage)
         print("created \(i.id) \(i.name) (\(i.avdName)), port \(i.port)")
 
     case "presets":
@@ -351,7 +357,7 @@ func run(_ command: String, _ args: inout Arguments) async throws {
 
     case "devices":
         try args.finish()
-        for device in try DeviceModel.installed() { print("\(device.id)\t\(device.name)") }
+        for device in DeviceModel.all { print("\(device.id)\t\(device.name)") }
 
     case "gps":
         let instance = try args.instance()
