@@ -81,6 +81,52 @@ func testNamedSnapshotsSurvive() {
            "deleting a running instance keeps its named snapshots restorable: \(trash)")
 }
 
+/// On a busy Mac the engine killed itself in the middle of saving, and the
+/// next boot went on from what it had left.
+func testHalfSavedStateIsDropped() {
+    let box = Sandbox()
+    box.addInstance(1, name: "One")
+    let snapshots = ".android/avd/gawport_1.avd/snapshots"
+    let state = box.file("\(snapshots)/default_boot/ram.bin"), named = box.file("\(snapshots)/mine/ram.bin")
+    func exists(_ file: URL) -> Bool { FileManager.default.fileExists(atPath: file.path) }
+    /// Boots and tells whether the engine may go on from a saved state.
+    func resumes() -> Bool {
+        try? FileManager.default.removeItem(at: box.home.appendingPathComponent("engine-args"))
+        box.ctl("boot", "One", "--wait")
+        return !box.engineArguments.contains("-no-snapshot-load")
+    }
+    expect(resumes(), "a first boot takes what is there")
+    let patience = try? String(contentsOf: box.home.appendingPathComponent("engine-patience"), encoding: .utf8)
+    expect(patience == "120", "the engine gets as long to save as Gawport waits: \(patience ?? "nil")")
+    box.ctl("stop", "One")
+    expect(exists(state), "a state that was saved is kept")
+
+    box.env = ["GAWPORT_STUB_UNSAVED": "1"]
+    expect(resumes(), "and used")
+    box.ctl("stop", "One")
+    expect(!exists(state) && exists(named), "a state that was not saved to the end goes, and only that")
+    box.ctl("stop", "One")
+    box.env = [:]
+    expect(!resumes(), "the next boot is a cold one")
+    let status = box.ctl("status", "One").out
+    expect(status.contains("cold boot: the last state was not saved"), "and says why: \(status)")
+    box.ctl("stop", "One")
+    expect(resumes() && !box.ctl("status", "One").out.contains("cold boot"), "once")
+    box.ctl("stop", "One")
+}
+
+/// The engine is not on adb yet in its first seconds, and a stop then waited
+/// a minute for an answer to a question that had never arrived.
+func testStopDuringTheFirstSeconds() {
+    let box = Sandbox()
+    box.addInstance(1, name: "One")
+    box.file("deaf")
+    box.ctl("boot", "One")
+    let pid = box.enginePid ?? 0, start = Date()
+    let stopped = box.ctl("stop", "One").ok, seconds = Int(Date().timeIntervalSince(start))
+    expect(stopped && seconds < 20 && kill(pid, 0) != 0, "an engine that adb does not reach stops right away: \(seconds) s")
+}
+
 func testStoreKeepsOtherWriters() {
     let box = Sandbox()
     box.addInstance(1, name: "One")

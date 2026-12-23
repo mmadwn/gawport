@@ -165,6 +165,7 @@ public enum Engine {
             // Without this the port answers anyone on the network.
             "-grpc-use-token",
         ]
+        var lostState = false
         // Snapshots are enabled by default: the guest resumes from the last
         // clean shutdown and saves again on the next stop.
         if ProcessInfo.processInfo.environment["GAWPORT_NO_SNAPSHOT"] == "1" {
@@ -181,6 +182,9 @@ public enum Engine {
                 throw GawportError.failed(tr("Snapshot \(snapshot) was saved with other hardware settings. Restore them to use it."))
             }
             args.append(contentsOf: ["-snapshot", snapshot])
+        } else if LifecycleStore.shared.snapshot(instance.avdName).lostState == true {
+            args.append("-no-snapshot-load")
+            lostState = true
         }
         if headless { args.append("-no-window") }
         // Both go through the Mac's own permission prompt on first use.
@@ -202,6 +206,8 @@ public enum Engine {
         // The player shares its frames through this folder, and the engine only
         // takes them from its own, wherever `gawport` was started.
         childEnv["TMPDIR"] = NSTemporaryDirectory()
+        // Asked to stop, the engine kills itself after 20 s, saved or not.
+        childEnv["ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL"] = String(stopTimeout)
         childEnv.merge(engine.environment) { mine, _ in mine }
         childEnv.merge(instance.graphicsDriver?.environment ?? [:]) { $1 }
 
@@ -216,7 +222,7 @@ public enum Engine {
         let previous = log.deletingPathExtension().appendingPathExtension("previous.log")
         try? FileManager.default.removeItem(at: previous)
         try? FileManager.default.moveItem(at: log, to: previous)
-        LifecycleStore.shared.begin(instance.avdName)
+        LifecycleStore.shared.begin(instance.avdName, lostState: lostState)
         let pid: Int32
         do {
             pid = try spawnDetached(executable: engine.url, arguments: args,
@@ -310,6 +316,10 @@ public enum Engine {
             at: instance.avdDir.appendingPathComponent("snapshots/default_boot"))
     }
 
+    /// Seconds an engine gets to stop. Saving gigabytes of the guest's memory
+    /// takes a second or two, but far longer on a busy Mac.
+    static let stopTimeout = 120
+
     /// Stops the engine. Returns true when `shouldCancel` cut it short: before
     /// the kill with `discardState`, otherwise by killing without a save.
     @discardableResult
@@ -322,10 +332,10 @@ public enum Engine {
             phase = next
             progress?(next)
         }
-        func finish() {
+        func finish(lostState: Bool? = nil) {
             removeLocks(instance)
             InstanceStore.shared.update(instance.id) { $0.lastPid = 0 }
-            LifecycleStore.shared.stopped(instance.avdName)
+            LifecycleStore.shared.stopped(instance.avdName, lostState: lostState)
             report(tr("stopped"))
         }
         guard let pid = EngineProcess.pid(of: instance) else {
@@ -334,15 +344,19 @@ public enum Engine {
         }
 
         LifecycleStore.shared.stopping(instance.avdName)
-        var logOffset = (try? FileManager.default.attributesOfItem(
+        let logStart = (try? FileManager.default.attributesOfItem(
             atPath: instance.logFile.path)[.size] as? Int) ?? 0
-        func scanLog() {
-            guard let handle = try? FileHandle(forReadingFrom: instance.logFile) else { return }
+        /// What the engine wrote since it was asked to stop.
+        func log() -> String {
+            guard let handle = try? FileHandle(forReadingFrom: instance.logFile) else { return "" }
             defer { try? handle.close() }
-            guard (try? handle.seek(toOffset: UInt64(logOffset))) != nil,
-                  let data = try? handle.readToEnd() else { return }
-            logOffset += data.count
-            let text = String(decoding: data, as: UTF8.self)
+            guard (try? handle.seek(toOffset: UInt64(logStart))) != nil else { return "" }
+            return String(decoding: (try? handle.readToEnd()) ?? Data(), as: UTF8.self)
+        }
+        /// The engine says how long a save took once it is complete.
+        func hasSaved() -> Bool { log().contains("Saving snapshot 'default_boot' took") }
+        func scanLog() {
+            let text = log()
             if text.contains("Saving with gfxstream") {
                 report(tr("saving snapshot"))
             } else if text.contains("Not saving state") || text.contains("Deleting snapshot") {
@@ -363,14 +377,12 @@ public enum Engine {
         func forceKill() {
             if alive() { kill(pid, SIGKILL) }
             _ = waitForExit(10, cancellable: false)
-            // Its last state may be half written, and is older than the disk.
-            dropQuickBoot(instance)
         }
 
         let adb = Adb(serial: instance.serial)
         // Flush the guest filesystem first, so installs survive a kill.
         _ = try? adb?.shell("sync", timeout: Adb.probeTimeout)
-        var cancelled = false
+        var cancelled = false, lostState = false
         if discardState {
             report(tr("discarding state"))
             if shouldCancel?() == true {
@@ -379,13 +391,14 @@ public enum Engine {
                 return true
             }
             forceKill()
+            dropQuickBoot(instance)
         } else {
             report(tr("flushing disk"))
-            adb?.kill()
+            if adb?.kill() != true { kill(pid, SIGTERM) }
             report(tr("waiting for shutdown"))
             // A graceful stop also writes the quick boot snapshot (RAM + disk
             // metadata), which can take well over 15 s for a 3-4 GB guest.
-            var exited = waitForExit(60)
+            var exited = waitForExit(stopTimeout)
             if !exited, shouldCancel?() != true {
                 kill(pid, SIGTERM)
                 exited = waitForExit(30)
@@ -395,8 +408,11 @@ public enum Engine {
                 report(cancelled ? tr("cancelling") : tr("forcing shutdown"))
                 forceKill()
             }
+            // Half a state, or the one from before, does not fit the disk.
+            lostState = !exited || !hasSaved()
+            if lostState { dropQuickBoot(instance) }
         }
-        finish()
+        finish(lostState: lostState)
         return cancelled
     }
 
