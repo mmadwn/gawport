@@ -110,9 +110,7 @@ struct Arguments {
     }
 
     mutating func instance() throws -> Instance {
-        let name = try word("instance name")
-        guard let instance = InstanceStore.shared.get(name) else { throw NemuError.failed("No instance named \(name)") }
-        return Engine.refresh(instance)
+        try Engine.refresh(InstanceStore.shared.find(word("instance name")))
     }
 
     mutating func hardware() throws -> PreferencesPatch {

@@ -46,7 +46,9 @@ extension Engine {
                 throw NemuError.failed(tr("“\(file.lastPathComponent)” is not a Nemu backup."))
             }
             try refuseOutsideReferences(in: avd)
-            return try adopt(name: name ?? original.name, like: original) { folder in try copy(avd, to: folder) }
+            let taken = Set(InstanceStore.shared.all.map(\.name))
+            let free = taken.contains(original.name) ? (2...).lazy.map { "\(original.name) \($0)" }.first { !taken.contains($0) } : nil
+            return try adopt(name: name ?? free ?? original.name, like: original) { folder in try copy(avd, to: folder) }
         }
     }
 

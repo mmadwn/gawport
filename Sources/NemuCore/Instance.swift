@@ -113,7 +113,16 @@ public final class InstanceStore: @unchecked Sendable {
     public func get(_ id: String) -> Instance? {
         lock.lock(); defer { lock.unlock() }
         refreshLocked()
-        return items.first { $0.id == id || $0.name == id }
+        return items.first { $0.id == id }
+    }
+
+    /// The one that somebody means by its number in the list, or by its name
+    /// when no other has it too.
+    public func find(_ text: String) throws -> Instance {
+        let all = all, named = all.filter { $0.name == text }
+        if let instance = all.first(where: { $0.id == text }) ?? (named.count == 1 ? named[0] : nil) { return instance }
+        throw NemuError.failed(named.isEmpty ? "No instance named \(text)" :
+            "\(named.count) instances are named \(text). Say which by its number: \(named.map(\.id).joined(separator: ", "))")
     }
 
     /// Without a list yet, the one that is rebuilt from the disk already has

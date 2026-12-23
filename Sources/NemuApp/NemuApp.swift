@@ -27,7 +27,7 @@ struct NemuApp: App {
     private func openRequestedPlayer() {
         let arguments = CommandLine.arguments
         guard let i = arguments.firstIndex(of: "--player"), i + 1 < arguments.count,
-              let instance = InstanceStore.shared.get(arguments[i + 1]) else { return }
+              let instance = try? InstanceStore.shared.find(arguments[i + 1]) else { return }
         model.selection = instance.id
         model.openPlayer(instance)
     }

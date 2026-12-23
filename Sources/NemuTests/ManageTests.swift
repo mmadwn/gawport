@@ -52,6 +52,8 @@ func testCopies() {
 
     let file = box.home.appendingPathComponent("one.nemubackup")
     expect(box.ctl("backup", "One", file.path).ok, "a backup is written")
+    expect(box.ctl("restore", file.path).ok && box.ctl("list").out.contains("\tOne 2\t"), "a second one gets a name of its own")
+    box.ctl("delete", "One 2")
     box.ctl("delete", "One")
     expect(box.ctl("restore", file.path, "Back").ok && box.ctl("list").out.contains("\tBack\t"), "and comes back")
     expect(read(".android/avd/nemu_3.avd/userdata-qemu.img.qcow2") == "my saves", "with its disk")
@@ -109,4 +111,16 @@ func testNotificationRefusal() {
            "a refusal nobody was asked about does not send people to System Settings")
     expect(NotificationRefusal(isUndecided: false).localizedDescription.contains("System Settings"),
            "a no can be taken back there")
+}
+
+/// `nemuctl delete` took the first of two instances with the same name.
+func testSameNames() {
+    let box = Sandbox()
+    box.addInstance(1, name: "One")
+    box.addInstance(2, name: "One")
+    box.addInstance(3, name: "2")
+    let result = box.ctl("delete", "One")
+    expect(!result.ok && result.combined.contains("1, 2") && box.exists(".android/avd/nemu_1.avd"), "nothing is guessed: \(result.combined)")
+    expect(box.ctl("rename", "2", "Two").ok && box.ctl("list").out.contains("2\tTwo\t"), "the number says which, whatever the names are")
+    expect(box.ctl("delete", "One").ok && !box.exists(".android/avd/nemu_1.avd"), "a name that is left alone is enough")
 }
