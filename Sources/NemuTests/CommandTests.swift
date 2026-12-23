@@ -92,3 +92,25 @@ func testCreatedFiles() {
     expect(ini.contains("target=android-36.1\n") && ini.contains("nemu_1.avd\n"),
            "the engine is told the release, or it would emulate the processor: \(ini)")
 }
+
+/// Left open by #3: a command that never reached Android counted as done, so
+/// `apps` listed nothing and airplane mode was reported as switched.
+func testUnreachableGuest() {
+    let box = Sandbox()
+    box.addInstance(1, name: "One")
+    box.file("offline")
+    for command in [["apps", "One"], ["airplane", "One", "on"], ["proxy", "One", "off"], ["notifications", "One"]] {
+        let result = box.run(command)
+        expect(result.status == 1 && result.combined.contains("offline"),
+               "\(command[0]) says that Android was not reached: \(result.status) \(result.combined)")
+    }
+}
+
+/// Left open by #3: an adb server that hangs held up every boot for good.
+func testHungAdbServer() {
+    let box = Sandbox()
+    box.addInstance(1, name: "One")
+    box.file("hung")
+    let boot = box.ctl("boot", "One", timeout: 40)
+    expect(!boot.ok && boot.combined.contains("adb"), "a boot that gets no answer from adb says so: \(boot.combined)")
+}

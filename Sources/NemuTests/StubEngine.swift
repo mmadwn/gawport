@@ -66,6 +66,8 @@ final class Sandbox: @unchecked Sendable {
         script("platform-tools/adb", """
         echo "$*" >> "$HOME/adb-log"
         [ -e "$HOME/unapproved" ] && { echo "error: device unauthorized." >&2; exit 1; }
+        [ -e "$HOME/offline" ] && { echo "adb: device offline" >&2; exit 1; }
+        [ -e "$HOME/hung" ] && exec sleep 60
         case "$*" in
           *sys.boot_completed*) echo 1 ;;
           *monkey*missing*) echo "No activities found to run, monkey aborted."; exit 252 ;;
@@ -119,7 +121,9 @@ final class Sandbox: @unchecked Sendable {
     }
 
     @discardableResult
-    func ctl(_ args: String..., timeout: TimeInterval = 120) -> Output {
+    func ctl(_ args: String..., timeout: TimeInterval = 120) -> Output { run(args, timeout: timeout) }
+
+    func run(_ args: [String], timeout: TimeInterval = 120) -> Output {
         let nemuctl = Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent("nemuctl")
         let env = ["HOME": home.path, "CFFIXED_USER_HOME": home.path, "ANDROID_SDK_ROOT": sdk.path, "ANDROID_HOME": sdk.path].merging(env) { $1 }
         guard let r = try? Shell.run(nemuctl, args, env: env, timeout: timeout) else { return Output() }

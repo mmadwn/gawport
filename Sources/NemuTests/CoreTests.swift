@@ -337,6 +337,14 @@ func testDelete() {
                "undo brings the instance and its files back")
         expect((try? Engine.restore(record)) == false, "undo refuses to replace an existing instance")
     }
+    // Left open by #3: the engine knows an AVD by its .ini, and undo came back
+    // without one when it was no longer in the Trash.
+    if let record = try? Engine.delete(kept) {
+        record.iniTrash.map { try? fm.removeItem(at: $0) }
+        expect((try? Engine.restore(record)) == true, "undo works without the .ini")
+        let ini = (try? String(contentsOf: kept.avdIni, encoding: .utf8)) ?? ""
+        expect(ini.contains("path=\(kept.avdDir.path)\n") && ini.contains("target=android-"), "and writes a new one: \(ini)")
+    }
     if let again = try? Engine.delete(kept) {
         try? fm.removeItem(at: again.avdTrash)
         expect(fails { try Engine.restore(again) }, "undo without the Trash entry throws")
