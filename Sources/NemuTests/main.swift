@@ -148,6 +148,52 @@ func testAdbParsing() {
     expect(Adb.packageNames(from: "\n\n").isEmpty, "empty pm output")
 }
 
+func testShell() {
+    let sh = URL(fileURLWithPath: "/bin/sh")
+    func run(_ script: String, timeout: TimeInterval? = nil) throws -> CommandResult {
+        try Shell.run(sh, ["-c", script], timeout: timeout)
+    }
+    func timesOut(_ script: String) -> Bool {
+        do {
+            _ = try run(script, timeout: 0.3)
+            return false
+        } catch NemuError.timedOut {
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    let failed = try? run("echo out; echo no >&2; exit 3")
+    expect(failed?.status == 3 && failed?.ok == false, "exit status is reported")
+    expect(failed?.out == "out" && failed?.err == "no", "streams stay separate")
+    let echoed = try? Shell.run(URL(fileURLWithPath: "/bin/cat"), [], input: "no\n")
+    expect(echoed?.out == "no", "input reaches the command")
+    expect((try? run("sleep 1; echo done"))?.out == "done", "no limit unless one is given")
+
+    let fill = "head -c 300000 /dev/zero | tr '\\0' a"
+    let big = try? run("\(fill); \(fill) >&2", timeout: 20)
+    expect(big?.out.count == 300_000 && big?.err.count == 300_000,
+           "output larger than the pipe buffer is complete")
+    expect((try? Shell.data(sh, ["-c", "\(fill) >&2; printf png"], timeout: 20)) == Data("png".utf8),
+           "data survives a large error stream")
+
+    let started = Date()
+    expect(timesOut("exec sleep 5"), "a silent command stops at the limit")
+    expect(timesOut("exec yes"), "endless output stops at the limit")
+    expect(timesOut("sleep 5 & exit 0"), "a child holding the pipe does not outlast the limit")
+    expect(Date().timeIntervalSince(started) < 4, "the limit is enforced promptly")
+
+    let pidFile = FileManager.default.temporaryDirectory
+        .appendingPathComponent("nemu-pid-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: pidFile) }
+    expect(timesOut("echo $$ > '\(pidFile.path)'; exec sleep 5"), "the pid probe times out")
+    let pid = (try? String(contentsOf: pidFile, encoding: .utf8))
+        .flatMap { Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) } ?? 0
+    Thread.sleep(forTimeInterval: 0.2)
+    expect(pid > 0 && kill(pid, 0) != 0, "a timed-out command is killed")
+}
+
 func testKeymap() {
     let base = Keymap()
     expect(base.stick?.up == "w" && base.stick?.down == "s"
@@ -231,6 +277,7 @@ testInstanceListModel()
 testPresets()
 testSnapshotInfo()
 testAdbParsing()
+testShell()
 
 print("\(checks) checks, \(failures) failure(s)")
 if failures > 0 { exit(1) }
