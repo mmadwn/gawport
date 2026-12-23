@@ -13,7 +13,7 @@ struct InstanceActions: View {
         let isReady = state.isReady && !isBusy
 
         // The engine's own, from the last stop, is not one that somebody saved.
-        let snapshots = state.snapshots.filter { $0.name != "default_boot" }
+        let snapshots = state.snapshots.filter { $0.name != Engine.quickBoot }
 
         // One key for whatever the main button does.
         if state.isRunning {

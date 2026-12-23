@@ -33,13 +33,13 @@ struct SettingsView: View {
                     Text("Automatic").tag(String?.none)
                     Divider()
                     ForEach(engines, id: \.url) { engine in
-                        Text(verbatim: "\(engine.label) (\(engine.standing))").tag(String?.some(engine.url.path))
+                        Text(verbatim: engine.fullLabel).tag(String?.some(engine.url.path))
                     }
                 }
                 LabeledContent("In use") {
                     if let current {
                         VStack(alignment: .trailing, spacing: 2) {
-                            Text(verbatim: "\(current.label) (\(current.standing))")
+                            Text(verbatim: current.fullLabel)
                             Text(current.url.path).font(.caption).foregroundStyle(.secondary)
                                 .textSelection(.enabled).lineLimit(1).truncationMode(.middle)
                         }
@@ -63,8 +63,8 @@ struct SettingsView: View {
                     Label("Version \(current.version ?? "") can crash while streaming. Gawport needs \(EngineBinary.minimumVersion) or later.",
                           systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
-                } else if let current, !current.isTested {
-                    Label("Gawport was not tested with this engine. If something does not work, go back to version \(EngineBinary.testedThrough).",
+                } else if let current, current.isUntested {
+                    Label("Gawport was not tested with this engine. If something does not work, go back to version \(EngineBinary.testedVersion).",
                           systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
                 } else {

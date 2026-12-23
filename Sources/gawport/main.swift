@@ -248,14 +248,17 @@ func run(_ command: String, _ args: inout Arguments) async throws {
         try args.finish()
         let pid = try Engine.boot(instance, headless: !windowed, cold: cold, snapshot: snapshot, monitored: false)
         print("booted pid \(pid) on \(instance.serial)")
-        guard wait else { return try spawnMonitor(of: instance) }
-        Engine.runBootMonitor(instance)
+        guard wait else { return try spawnMonitor(of: instance, engine: pid) }
+        Engine.runBootMonitor(instance, engine: pid)
         let life = LifecycleStore.shared.snapshot(instance.avdName)
         guard life.phase == .ready else { throw GawportError.failed(life.statusLine()) }
         print("ready")
 
     case "monitor":
-        Engine.runBootMonitor(try args.instance())
+        let instance = try args.instance(), text = try args.word("PID of the engine")
+        try args.finish()
+        guard let pid = Int32(text) else { throw GawportError.failed("A PID is a number, not “\(text)”.") }
+        Engine.runBootMonitor(instance, engine: pid)
 
     case "stop":
         let instance = try args.instance()
@@ -520,16 +523,16 @@ func printEngines() {
     if let current, !engines.contains(current) { engines.insert(current, at: 0) }
     if engines.isEmpty { print("no engine installed") }
     for engine in engines {
-        print("\(engine == current ? "*" : " ") \(engine.label)  \(engine.url.path)  (\(engine.standing))")
+        print("\(engine == current ? "*" : " ") \(engine.label)  \(engine.url.path)\(engine.standing.map { "  (\($0))" } ?? "")")
     }
 }
 
 /// Follows the boot after this command returned, so `status` has its progress.
-func spawnMonitor(of instance: Instance) throws {
+func spawnMonitor(of instance: Instance, engine: Int32) throws {
     guard let me = Bundle.main.executableURL else { return }
     let process = Process()
     process.executableURL = me
-    process.arguments = ["monitor", instance.id]
+    process.arguments = ["monitor", instance.id, String(engine)]
     process.standardOutput = FileHandle.nullDevice
     process.standardError = FileHandle.nullDevice
     try process.run()

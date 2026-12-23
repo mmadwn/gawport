@@ -92,6 +92,8 @@ public struct LifecycleSnapshot: Codable, Equatable, Sendable {
     public var updatedAt: Date
     /// This boot is a cold one, because the run before it saved no state.
     public var lostState: Bool?
+    /// PID of the engine that this is about. Nil until it is launched.
+    var engine: Int32?
 
     public init(avd: String, phase: InstancePhase, milestones: BootMilestones,
                 failure: LaunchFailure? = nil, starts: [Double]? = nil, updatedAt: Date = Date()) {
@@ -145,7 +147,6 @@ public struct LifecycleSnapshot: Codable, Equatable, Sendable {
 /// File-backed so the CLI and the GUI observe the same state.
 public final class LifecycleStore: @unchecked Sendable {
     public static let shared = LifecycleStore()
-    public static let changed = Notification.Name("GawportLifecycleChanged")
 
     private let root: URL
     private let lock = NSLock()
@@ -174,27 +175,32 @@ public final class LifecycleStore: @unchecked Sendable {
             }
             snap.phase = .spawning
             snap.lostState = lostState
+            snap.engine = nil
             snap.failure = nil
             snap.milestones = BootMilestones(spawnedAt: Date())
         }
     }
 
+    func launched(_ avd: String, _ engine: Int32) { mutate(avd) { $0.engine = engine } }
+
     /// Two watch each boot, and the slower one must not take back "ready".
-    public func grpcReady(_ avd: String) {
-        mutate(avd) { snap in
+    /// Whoever watches one engine names it in `by`. Once that one was stopped and
+    /// another start began, it has nothing more to say.
+    public func grpcReady(_ avd: String, by engine: Int32? = nil) {
+        mutate(avd, by: engine) { snap in
             if ![.ready, .stopping, .stopped].contains(snap.phase) { snap.phase = .booting }
             if snap.milestones.grpcReadyAt == nil { snap.milestones.grpcReadyAt = Date() }
         }
     }
 
-    public func adbReady(_ avd: String) {
-        mutate(avd) { snap in
+    public func adbReady(_ avd: String, by engine: Int32? = nil) {
+        mutate(avd, by: engine) { snap in
             if snap.milestones.adbReadyAt == nil { snap.milestones.adbReadyAt = Date() }
         }
     }
 
-    public func bootCompleted(_ avd: String) {
-        mutate(avd) { snap in
+    public func bootCompleted(_ avd: String, by engine: Int32? = nil) {
+        mutate(avd, by: engine) { snap in
             snap.phase = .ready
             snap.failure = nil
             if snap.milestones.bootCompletedAt == nil { snap.milestones.bootCompletedAt = Date() }
@@ -233,6 +239,8 @@ public final class LifecycleStore: @unchecked Sendable {
     public func observe(_ avd: String, running: Bool, grpcOpen: Bool, booted: Bool) {
         mutate(avd) { snap in
             if !running {
+                // Between the click and the engine there is a moment, and more than one on a busy Mac.
+                if snap.phase == .spawning, snap.engine == nil, let start = snap.milestones.spawnedAt, -start.timeIntervalSinceNow < 60 { return }
                 if snap.phase != .stopped && snap.phase != .failed && snap.phase != .stopping {
                     snap.phase = .stopped
                 }
@@ -252,22 +260,31 @@ public final class LifecycleStore: @unchecked Sendable {
         }
     }
 
-    public func fail(_ avd: String, _ kind: LaunchFailure.Kind = .unknown, _ message: String) {
-        mutate(avd) { snap in
+    public func fail(_ avd: String, _ kind: LaunchFailure.Kind = .unknown, _ message: String, by engine: Int32? = nil) {
+        mutate(avd, by: engine) { snap in
+            // An engine that ends because somebody stops it has not failed.
+            if engine != nil, [.stopping, .stopped].contains(snap.phase) { return }
             snap.phase = .failed
             snap.failure = LaunchFailure(kind: kind, message: message)
         }
     }
 
-    private func mutate(_ avd: String, _ body: (inout LifecycleSnapshot) -> Void) {
+    private func mutate(_ avd: String, by engine: Int32? = nil, _ body: (inout LifecycleSnapshot) -> Void) {
         lock.lock()
-        var snap = loadLocked(avd)
+        defer { lock.unlock() }
+        // The app, `gawport` and its watchers all write here. Without a turn for each, one that had just
+        // looked wrote back what it had read, and a failure that another had noted meanwhile was gone.
+        let turn = open(root.appendingPathComponent("lock").path, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
+        if turn >= 0 { flock(turn, LOCK_EX) }
+        defer { if turn >= 0 { close(turn) } }
+        let before = loadLocked(avd)
+        var snap = before
+        if let engine, engine != snap.engine { return }
         body(&snap)
         snap.avd = avd
+        guard snap != before else { return }
         snap.updatedAt = Date()
         saveLocked(snap)
-        lock.unlock()
-        NotificationCenter.default.post(name: Self.changed, object: nil, userInfo: ["avd": avd])
     }
 
     private func loadLocked(_ avd: String) -> LifecycleSnapshot {

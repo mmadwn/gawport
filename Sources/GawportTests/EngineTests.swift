@@ -48,7 +48,10 @@ func testTestedEngineIsPreferred() {
     expect(used() == "Android Emulator 37.10.0 (untested)", "and not one that is too old: \(used())")
     expect(box.ctl("engine").out.contains("(too old, needs 37.2.12)"), "which says so")
     box.setEngineVersion("37.2.12")
-    expect(used() == "Android Emulator 37.2.12 (tested)", "the oldest that works is tested as well: \(used())")
+    expect(used() == "Android Emulator 37.2.12", "the oldest that works is taken, but nobody says that it was tested: \(used())")
+    let oldest = EngineBinary(url: tested.url)
+    expect(EngineBinary.wayBack(from: oldest, automatic: oldest) == nil && Support.systemDetails(version: "", engine: oldest).hasSuffix("37.2.12"),
+           "and no other one is asked for")
 }
 
 func testLocalBuildFindsItsLibraries() {

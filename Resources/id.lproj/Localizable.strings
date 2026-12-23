@@ -418,6 +418,7 @@
 "A battery holds 0 to 100 percent." = "Isi baterai antara 0 dan 100 persen.";
 "%@ has no snapshot named %@." = "%@ tidak punya snapshot bernama %@.";
 "Snapshot %@ was saved with other hardware settings. Restore them to use it." = "Snapshot %@ disimpan dengan hardware lain. Kembalikan setelannya untuk memakainya.";
+"Gawport keeps the state of the last stop under the name %@. Choose another name." = "Gawport menyimpan keadaan terakhir gawai dengan nama %@. Pilih nama lain.";
 "Snapshot name may only contain letters, digits, dot, dash and underscore" = "Nama snapshot hanya boleh huruf, angka, titik, strip, dan garis bawah";
 "Start the device first. Its snapshots can only be deleted while it is running." = "Nyalakan gawainya dulu. Snapshot hanya bisa dihapus saat gawai menyala.";
 "Emulator console auth token not found" = "Token konsol emulator tidak ditemukan";

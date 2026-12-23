@@ -44,9 +44,13 @@ func runAsStubEngineIfAsked() {
             _exit(0)
         }
     }
+    // Never outlive a crashed test run.
+    alarm(120)
     if let port = value("-grpc").flatMap(UInt16.init) {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
-        var addr = sockaddr_in()
+        var addr = sockaddr_in(), on: Int32 = 1
+        // The port may still be warm from the engine of the test before.
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, socklen_t(MemoryLayout<Int32>.size))
         addr.sin_family = sa_family_t(AF_INET)
         addr.sin_port = port.bigEndian
         addr.sin_addr.s_addr = inet_addr("127.0.0.1")
@@ -57,10 +61,10 @@ func runAsStubEngineIfAsked() {
         }
         listen(fd, 8)
         if !isStarting { log("INFO         | Boot completed in 5 ms") }
+        // Whoever only looks whether the port is open is let go again. Left waiting, the ninth found it closed.
+        while true { close(accept(fd, nil, nil)) }
     }
-    // Never outlive a crashed test run.
-    sleep(120)
-    exit(0)
+    while true { pause() }
 }
 
 /// A throwaway home and SDK for `gawport`, so a test exercises the same path a
@@ -70,6 +74,14 @@ final class Sandbox: @unchecked Sendable {
     let home: URL
     let sdk: URL
     private let fm = FileManager.default, isOwn: Bool
+
+    /// One file for all sandboxes: macOS scans every program that it has not seen before it lets it run,
+    /// and on a busy Mac that took ten seconds for each copy.
+    private static let engine: URL = {
+        let copy = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("emulator")
+        try? FileManager.default.copyItem(at: Bundle.main.executableURL!, to: copy)
+        return copy
+    }()
 
     /// Without a home it makes one of its own, which goes when it goes.
     init(home: URL? = nil) {
@@ -82,9 +94,7 @@ final class Sandbox: @unchecked Sendable {
         }
         try? fm.createDirectory(at: avdRoot, withIntermediateDirectories: true)
         try? fm.createDirectory(at: support, withIntermediateDirectories: true)
-        if let me = Bundle.main.executableURL {
-            try? fm.copyItem(at: me, to: sdk.appendingPathComponent("emulator/emulator"))
-        }
+        try? fm.linkItem(at: Self.engine, to: sdk.appendingPathComponent("emulator/emulator"))
         setEngineVersion("37.3.10")
         file("sdk/system-images/android-36.1/google_apis_playstore/arm64-v8a/system.img")
         // A booted guest; `emu kill` ends the engine the way the console does.

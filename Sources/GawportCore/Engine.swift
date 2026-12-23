@@ -237,10 +237,11 @@ public enum Engine {
             pid = try spawnDetached(executable: engine.url, arguments: args,
                                     environment: childEnv, log: log)
         } catch {
-            LifecycleStore.shared.fail(instance.avdName, .spawn, "spawn failed: \(error.localizedDescription)")
+            LifecycleStore.shared.fail(instance.avdName, .spawn, error.localizedDescription)
             throw error
         }
-        if monitored { monitorBoot(instance) }
+        LifecycleStore.shared.launched(instance.avdName, pid)
+        if monitored { DispatchQueue.global(qos: .utility).async { runBootMonitor(instance, engine: pid) } }
 
         InstanceStore.shared.update(instance.id) { $0.lastPid = pid }
         return pid
@@ -327,7 +328,7 @@ public enum Engine {
     /// Drops the state of the last shutdown. Snapshots the user named are theirs.
     private static func dropQuickBoot(_ instance: Instance) {
         try? FileManager.default.removeItem(
-            at: instance.avdDir.appendingPathComponent("snapshots/default_boot"))
+            at: instance.avdDir.appendingPathComponent("snapshots/\(quickBoot)"))
     }
 
     /// What a run did to the state that the next boot goes on from.
@@ -353,13 +354,6 @@ public enum Engine {
 
     private static func log(of instance: Instance) -> String {
         (try? Data(contentsOf: instance.logFile)).map { String(decoding: $0, as: UTF8.self) } ?? ""
-    }
-
-    private static func note(_ line: String, in instance: Instance) {
-        guard let file = try? FileHandle(forWritingTo: instance.logFile) else { return }
-        defer { try? file.close() }
-        _ = try? file.seekToEnd()
-        try? file.write(contentsOf: Data("INFO         | \(line)\n".utf8))
     }
 
     /// Seconds an engine gets to stop. Saving gigabytes of the guest's memory
@@ -462,45 +456,39 @@ public enum Engine {
             }
             let words = log(of: instance)
             if stateLeft(by: words) == .lost {
-                if hadRun || words.contains("Saving with gfxstream") { dropQuickBoot(instance) } else { note(stoppedEarly, in: instance) }
+                if hadRun || words.contains("Saving with gfxstream") { dropQuickBoot(instance) } else { GuestHelper.note(stoppedEarly, in: instance.logFile) }
             }
         }
         finish()
         return cancelled
     }
 
-    /// Non-blocking boot milestones: gRPC listening, then adb boot completed.
-    private static func monitorBoot(_ instance: Instance) {
-        DispatchQueue.global(qos: .utility).async { runBootMonitor(instance) }
-    }
-
-    /// Blocking form used by `gawport monitor` and `boot --wait`.
-    public static func runBootMonitor(_ instance: Instance) {
+    /// Follows one engine until Android is up: gRPC listens, adb answers, the
+    /// boot is complete. Blocks; also what `gawport monitor` and `boot --wait` do.
+    public static func runBootMonitor(_ instance: Instance, engine: Int32) {
         let avd = instance.avdName
         var deadline = Date().addingTimeInterval(240)
         var grpcSeen = false, adbSeen = false, asked = false
         while Date() < deadline {
-            if EngineProcess.find(avd) == nil {
-                LifecycleStore.shared.fail(avd, .engineExited, lastWords(instance))
-                return
-            }
+            // Asked by its PID, which was ours a moment ago, and not looked for among all programs.
+            guard pidAlive(engine) else { return LifecycleStore.shared.fail(avd, .engineExited, lastWords(instance), by: engine) }
             if !grpcSeen, portIsOpen(instance.grpcPort) {
                 grpcSeen = true
-                LifecycleStore.shared.grpcReady(avd)
+                LifecycleStore.shared.grpcReady(avd, by: engine)
             }
             if grpcSeen {
                 guard let adb = Adb(serial: instance.serial) else {
-                    LifecycleStore.shared.fail(avd, .adbUnavailable, tr("adb is not installed."))
+                    LifecycleStore.shared.fail(avd, .adbUnavailable, tr("adb is not installed."), by: engine)
                     return
                 }
                 let state = adb.bootState()
                 if !adbSeen, state != .silent {
                     adbSeen = true
-                    LifecycleStore.shared.adbReady(avd)
+                    LifecycleStore.shared.adbReady(avd, by: engine)
                 }
                 if state == .ready {
                     prepareGuest(adb)
-                    LifecycleStore.shared.bootCompleted(avd)
+                    LifecycleStore.shared.bootCompleted(avd, by: engine)
                     Wallpaper.giveOnce(to: instance.id, adb)
                     return
                 }
@@ -509,12 +497,12 @@ public enum Engine {
                     asked = true
                     deadline = Date().addingTimeInterval(1800)
                     LifecycleStore.shared.fail(avd, .adbUnavailable,
-                                               tr("Android asks whether this Mac may control it. Open the device in Gawport and choose Allow."))
+                                               tr("Android asks whether this Mac may control it. Open the device in Gawport and choose Allow."), by: engine)
                 }
             }
             Thread.sleep(forTimeInterval: 1)
         }
-        if !asked { LifecycleStore.shared.fail(avd, .bootTimeout, tr("Android was not ready after 4 minutes")) }
+        if !asked { LifecycleStore.shared.fail(avd, .bootTimeout, tr("Android was not ready after 4 minutes"), by: engine) }
     }
 
     /// Settings that keep a fresh Android from getting in the way of a player:
@@ -652,7 +640,20 @@ public enum Engine {
         return dest
     }
 
+    /// The state that a device goes on from, and the only snapshot that is Gawport's.
+    public static let quickBoot = "default_boot"
+
+    /// The name for a new snapshot.
     public static func validateSnapshotName(_ raw: String) throws -> String {
+        let name = try snapshotName(raw)
+        // The engine saves its state here at every stop, and a Mac's disk does not tell capitals apart.
+        guard name.lowercased() != quickBoot else {
+            throw GawportError.failed(tr("Gawport keeps the state of the last stop under the name \(quickBoot). Choose another name."))
+        }
+        return name
+    }
+
+    private static func snapshotName(_ raw: String) throws -> String {
         let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard name.range(of: "^[A-Za-z0-9_.-]+$", options: .regularExpression) != nil else {
             throw GawportError.failed(tr("Snapshot name may only contain letters, digits, dot, dash and underscore"))
@@ -699,7 +700,7 @@ public enum Engine {
     /// Deletes a stored snapshot through the emulator console.
     public static func deleteSnapshot(_ instance: Instance, name raw: String,
                                       progress: ((String) -> Void)? = nil) throws {
-        let name = try validateSnapshotName(raw)
+        let name = try snapshotName(raw)
         guard Engine.refresh(instance).isRunning else {
             throw GawportError.failed(tr("Start the device first. Its snapshots can only be deleted while it is running."))
         }

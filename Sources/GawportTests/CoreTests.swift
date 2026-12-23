@@ -400,6 +400,16 @@ func testLifecycle() {
            "state persists across store instances")
     expect(reloaded.statusLine().contains("ready"), "ready status line")
 
+    // The app looks while a watcher of `gawport` notes what it saw: two programs, one file.
+    let other = LifecycleStore(root: dir)
+    let lost = (0..<100).filter { _ in
+        store.begin("avd")
+        DispatchQueue.concurrentPerform(iterations: 2) { $0 == 0 ? store.adbReady("avd") : other.fail("avd", .unknown, "boom") }
+        let now = store.snapshot("avd")
+        return now.failure == nil || now.milestones.adbReadyAt == nil
+    }
+    expect(lost.isEmpty, "two writers keep what the other wrote, lost in rounds \(lost)")
+
     store.fail("avd", .bootTimeout, "boom")
     expect(store.snapshot("avd").phase == .failed, "fail → failed")
     let failure = store.snapshot("avd").failure

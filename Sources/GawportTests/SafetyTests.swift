@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+@testable import GawportCore
 
 // Findings E1–E4 of the 2026-12-23 audit, plus the boot monitor race. They go
 // through `gawport`, so they can also run against an older build.
@@ -143,6 +144,58 @@ func testHalfSavedStateIsDropped() {
     one.end(SIGTERM)
     expect(one.resumes() && one.hasState && !one.saysWhy, "a state that was saved unseen is used again")
     box.ctl("stop", "One")
+}
+
+/// A stop followed by a start within a second: the watcher of the first engine found it gone, and the
+/// new start stood there as failed until Android was up.
+func testAWatcherBelongsToItsStart() {
+    let box = Sandbox()
+    box.addInstance(1, name: "One")
+    box.file("booting")
+    box.ctl("boot", "One")
+    _ = box.engineArguments
+    box.ctl("stop", "One")
+    // Time for its watcher to look again.
+    sleep(2)
+    let status = box.ctl("status", "One").out
+    expect(status.contains("phase:   stopped"), "a start that somebody stopped has not failed: \(status)")
+
+    let store = LifecycleStore.shared, avd = "gawport_watched"
+    let device = Instance(id: "watched", name: "Watched", avdName: avd, port: 5690, cores: 2, memoryMB: 2048, width: 720, height: 1600, dpi: 320,
+                          systemImage: "", device: "", createdAt: Date(), lastPid: 0)
+    let gone = Process()
+    gone.executableURL = URL(fileURLWithPath: "/usr/bin/true")
+    try? gone.run()
+    gone.waitUntilExit()
+    let old = gone.processIdentifier
+    store.begin(avd)
+    Engine.runBootMonitor(device, engine: old)
+    expect(store.snapshot(avd).phase == .spawning, "the old watcher leaves a start alone that has no engine yet")
+    store.launched(avd, getpid())
+    Engine.runBootMonitor(device, engine: old)
+    store.grpcReady(avd, by: old)
+    expect(store.snapshot(avd).phase == .spawning && store.snapshot(avd).milestones.grpcReadyAt == nil, "and one that has")
+    store.observe(avd, running: false, grpcOpen: false, booted: false)
+    expect(store.snapshot(avd).phase == .stopped, "an engine that is gone is stopped for whoever only looks")
+    store.begin(avd)
+    store.observe(avd, running: false, grpcOpen: false, booted: false)
+    expect(store.snapshot(avd).phase == .spawning, "but not before it was there")
+    store.launched(avd, old)
+    Engine.runBootMonitor(device, engine: old)
+    expect(store.snapshot(avd).failure?.kind == .engineExited, "its own engine that quits is a failure")
+    store.forget(avd)
+}
+
+/// Such a snapshot, saved in the middle of a game, looked like the state of a complete stop.
+func testGawportsOwnSnapshotNameIsRefused() {
+    let box = Sandbox()
+    box.addInstance(1, name: "One")
+    for name in ["default_boot", " Default_Boot "] {
+        let refused = box.ctl("snapshot-save", "One", name)
+        expect(!refused.ok && refused.combined.contains("Choose another name"), "“\(name)” is refused: \(refused.combined)")
+        expect((try? Engine.validateSnapshotName(name)) == nil, "in the app's form too")
+    }
+    expect((try? Engine.validateSnapshotName(" before-boss ")) == "before-boss", "any other name will do")
 }
 
 /// The engine had saved by itself, and a stop came just after that.

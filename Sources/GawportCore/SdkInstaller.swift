@@ -23,10 +23,10 @@ public struct SdkPackage: Identifiable, Equatable, Sendable {
     /// An engine that came out after the last one Gawport was tested with.
     public var isUntestedEngine: Bool { id == "emulator" && EngineBinary.isUntested(version) }
 
-    /// `EngineBinary.testedThrough` as Google's index listed it in December
+    /// `EngineBinary.testedVersion` as Google's index listed it in December
     /// 2026. The two change together.
     static func testedEngine(in folder: URL) -> SdkPackage {
-        SdkPackage(id: "emulator", title: "Android Emulator", version: EngineBinary.testedThrough, bytes: 420_629_851,
+        SdkPackage(id: "emulator", title: "Android Emulator", version: EngineBinary.testedVersion, bytes: 420_629_851,
                    url: folder.appendingPathComponent("emulator-darwin_aarch64-16970787.zip"),
                    sha1: "3ec739595d44092e835f006d806dd380bc8d6dd7", licenseID: "android-sdk-license")
     }
@@ -75,7 +75,7 @@ public struct SdkIndex: Sendable {
         }
         var index = SdkIndex(packages: packages, licenses: licenses)
         index.engine = index["emulator"]
-        if index.engine?.version != EngineBinary.testedThrough {
+        if index.engine?.version != EngineBinary.testedVersion {
             let tested = SdkPackage.testedEngine(in: base)
             // Asked now, because the size and the terms are shown before the download.
             if licenses[tested.licenseID] != nil, await !isGone(tested.url) { index.engine = tested }
