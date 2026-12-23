@@ -134,8 +134,8 @@ public enum SdkInstaller {
         try fm.createDirectory(at: parent, withIntermediateDirectories: true)
         // The archive and what comes out of it, side by side for a moment.
         let needed = package.bytes * 4
-        let free = try parent.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage ?? .max
-        guard free > needed else {
+        let space = try parent.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
+        guard free(space.volumeAvailableCapacityForImportantUsage, space.volumeAvailableCapacity) > needed else {
             let size = ByteCountFormatter.string(fromByteCount: needed, countStyle: .file)
             throw GawportError.failed(tr("\(package.title) needs \(size) of free space."))
         }
@@ -162,6 +162,12 @@ public enum SdkInstaller {
         } else {
             try fm.moveItem(at: content, to: target)
         }
+    }
+
+    /// The first number includes what macOS would clear away. It is 0 when
+    /// macOS cannot tell, as seen on a fresh one, so the plain number counts too.
+    public static func free(_ important: Int64?, _ plain: Int?) -> Int64 {
+        max(important ?? 0, plain.map(Int64.init) ?? .max)
     }
 
     /// `tar` goes by the index at the end of a ZIP. `ditto` reads from entry to
