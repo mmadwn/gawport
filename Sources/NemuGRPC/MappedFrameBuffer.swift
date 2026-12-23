@@ -3,8 +3,9 @@ import Darwin
 import Metal
 
 /// A file-backed shared memory region handed to the emulator via the gRPC
-/// MMAP transport. The engine writes raw frames directly into it.
-public final class MappedFrameBuffer {
+/// MMAP transport. The engine writes raw frames directly into it. Nothing here
+/// changes after init, and readers accept that a frame may be replaced under them.
+public final class MappedFrameBuffer: @unchecked Sendable {
     public let handle: String
     public let size: Int
     public var bytes: UnsafeMutableRawPointer { pointer }

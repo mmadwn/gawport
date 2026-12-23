@@ -13,19 +13,15 @@ public struct CommandResult: Sendable {
 }
 
 public enum NemuError: LocalizedError {
-    case tooShort(String)
     case missingTool(String)
     case failed(String)
-    case notBooted
     case alreadyRunning
     case timedOut(String, TimeInterval)
 
     public var errorDescription: String? {
         switch self {
-        case .tooShort(let msg): return msg
         case .missingTool(let tool): return "Missing \(tool). Install Android SDK cmdline-tools / emulator."
         case .failed(let msg): return msg
-        case .notBooted: return "Instance is not booted yet."
         case .alreadyRunning: return "Instance is already running."
         case .timedOut(let tool, let limit): return "\(tool) did not finish within \(Int(limit)) s."
         }

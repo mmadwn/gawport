@@ -12,12 +12,14 @@ public enum Actions {
         return adb
     }
 
-    public static func install(_ instance: Instance, apk: URL) throws -> CommandResult {
-        try adb(for: instance).install(apk: apk)
+    public static func install(_ instance: Instance, apk: URL) throws {
+        let result = try adb(for: instance).install(apk: apk)
+        guard result.ok else { throw NemuError.failed(result.combined) }
     }
 
-    public static func launch(_ instance: Instance, packageID: String) throws -> CommandResult {
-        try adb(for: instance).launch(package: packageID)
+    public static func launch(_ instance: Instance, packageID: String) throws {
+        let result = try adb(for: instance).launch(package: packageID)
+        guard result.ok else { throw NemuError.failed("\(packageID) has no app to open.") }
     }
 
     public static func screenshotPNG(_ instance: Instance) throws -> Data {

@@ -4,22 +4,54 @@ import NemuCore
 import NemuGRPC
 import QuartzCore
 
+/// Holds the newest frame between the engine's thread and the main thread.
+final class FrameInbox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var latest: EmulatorLink.Frame?
+    private var drawPending = false
+    private let draw: @MainActor @Sendable () -> Void
+
+    init(draw: @escaping @MainActor @Sendable () -> Void) { self.draw = draw }
+
+    /// Takes a frame from any thread; frames that come faster than they are
+    /// drawn replace each other.
+    func submit(_ frame: EmulatorLink.Frame) {
+        lock.withLock { latest = frame }
+        drawSoon()
+    }
+
+    func drawSoon() {
+        let isFirst = lock.withLock {
+            defer { drawPending = true }
+            return !drawPending
+        }
+        if isFirst { DispatchQueue.main.async { self.draw() } }
+    }
+
+    func take() -> EmulatorLink.Frame? {
+        lock.withLock {
+            drawPending = false
+            return latest
+        }
+    }
+
+    func clear() { lock.withLock { latest = nil } }
+}
+
 /// Draws the emulator's frames through Metal. The shared memory is wrapped in
 /// a texture without copying, so pixels go from the engine straight to the GPU.
+@MainActor
 final class FrameRenderer {
     let layer = CAMetalLayer()
-    /// How the picture lies on the streamed panel. Main thread only.
-    var geometry: DisplayGeometry { didSet { if geometry != oldValue { drawSoon() } } }
+    private(set) lazy var inbox = FrameInbox { [weak self] in self?.draw() }
+    /// How the picture lies on the streamed panel.
+    var geometry: DisplayGeometry { didSet { if geometry != oldValue { inbox.drawSoon() } } }
     private(set) var hasFrame = false
     var onFirstFrame: (() -> Void)?
 
     private let device = MTLCreateSystemDefaultDevice()
     private var queue: MTLCommandQueue?
     private var pipeline: MTLRenderPipelineState?
-
-    private let lock = NSLock()
-    private var latest: EmulatorLink.Frame?
-    private var drawPending = false
 
     /// The mapping behind `view`, held because the texture does not own it.
     private var viewed: MappedFrameBuffer?
@@ -67,45 +99,23 @@ final class FrameRenderer {
         }
     }
 
-    /// Takes a frame from any thread; only the newest one is drawn.
-    func submit(_ frame: EmulatorLink.Frame) {
-        lock.lock()
-        latest = frame
-        lock.unlock()
-        drawSoon()
-    }
-
     func resize(_ size: CGSize, scale: CGFloat) {
         layer.contentsScale = scale
         layer.drawableSize = CGSize(width: max(1, size.width * scale), height: max(1, size.height * scale))
         // The layer stretches its old contents until something is drawn, and a
         // static guest sends no frames.
-        drawSoon()
+        inbox.drawSoon()
     }
 
     /// Forgets the stream, so the last picture of a stopped guest is not kept.
     func reset() {
-        lock.lock()
-        latest = nil
-        lock.unlock()
+        inbox.clear()
         (viewed, view, upload) = (nil, nil, nil)
         hasFrame = false
     }
 
-    private func drawSoon() {
-        lock.lock()
-        defer { lock.unlock() }
-        guard !drawPending else { return }
-        drawPending = true
-        DispatchQueue.main.async { [weak self] in self?.draw() }
-    }
-
     private func draw() {
-        lock.lock()
-        let frame = latest
-        drawPending = false
-        lock.unlock()
-        guard let frame, let pipeline, let texture = texture(for: frame),
+        guard let frame = inbox.take(), let pipeline, let texture = texture(for: frame),
               let drawable = layer.nextDrawable(),
               let commands = queue?.makeCommandBuffer() else { return }
 

@@ -54,7 +54,9 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         surface.input.onKey = { [weak self] code, down in self?.link?.key(code, down: down) }
 
         installChrome()
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        }
         connect()
     }
 
@@ -89,21 +91,15 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     private func attach(_ link: EmulatorLink) {
         self.link = link
         stream = nil
-        link.onDisconnect = { [weak self] in
-            DispatchQueue.main.async { self?.detach() }
-        }
+        link.onDisconnect = { [weak self] in self?.detach() }
         link.watchClipboard { [weak self] text in
-            DispatchQueue.main.async {
-                // Only a copy made in this window is meant for the Mac.
-                guard self?.window?.isKeyWindow == true, !text.isEmpty else { return }
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(text, forType: .string)
-            }
+            // Only a copy made in this window is meant for the Mac.
+            guard self?.window?.isKeyWindow == true, !text.isEmpty else { return }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
         }
         if let adb = Engine.adb(instance) {
-            watcher = GuestWatcher(adb: adb) { [weak self] event in
-                DispatchQueue.main.async { self?.handle(event) }
-            }
+            watcher = GuestWatcher(adb: adb) { [weak self] in self?.handle($0) }
         }
         matchStreamToWindow()
         refreshDisplay()
@@ -127,9 +123,9 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
             let size = self.surface.geometry.streamSize(filling: view.width, view.height)
             guard size != self.stream else { return }
             self.stream = size
-            let avd = self.instance.avdName, renderer = self.surface.renderer, stats = self.stats
+            let avd = self.instance.avdName, inbox = self.surface.renderer.inbox, stats = self.stats
             link.start(width: size.width, height: size.height) { frame in
-                renderer.submit(frame)
+                inbox.submit(frame)
                 if stats.count() { LifecycleStore.shared.firstFrame(avd) }
             }
         }
@@ -204,9 +200,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
 
     private func paste() {
         guard let text = NSPasteboard.general.string(forType: .string) else { return }
-        link?.setClipboard(text) { [weak self] in
-            DispatchQueue.main.async { self?.surface.input.shortcut("v") }
-        }
+        link?.setClipboard(text) { [weak self] in self?.surface.input.shortcut("v") }
     }
 
     // MARK: Chrome
@@ -254,7 +248,9 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
                 context.duration = 0.18
                 self?.setChromeAlpha(0)
             } completionHandler: {
-                if self?.chrome.alphaValue == 0 { self?.chrome.isHidden = true }
+                MainActor.assumeIsolated {
+                    if self?.chrome.alphaValue == 0 { self?.chrome.isHidden = true }
+                }
             }
         }
         hideChrome = work
@@ -263,7 +259,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
 
     private func perform(_ control: PlayerControl) {
         let instance = instance
-        func onGuest(_ action: @escaping () throws -> Void) {
+        func onGuest(_ action: @escaping @Sendable () throws -> Void) {
             guestQueue.async { try? action() }
         }
         switch control {

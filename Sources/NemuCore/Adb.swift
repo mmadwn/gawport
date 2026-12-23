@@ -1,6 +1,6 @@
 import Foundation
 
-public struct Adb {
+public struct Adb: Sendable {
     /// Limit for the commands the GUI repeats on a timer, so a hung adb cannot
     /// hold a queue for good.
     public static let probeTimeout: TimeInterval = 15
@@ -32,24 +32,6 @@ public struct Adb {
         guard let r = try? run(["shell", "getprop", "sys.boot_completed"],
                                timeout: Self.probeTimeout) else { return false }
         return r.out.trimmingCharacters(in: .whitespacesAndNewlines) == "1"
-    }
-
-    public func waitForBoot(timeout: TimeInterval = 180) async -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if isBooted() { return true }
-            try? await Task.sleep(nanoseconds: 1_000_000_000)
-        }
-        return isBooted()
-    }
-
-    public func waitForBootBlocking(timeout: TimeInterval = 180) -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if isBooted() { return true }
-            Thread.sleep(forTimeInterval: 1)
-        }
-        return isBooted()
     }
 
     /// The size before rotation (`wm size`) and the rotation in quarter turns.

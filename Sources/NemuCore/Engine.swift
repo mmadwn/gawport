@@ -31,21 +31,13 @@ public enum Engine {
 
     // MARK: - Create
 
-    public static func create(
-        name: String,
-        systemImage: String = "system-images;android-36.1;google_apis_playstore;arm64-v8a",
-        device: String = "medium_phone",
-        cores: Int = 4,
-        memoryMB: Int = 3072,
-        width: Int = 720,
-        height: Int = 1600,
-        dpi: Int = 320,
-        refreshRate: Int = 60
-    ) throws -> Instance {
+    public static let playImage = "system-images;android-36.1;google_apis_playstore;arm64-v8a"
+
+    public static func create(name: String, hardware: InstancePreferences = .standard,
+                              systemImage: String = playImage, device: String = "medium_phone") throws -> Instance {
+        let name = try validName(name)
+        try hardware.validate()
         try NemuPaths.ensure()
-        let prefs = try InstancePreferences(cores: cores, memoryMB: memoryMB,
-                                            width: width, height: height, dpi: dpi,
-                                            refreshRate: refreshRate)
         guard let avdmanager = Sdk.avdmanager, let javaHome = Sdk.javaHome else {
             throw NemuError.missingTool("Android SDK cmdline-tools or Java (Android Studio JBR)")
         }
@@ -89,7 +81,7 @@ public enum Engine {
         cfg["avd.id"] = avdName
         cfg["avd.name"] = avdName
         cfg["avd.ini.displayname"] = name
-        prefs.write(to: &cfg)
+        hardware.write(to: &cfg)
         cfg["hw.gpu.enabled"] = "yes"
         cfg["hw.gpu.mode"] = "host"
         cfg["hw.keyboard"] = "yes"
@@ -106,8 +98,8 @@ public enum Engine {
         let port = allocatePort(excluding: Set(existing.map(\.port)))
         let instance = Instance(
             id: id, name: name, avdName: avdName, port: port,
-            cores: prefs.cores, memoryMB: prefs.memoryMB,
-            width: prefs.width, height: prefs.height, dpi: prefs.dpi,
+            cores: hardware.cores, memoryMB: hardware.memoryMB,
+            width: hardware.width, height: hardware.height, dpi: hardware.dpi,
             systemImage: systemImage, device: device,
             createdAt: Date(), lastPid: 0
         )
@@ -256,13 +248,13 @@ public enum Engine {
         posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID))
 
         let argStrings: [String] = [executable.path] + arguments
-        var argv = argStrings.map { strdup($0) }
+        let argv = argStrings.map { strdup($0) }
         defer { argv.forEach { free($0) } }
         var argvPointers: [UnsafeMutablePointer<CChar>?] = argv.map { $0 }
         argvPointers.append(nil)
 
         let envStrings: [String] = environment.map { "\($0.key)=\($0.value)" }
-        var envp = envStrings.map { strdup($0) }
+        let envp = envStrings.map { strdup($0) }
         defer { envp.forEach { free($0) } }
         var envPointers: [UnsafeMutablePointer<CChar>?] = envp.map { $0 }
         envPointers.append(nil)
@@ -481,12 +473,14 @@ public enum Engine {
         return result == 0
     }
 
-    public struct TrashRecord {
+    public struct TrashRecord: Sendable {
         public let instance: Instance
         public let avdTrash: URL
         public let iniTrash: URL?
     }
 
+    /// Moves an instance to the Trash. Returns nil when there was nothing to keep
+    /// or `shouldCancel` stopped it in time.
     @discardableResult
     public static func delete(_ instance: Instance, progress: ((String) -> Void)? = nil,
                               shouldCancel: (() -> Bool)? = nil) throws -> TrashRecord? {
@@ -497,12 +491,15 @@ public enum Engine {
             return nil
         }
         progress?("moving to Trash")
-        let avdTrash = try moveToTrash(instance.avdDir)
+        // Without files there is nothing to keep, only an entry to drop.
+        let avdTrash = FileManager.default.fileExists(atPath: instance.avdDir.path)
+            ? try moveToTrash(instance.avdDir) : nil
         let iniTrash = try? moveToTrash(instance.avdIni)
         try? FileManager.default.removeItem(at: instance.logFile)
+        LifecycleStore.shared.forget(instance.avdName)
         InstanceStore.shared.remove(instance.id)
         progress?("deleted")
-        return TrashRecord(instance: instance, avdTrash: avdTrash, iniTrash: iniTrash)
+        return avdTrash.map { TrashRecord(instance: instance, avdTrash: $0, iniTrash: iniTrash) }
     }
 
     /// Restores an AVD that `delete` moved to the Trash. Fails without touching
@@ -561,11 +558,10 @@ public enum Engine {
         return dest
     }
 
-    private static func validateSnapshotName(_ raw: String) throws -> String {
+    public static func validateSnapshotName(_ raw: String) throws -> String {
         let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard name.range(of: "^[A-Za-z0-9_.-]+$", options: .regularExpression) != nil else {
-            throw NSError(domain: "Nemu", code: 2, userInfo: [
-                NSLocalizedDescriptionKey: "Snapshot name may only contain letters, digits, dot, dash and underscore"])
+            throw NemuError.failed("Snapshot name may only contain letters, digits, dot, dash and underscore")
         }
         return name
     }
@@ -575,8 +571,7 @@ public enum Engine {
         let tokenURL = NemuPaths.engineHome.appendingPathComponent(".emulator_console_auth_token")
         guard let token = try? String(contentsOf: tokenURL, encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines), !token.isEmpty else {
-            throw NSError(domain: "Nemu", code: 3, userInfo: [
-                NSLocalizedDescriptionKey: "Emulator console auth token not found"])
+            throw NemuError.failed("Emulator console auth token not found")
         }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/nc")
@@ -602,8 +597,7 @@ public enum Engine {
         progress?("saving snapshot")
         let text = try consoleCommand(instance, "avd snapshot save \(name)")
         guard text.contains("OK"), !text.contains("KO") else {
-            throw NSError(domain: "Nemu", code: 4, userInfo: [
-                NSLocalizedDescriptionKey: text.isEmpty ? "No response from the emulator console" : text])
+            throw NemuError.failed(text.isEmpty ? "No response from the emulator console" : text)
         }
         progress?("saved snapshot \(name)")
     }
@@ -613,19 +607,17 @@ public enum Engine {
                                       progress: ((String) -> Void)? = nil) throws {
         let name = try validateSnapshotName(raw)
         guard Engine.refresh(instance).isRunning else {
-            throw NSError(domain: "Nemu", code: 5, userInfo: [
-                NSLocalizedDescriptionKey: "Boot the instance first: snapshots are deleted through the emulator console"])
+            throw NemuError.failed("Boot the instance first: snapshots are deleted through the emulator console")
         }
         progress?("deleting snapshot")
         let text = try consoleCommand(instance, "avd snapshot del \(name)")
         guard text.contains("OK"), !text.contains("KO") else {
-            throw NSError(domain: "Nemu", code: 6, userInfo: [
-                NSLocalizedDescriptionKey: text.isEmpty ? "No response from the emulator console" : text])
+            throw NemuError.failed(text.isEmpty ? "No response from the emulator console" : text)
         }
         progress?("deleted snapshot \(name)")
     }
 
-    public struct SnapshotInfo {
+    public struct SnapshotInfo: Sendable, Equatable {
         public let name: String
         public let bytes: UInt64
         public let modified: Date?
@@ -699,13 +691,15 @@ public enum Engine {
             .allSatisfy { key, value in cfg[key].flatMap(InstancePreferences.megabytes).map { $0 == value } ?? true }
     }
 
+    private static func validName(_ raw: String) throws -> String {
+        let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { throw NemuError.failed("Name cannot be empty") }
+        return name
+    }
+
     @discardableResult
     public static func rename(_ instance: Instance, to raw: String) throws -> Instance {
-        let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else {
-            throw NSError(domain: "Nemu", code: 1,
-                          userInfo: [NSLocalizedDescriptionKey: "Name cannot be empty"])
-        }
+        let name = try validName(raw)
         // Also in the AVD, so the name survives a lost instance list.
         if var cfg = try? ConfigFile(url: instance.configFile) {
             cfg["avd.ini.displayname"] = name

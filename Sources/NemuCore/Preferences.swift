@@ -18,6 +18,16 @@ public struct InstancePreferences: Equatable, Sendable {
     public var dpi: Int
     public var refreshRate: Int
 
+    /// What a new instance gets.
+    public static var standard: InstancePreferences {
+        InstancePreferences(unchecked: 4, 4096, 720, 1600, 320, 60)
+    }
+
+    private init(unchecked cores: Int, _ memoryMB: Int, _ width: Int, _ height: Int, _ dpi: Int, _ refreshRate: Int) {
+        (self.cores, self.memoryMB) = (cores, memoryMB)
+        (self.width, self.height, self.dpi, self.refreshRate) = (width, height, dpi, refreshRate)
+    }
+
     public init(cores: Int, memoryMB: Int, width: Int, height: Int, dpi: Int, refreshRate: Int = 60) throws {
         self.cores = cores
         self.memoryMB = memoryMB
@@ -26,15 +36,6 @@ public struct InstancePreferences: Equatable, Sendable {
         self.dpi = dpi
         self.refreshRate = refreshRate
         try validate()
-    }
-
-    public init(_ instance: Instance) {
-        cores = instance.cores
-        memoryMB = instance.memoryMB
-        width = instance.width
-        height = instance.height
-        dpi = instance.dpi
-        refreshRate = 60
     }
 
     /// Reads the values the emulator will actually use, so out-of-band edits to
@@ -178,5 +179,43 @@ public struct SettingsRequest: Sendable {
 
         try result.validate()
         return (result, conflicts)
+    }
+}
+
+/// Hardware settings as someone types them. Nothing is dropped on the way: what
+/// is not a number, or is out of range, is an error that names the field.
+public struct HardwareDraft: Equatable, Sendable {
+    public var cores: String
+    public var memoryMB: String
+    public var width: String
+    public var height: String
+    public var dpi: String
+    public var refreshRate: Int
+
+    public init(_ hardware: InstancePreferences) {
+        (cores, memoryMB) = (String(hardware.cores), String(hardware.memoryMB))
+        (width, height, dpi) = (String(hardware.width), String(hardware.height), String(hardware.dpi))
+        refreshRate = hardware.refreshRate
+    }
+
+    /// The preset these numbers spell out, if any.
+    public var preset: ResolutionPreset? {
+        get { ResolutionPreset.all.first { [String($0.width), String($0.height), String($0.dpi)] == [width, height, dpi] } }
+        set {
+            guard let newValue else { return }
+            (width, height, dpi) = (String(newValue.width), String(newValue.height), String(newValue.dpi))
+        }
+    }
+
+    public func parsed() throws -> InstancePreferences {
+        func number(_ text: String, _ field: String) throws -> Int {
+            guard let value = Int(text.trimmingCharacters(in: .whitespaces)) else {
+                throw NemuError.failed("\(field) needs a whole number, not “\(text)”.")
+            }
+            return value
+        }
+        return try InstancePreferences(
+            cores: number(cores, "CPU cores"), memoryMB: number(memoryMB, "Memory"), width: number(width, "Width"),
+            height: number(height, "Height"), dpi: number(dpi, "DPI"), refreshRate: refreshRate)
     }
 }

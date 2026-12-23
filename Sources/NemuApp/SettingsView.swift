@@ -3,19 +3,7 @@ import NemuCore
 import SwiftUI
 
 /// ⌘, — choices that hold for every instance.
-final class SettingsWindowController: NSWindowController {
-    init() {
-        let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView()))
-        window.styleMask = [.titled, .closable]
-        window.title = "Settings"
-        super.init(window: window)
-        window.center()
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-}
-
-private struct SettingsView: View {
+struct SettingsView: View {
     @State private var settings = NemuSettings.load()
     @State private var failure: String?
 

@@ -5,18 +5,18 @@ Emulator (qemu + gfxstream) over gRPC. Public repo.
 
 ## What
 
-- `NemuApp` — AppKit GUI: instance list, create/delete (Trash + undo), boot/cold boot, snapshots,
-  log viewer, logcat, APK install with progress/cancel, multi-instance.
-- `nemuctl` — CLI over the same core: list/create/boot/stop, snapshots, `shot`, install/apps/launch.
-- `NemuCore` — instances, AVD/AVD config, engine spawn/stop, paths.
-- `NemuInput` — keymap model + persistence; the app layer owns the AppKit overlay.
-- `NemuGRPC` — emulator-controller client: screenshot stream (mmap zero-copy), unary frames,
-  touch/key/wheel, audio.
+- `NemuApp` — the app. `AppModel` holds what the main window shows and runs every operation, tracked
+  per instance; the views are SwiftUI. A player is AppKit: `PlayerWindow` (connection, window shape),
+  `PlayerSurface` (view), `FrameRenderer` (Metal).
+- `nemuctl` — CLI over the same core. Unknown or malformed arguments are errors.
+- `NemuCore` — instances, AVD config, engine choice and lifecycle, adb, display geometry.
+- `NemuInput` — keymap, and `PlayerInput`: mouse and keyboard to touches and keys, without AppKit.
+- `NemuGRPC` — emulator-controller client: frame stream (shared memory), input, clipboard.
 
 ## Stack
 
-Swift 6 (language mode 5) · SwiftPM · AppKit · Metal (CAMetalLayer, no-copy MTLBuffer view over the
-emulator's mmap region) · grpc-swift 1.24.2 · swift-protobuf 1.28.2 · macOS 13+.
+Swift 6.2, language mode 6, warnings are errors · SwiftPM · SwiftUI + AppKit · Metal · grpc-swift
+1.24.2 · swift-protobuf 1.28.2 · macOS 13+.
 
 The engine is the user's own SDK emulator, 37.2.12 or later; it is never bundled (SDK license 3.4).
 
@@ -30,8 +30,8 @@ swift run NemuTests         # unit checks (no XCTest: CLT-only machines)
 swift build -c release --product NemuApp
 ```
 
-No test target: verify by building and driving the app/stream (`docs/PERFORMANCE.md` records the
-harness and ceilings).
+`NemuTests` runs `nemuctl` against a throwaway home and a stand-in engine (`Sandbox`), so fixes in
+the core get a check there. What a player shows still has to be seen in the running app.
 
 ## Rules that cost
 
@@ -39,6 +39,8 @@ harness and ceilings).
   anyone on the network can see and control the guest.
 - **Only `snapshots/default_boot` is Nemu's to delete.** Every other snapshot was named by the user.
 - **Trust a PID only through `EngineProcess`.** Stored PIDs outlive a restart of the Mac.
+- **adb and engine calls block.** Run them through `background { }`, never on the main actor or in a
+  plain `Task`.
 - **The stream is the panel as mounted**, so a landscape app arrives sideways. `DisplayGeometry` is
   the only place that turns it; drawing and touch both use it.
 - **Mmap stream:** a texture can only view rows that are multiples of 16 bytes; `streamSize` keeps
