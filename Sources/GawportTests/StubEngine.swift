@@ -19,10 +19,30 @@ func runAsStubEngineIfAsked() {
     if let home = env["HOME"] {
         try? (env["ANDROID_EMU_VK_SELECT_ICD"] ?? "").write(toFile: home + "/engine-icd", atomically: true, encoding: .utf8)
         try? (env["TMPDIR"] ?? "").write(toFile: home + "/engine-tmpdir", atomically: true, encoding: .utf8)
+        try? (env["ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL"] ?? "").write(toFile: home + "/engine-patience", atomically: true, encoding: .utf8)
         try? (env["DYLD_LIBRARY_PATH"] ?? "").write(toFile: home + "/engine-dyld", atomically: true, encoding: .utf8)
         try? String(getpid()).write(toFile: home + "/engine-pid", atomically: true, encoding: .utf8)
         // The last one: whoever sees it finds the others too.
         try? args.joined(separator: "\n").write(toFile: home + "/engine-args", atomically: true, encoding: .utf8)
+    }
+    func log(_ line: String) { FileHandle.standardError.write(Data((line + "\n").utf8)) }
+    let isStarting = env["GAWPORT_STUB_STARTING"] != nil
+    if isStarting {
+        // The first start of a device: making its disks takes a moment.
+        usleep(1_500_000)
+        try? "whole".write(toFile: (env["HOME"] ?? "") + "/engine-disks", atomically: true, encoding: .utf8)
+        // Seen on the real engine: it goes on to load the state, then quits.
+        signal(SIGTERM) { _ in
+            let line = "INFO         | Successfully loaded snapshot 'default_boot' using 763 ms\n"
+            _ = line.withCString { write(STDOUT_FILENO, $0, strlen($0)) }
+            _exit(0)
+        }
+    } else if env["GAWPORT_STUB_UNSAVED"] == nil {
+        signal(SIGTERM) { _ in
+            let line = "INFO         | Saving snapshot 'default_boot' took 5 ms\n"
+            _ = line.withCString { write(STDOUT_FILENO, $0, strlen($0)) }
+            _exit(0)
+        }
     }
     if let port = value("-grpc").flatMap(UInt16.init) {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
@@ -36,6 +56,7 @@ func runAsStubEngineIfAsked() {
             }
         }
         listen(fd, 8)
+        if !isStarting { log("INFO         | Boot completed in 5 ms") }
     }
     // Never outlive a crashed test run.
     sleep(120)
@@ -86,7 +107,7 @@ final class Sandbox: @unchecked Sendable {
           *monkey*missing*) echo "No activities found to run, monkey aborted."; exit 252 ;;
           *"cmd game"*notes*) echo "Package com.example.notes is not of game type"; exit 255 ;;
           *install*bad.apk*) echo "Failure [INSTALL_PARSE_FAILED_NOT_APK]"; exit 1 ;;
-          *"emu kill"*) kill "$(cat "$HOME/engine-pid")"; rm -f "$HOME/engine-pid" ;;
+          *"emu kill"*) [ -e "$HOME/stuck" ] && exec sleep 60; [ ! -e "$HOME/deaf" ] && kill "$(cat "$HOME/engine-pid")" && rm -f "$HOME/engine-pid" ;;
         esac
         """)
     }

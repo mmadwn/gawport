@@ -6,7 +6,12 @@ import SwiftUI
 struct SettingsView: View {
     @State private var settings = GawportSettings.load()
     @State private var failure: String?
-    @State private var isUpdating = false
+    @State private var download: EngineDownload?
+
+    private enum EngineDownload: String, Identifiable {
+        case tested, latest
+        var id: String { rawValue }
+    }
 
     /// A picked binary stays listed even when it is not in an SDK.
     private var engines: [EngineBinary] {
@@ -18,23 +23,23 @@ struct SettingsView: View {
     }
 
     private var current: EngineBinary? {
-        settings.enginePath.map { EngineBinary(url: URL(fileURLWithPath: $0)) } ?? EngineBinary.installed.first
+        settings.enginePath.map { EngineBinary(url: URL(fileURLWithPath: $0)) } ?? EngineBinary.automatic
     }
 
     var body: some View {
         Form {
             Section {
                 Picker("Engine", selection: $settings.enginePath) {
-                    Text("Newest installed").tag(String?.none)
+                    Text("Automatic").tag(String?.none)
                     Divider()
                     ForEach(engines, id: \.url) { engine in
-                        Text(engine.label).tag(String?.some(engine.url.path))
+                        Text(verbatim: "\(engine.label) (\(engine.standing))").tag(String?.some(engine.url.path))
                     }
                 }
                 LabeledContent("In use") {
                     if let current {
                         VStack(alignment: .trailing, spacing: 2) {
-                            Text(current.label)
+                            Text(verbatim: "\(current.label) (\(current.standing))")
                             Text(current.url.path).font(.caption).foregroundStyle(.secondary)
                                 .textSelection(.enabled).lineLimit(1).truncationMode(.middle)
                         }
@@ -42,8 +47,13 @@ struct SettingsView: View {
                         Text("None found").foregroundStyle(.secondary)
                     }
                 }
+                switch EngineBinary.wayBack(from: current) {
+                case .use: Button("Use Tested Version") { settings.enginePath = nil }
+                case .download: Button("Download Tested Version…") { download = .tested }
+                case nil: EmptyView()
+                }
                 HStack {
-                    Button("Download Latest…") { isUpdating = true }
+                    Button("Download Latest…") { download = .latest }
                     Button("Choose a local build…", action: choose)
                 }
             } header: {
@@ -51,6 +61,10 @@ struct SettingsView: View {
             } footer: {
                 if let current, !current.isSupported {
                     Label("Version \(current.version ?? "") can crash while streaming. Gawport needs \(EngineBinary.minimumVersion) or later.",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                } else if let current, !current.isTested {
+                    Label("Gawport was not tested with this engine. If something does not work, go back to version \(EngineBinary.testedThrough).",
                           systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
                 } else {
@@ -71,10 +85,14 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .frame(width: 520)
         .fixedSize(horizontal: false, vertical: true)
-        .sheet(isPresented: $isUpdating) {
+        .sheet(item: $download) { which in
             VStack(alignment: .trailing) {
-                SetupView(only: ["emulator"]) { isUpdating = false }
-                Button("Close") { isUpdating = false }.keyboardShortcut(.cancelAction)
+                SetupView(only: { which == .tested ? $0.engine : $0["emulator"] }) {
+                    // Whoever goes back to the tested one wants to use it.
+                    if which == .tested { settings.enginePath = nil }
+                    download = nil
+                }
+                Button("Close") { download = nil }.keyboardShortcut(.cancelAction)
             }
             .padding(24).frame(width: 600)
         }

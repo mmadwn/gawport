@@ -21,6 +21,36 @@ func testOldEngineIsRefused() {
     box.ctl("stop", "One")
 }
 
+/// The newest engine used to win, tested or not.
+func testTestedEngineIsPreferred() {
+    let box = Sandbox()
+    box.file("later/emulator/source.properties", "Pkg.Revision=37.10.0\n")
+    let later = box.home.appendingPathComponent("later/emulator/emulator")
+    try? FileManager.default.copyItem(at: box.sdk.appendingPathComponent("emulator/emulator"), to: later)
+    box.env = ["ANDROID_HOME": box.home.appendingPathComponent("later").path]
+    /// The engine in use, and what `gawport engine` says about it.
+    func used(_ args: String...) -> String {
+        let line = box.run(["engine"] + args).out.split(separator: "\n").first { $0.hasPrefix("*") } ?? "none"
+        return line.dropFirst(2).components(separatedBy: "  ").enumerated().filter { $0.offset != 1 }.map(\.element).joined(separator: " ")
+    }
+    expect(used() == "Android Emulator 37.3.10 (tested)", "a tested engine comes before a later one: \(used())")
+    expect(box.ctl("engine").out.contains("37.10.0  \(later.path)  (untested)"), "which is marked: \(box.ctl("engine").out)")
+    expect(used(later.path) == "Android Emulator 37.10.0 (untested)", "a picked one is used anyway: \(used())")
+    box.ctl("engine", "auto")
+    let tested = EngineBinary(url: box.sdk.appendingPathComponent("emulator/emulator")), untested = EngineBinary(url: later)
+    expect(EngineBinary.wayBack(from: tested, automatic: tested) == nil && EngineBinary.wayBack(from: untested, automatic: tested) == .use,
+           "a tested engine that is there is not downloaded again")
+    expect(EngineBinary.wayBack(from: untested, automatic: untested) == .download && EngineBinary.wayBack(from: nil, automatic: nil) == .download,
+           "without one it is")
+    box.setEngineVersion("37.4.0")
+    expect(used() == "Android Emulator 37.10.0 (untested)", "without a tested one, the newest: \(used())")
+    box.setEngineVersion("36.3.10")
+    expect(used() == "Android Emulator 37.10.0 (untested)", "and not one that is too old: \(used())")
+    expect(box.ctl("engine").out.contains("(too old, needs 37.2.12)"), "which says so")
+    box.setEngineVersion("37.2.12")
+    expect(used() == "Android Emulator 37.2.12 (tested)", "the oldest that works is tested as well: \(used())")
+}
+
 func testLocalBuildFindsItsLibraries() {
     let box = Sandbox()
     box.addInstance(1, name: "One")
@@ -34,6 +64,7 @@ func testLocalBuildFindsItsLibraries() {
     let dyld = try? String(contentsOf: box.home.appendingPathComponent("engine-dyld"), encoding: .utf8)
     expect(dyld == "\(objs.path)/lib64:\(objs.path)/lib64/qt/lib",
            "a build tree needs no extra environment: \(dyld ?? "nil")")
+    expect(box.ctl("engine").out.contains("* Local build  \(bin.path)  (untested)"), "and does not count as tested")
     box.ctl("stop", "One")
 }
 
@@ -44,6 +75,19 @@ func testCrashReasonIsShown() {
     box.ctl("boot", "One", "--wait")
     let status = box.ctl("status", "One").out
     expect(status.contains("Library not loaded: @rpath/libfoo.dylib"), "a failed boot says why: \(status)")
+}
+
+func testProblemReport() {
+    expect(Support.newIssue.absoluteString == "https://github.com/mmadwn/gawport/issues/new/choose", "a report starts at the forms")
+    let box = Sandbox(), engine = box.sdk.appendingPathComponent("emulator/emulator")
+    let memory = ProcessInfo.processInfo.physicalMemory >> 30
+    let details = Support.systemDetails(version: "0.2.1", engine: EngineBinary(url: engine))
+    expect(details.hasPrefix("Gawport 0.2.1, macOS ") && details.hasSuffix(", \(memory) GB, Android Emulator 37.3.10 (tested)")
+           && details.components(separatedBy: ", ").count == 6 && !details.contains("unknown") && !details.contains("\n"),
+           "one line says what runs where: \(details)")
+    box.setEngineVersion("37.4.5")
+    expect(Support.systemDetails(version: "", engine: EngineBinary(url: engine)).hasSuffix("37.4.5 (untested)"), "with an untested engine")
+    expect(Support.systemDetails(version: "", engine: nil).hasSuffix("Android Emulator not installed"), "and without any")
 }
 
 /// Seen in a fresh account: Android asked to allow this Mac, and the app only

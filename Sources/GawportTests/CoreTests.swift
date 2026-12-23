@@ -386,6 +386,8 @@ func testLifecycle() {
     store.bootCompleted("avd")
     snap = store.snapshot("avd")
     expect(snap.phase == .ready && snap.milestones.bootCompletedAt != nil, "bootCompleted → ready")
+    store.grpcReady("avd")
+    expect(store.snapshot("avd").phase == .ready, "a second look at the engine does not undo that")
 
     store.firstFrame("avd")
     let first = store.snapshot("avd").milestones.firstFrameAt
@@ -408,6 +410,8 @@ func testLifecycle() {
     let busy = LaunchFailure(kind: .portInUse, message: "port 6574 busy")
     expect(busy.recovery == [.retry, .openLog], "port conflicts retry or open the log")
     expect(busy.title == "gRPC port is busy", "port conflicts have their own title")
+    store.grpcReady("avd")
+    expect(store.snapshot("avd").phase == .booting, "an engine that answers has not failed")
     store.stopped("avd")
     expect(store.snapshot("avd").phase == .stopped && store.snapshot("avd").failure == nil,
            "stop clears the failure")

@@ -44,5 +44,5 @@ private let noSpace = Setup.Failure.full(needed: 9_588_800_000, free: 5_213_000_
     firstRun("repair", devices: [Samples.pixel]) { Setup(showing: .ready, packages: Array(Samples.packages.prefix(1)), terms: Samples.terms) },
     .sheet("first-run-terms-text") { TermsSheet(terms: Samples.terms).background(.background) },
     .sheet("first-run-packages") { PackageList(setup: downloading(0.4)).background(.background) },
-    .sheet("settings-download") { SetupView(only: [], setup: downloading(0.4), done: {}).padding(24).frame(width: 600).background(.background) },
+    .sheet("settings-download") { SetupView(only: { _ in nil }, setup: downloading(0.4), done: {}).padding(24).frame(width: 600).background(.background) },
 ]

@@ -112,7 +112,6 @@ public struct Adb: Sendable {
         try run(["shell", "monkey", "-p", package, "-c", "android.intent.category.LAUNCHER", "1"])
     }
 
-    public func kill() {
-        _ = try? run(["emu", "kill"])
-    }
+    /// False when the engine was not reached, as in its first seconds.
+    func kill() -> Bool { (try? run(["emu", "kill"], timeout: Self.probeTimeout))?.ok == true }
 }

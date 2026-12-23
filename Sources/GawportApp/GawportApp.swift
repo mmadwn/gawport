@@ -69,5 +69,13 @@ private struct GawportCommands: Commands {
             .keyboardShortcut("f", modifiers: [.command, .control])
             Divider()
         }
+        CommandGroup(replacing: .help) {
+            Button("Report a Problem…") { NSWorkspace.shared.open(Support.newIssue) }
+            Button("Copy System Details") {
+                let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(Support.systemDetails(version: version), forType: .string)
+            }
+        }
     }
 }

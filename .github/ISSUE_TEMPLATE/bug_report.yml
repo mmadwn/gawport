@@ -1,0 +1,49 @@
+name: Something doesn't work
+description: A crash, a dark screen, an app that won't run, or anything else you didn't expect.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: And what did you expect instead? A screenshot helps.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps
+      description: How to get there. If it is about one app or game, say which and where you got it.
+      placeholder: |
+        1. Boot an instance with the High profile.
+        2. Open the game and rotate it.
+        3. The player goes dark.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System details
+      description: >-
+        In Gawport, choose Help › Copy System Details and paste the line here. In 0.2.0, which does not
+        have that, write the versions of Gawport and macOS, which Mac, and how much memory.
+      placeholder: Gawport 0.2.1, macOS 26.5.2, Mac17,2, Apple M5, 16 GB, Android Emulator 37.3.10 (tested)
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Instance log
+      description: >-
+        Select the instance, choose Instance › Show Log, click Show in Finder, and drag the file in here.
+        Every boot starts a new log. If you have booted again since, take the one that ends in
+        `.previous.log`. Logs are in `~/Library/Logs/Gawport`. They contain the name of your Mac account,
+        and this page is public, so have a look before you post one.
+  - type: textarea
+    id: crash
+    attributes:
+      label: Crash report
+      description: >-
+        Only if Gawport or an instance quit by itself. macOS keeps these in
+        `~/Library/Logs/DiagnosticReports` (in Finder: Go › Go to Folder…). Look for a file from that
+        minute whose name starts with `GawportApp` or `qemu-system`, and drag it in here.

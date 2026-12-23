@@ -78,20 +78,47 @@
 			</dl>
 		</section>
 
+		<section id="needs">
+			<h2>What you need</h2>
+			<dl class="list">
+				<div><dt>Mac</dt><dd>One with Apple silicon. Intel Macs don’t work.</dd></div>
+				<div><dt>macOS</dt><dd>13 or later. It’s only been tested on 26.5; older versions are untested.</dd></div>
+				<div><dt>Memory</dt><dd>16 GB recommended. It’s only been tested on an Apple M5 with 16 GB; 8 GB is untested.</dd></div>
+				<div><dt>Free space</dt><dd>About 12 GB.</dd></div>
+			</dl>
+		</section>
+
 		<section>
 			<h2>What it doesn’t do</h2>
 			<ul class="limits">
 				<li>Run every game. Some refuse emulators, and Gawport doesn’t hide that it is one.</li>
-				<li>Run on Intel Macs.</li>
 				<li>Go faster than the instance’s refresh rate, which is 60, 90 or 120.</li>
 				<li>Give disk space back to the Mac when you delete an app inside an instance. The instance reuses it.</li>
 			</ul>
+		</section>
+
+		<section id="privacy">
+			<h2>What leaves your Mac</h2>
+			<p>Gawport itself sends nothing, and there’s no account. The downloads come from Google. Google’s emulator can contact Google by itself, to look for new versions and to send usage data. Android inside an instance is an ordinary Android device, so it talks to Google like one, and your apps talk to their own servers.</p>
+		</section>
+
+		<section id="uninstall">
+			<h2>Removing it</h2>
+			<p>First stop every phone and quit Gawport: a phone keeps running after the app quits. Then move Gawport from Applications to the Trash. Your phones, the emulator and your recordings stay behind in these folders. In Finder, choose Go › Go to Folder… to open one.</p>
+			<dl class="list">
+				<div><dt>Phones and their data</dt><dd><code>~/.android/avd</code>, everything that starts with <code>gawport_</code>. Deleted phones are in the Trash under the same name.</dd></div>
+				<div><dt>Emulator, Android, settings</dt><dd><code>~/Library/Application Support/Gawport</code></dd></div>
+				<div><dt>Logs</dt><dd><code>~/Library/Logs/Gawport</code></dd></div>
+				<div><dt>Recordings and screenshots</dt><dd><code>~/Movies/Gawport Recordings</code> and <code>~/Pictures/Gawport Screenshots</code></dd></div>
+				<div><dt>Shared folders</dt><dd><code>~/Gawport Shared</code></dd></div>
+			</dl>
+			<p class="why">The <a href="https://github.com/mmadwn/gawport#uninstall">README lists the small files</a> that macOS and the emulator keep as well.</p>
 		</section>
 	</main>
 
 	<footer>
 		<p>Made by <a href="https://mmadwn.com">Muhammad Ridwan</a> in Indonesia. The name joins <i lang="id">gawai</i>, Indonesian for a device, and port.</p>
-		<p>MIT licensed. Found a problem? <a href="https://github.com/mmadwn/gawport/issues">Open an issue</a>.</p>
+		<p>MIT licensed. Found a problem? <a href="https://github.com/mmadwn/gawport/issues/new/choose">Report it on GitHub</a>.</p>
 		<p>Android is a trademark of Google LLC. Gawport isn’t made or endorsed by Google.</p>
 	</footer>
 </body>

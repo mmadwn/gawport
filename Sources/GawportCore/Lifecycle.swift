@@ -90,6 +90,8 @@ public struct LifecycleSnapshot: Codable, Equatable, Sendable {
     /// Seconds that the latest starts took, the last one at the end.
     public var starts: [Double]?
     public var updatedAt: Date
+    /// This boot is a cold one, because the run before it saved no state.
+    public var lostState: Bool?
 
     public init(avd: String, phase: InstancePhase, milestones: BootMilestones,
                 failure: LaunchFailure? = nil, starts: [Double]? = nil, updatedAt: Date = Date()) {
@@ -112,6 +114,11 @@ public struct LifecycleSnapshot: Codable, Equatable, Sendable {
         let base = milestones.spawnedAt ?? updatedAt
         let elapsed = now.timeIntervalSince(base)
         func seconds(_ s: Double) -> String { String(format: "%.1f s", s) }
+        // In place of the times: the line has little room.
+        if lostState == true, [.spawning, .booting, .ready].contains(phase) {
+            let reason = tr("cold boot: last state not saved")
+            return phase == .ready ? tr("ready") + " · " + reason : reason
+        }
         switch phase {
         case .spawning:
             return tr("starting… \(seconds(elapsed))")
@@ -159,21 +166,23 @@ public final class LifecycleStore: @unchecked Sendable {
         return loadLocked(avd)
     }
 
-    public func begin(_ avd: String) {
+    public func begin(_ avd: String, lostState: Bool = false) {
         mutate(avd) { snap in
             // A start is given up after four minutes. Whatever seems longer was seen late.
             if let last = snap.milestones.seconds(from: snap.milestones.spawnedAt, to: snap.milestones.bootCompletedAt), last < 240 {
                 snap.starts = ((snap.starts ?? []) + [last]).suffix(5)
             }
             snap.phase = .spawning
+            snap.lostState = lostState
             snap.failure = nil
             snap.milestones = BootMilestones(spawnedAt: Date())
         }
     }
 
+    /// Two watch each boot, and the slower one must not take back "ready".
     public func grpcReady(_ avd: String) {
         mutate(avd) { snap in
-            snap.phase = .booting
+            if ![.ready, .stopping, .stopped].contains(snap.phase) { snap.phase = .booting }
             if snap.milestones.grpcReadyAt == nil { snap.milestones.grpcReadyAt = Date() }
         }
     }

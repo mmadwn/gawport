@@ -2,7 +2,7 @@ import Foundation
 
 /// Choices that hold for every instance, shared by the app and `gawport`.
 public struct GawportSettings: Codable, Equatable, Sendable {
-    /// Nil picks the newest installed engine.
+    /// Nil leaves the choice to `EngineBinary.automatic`.
     public var enginePath: String?
     /// Instances that are not being played give way to the one that is.
     public var slowsBackground = false

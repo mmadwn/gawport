@@ -43,13 +43,16 @@ final class Setup: ObservableObject {
     var progress: Double { bytes > 0 ? Double(arrived) / Double(bytes) : 0 }
     var secondsLeft: Double? { pace.seconds(for: bytes - arrived) }
 
-    /// Looks up what is missing, or the packages with these ids.
-    func load(_ ids: [String]? = nil) {
+    /// One package of all that Google offers.
+    typealias Choice = (SdkIndex) -> SdkPackage?
+
+    /// Looks up what is missing, or one package.
+    func load(_ only: Choice? = nil) {
         phase = .loading
         Task {
             do {
                 let index = try await SdkIndex.fetch()
-                packages = ids?.compactMap { index[$0] } ?? index.missing()
+                packages = only.map { [$0(index)].compactMap { $0 } } ?? index.missing()
                 terms = index.terms(of: packages)
                 phase = packages.isEmpty ? .done : .ready
             } catch { phase = .failed(Failure(error)) }
@@ -80,7 +83,7 @@ final class Setup: ObservableObject {
 
     func cancel() { work?.cancel() }
 
-    func retry(_ ids: [String]? = nil) { packages.isEmpty ? load(ids) : install() }
+    func retry(_ only: Choice? = nil) { packages.isEmpty ? load(only) : install() }
 
     /// Reports take a moment to get here, and those of a package that is done are not news.
     private func late(_ package: SdkPackage, _ step: SdkInstaller.Step) {
@@ -137,6 +140,10 @@ struct Agreement: View {
                 Text("Android comes straight from Google, under Google's terms.").fixedSize(horizontal: false, vertical: true)
                 Button("Read Google's Terms") { showsTerms = true }.textLink()
                 Toggle("I have read Google's terms and accept them", isOn: $isAccepted).padding(.top, 4)
+            }
+            if let engine = setup.packages.first(where: \.isUntestedEngine) {
+                Label("Gawport was not tested with Android Emulator \(engine.version). It may not work.", systemImage: "exclamationmark.triangle.fill")
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Button("Download") { setup.install() }.primaryAction().controlSize(.large).keyboardShortcut(.defaultAction).disabled(!isAccepted)
             HStack(spacing: 6) {
@@ -263,10 +270,10 @@ extension Setup.Failure {
 /// Downloads chosen in Settings: a newer engine, or another Android.
 struct SetupView: View {
     @StateObject private var setup: Setup
-    let only: [String]
+    let only: Setup.Choice
     let done: () -> Void
 
-    init(only: [String], setup: @autoclosure @escaping () -> Setup = Setup(), done: @escaping () -> Void) {
+    init(only: @escaping Setup.Choice, setup: @autoclosure @escaping () -> Setup = Setup(), done: @escaping () -> Void) {
         _setup = StateObject(wrappedValue: setup())
         (self.only, self.done) = (only, done)
     }
@@ -339,7 +346,7 @@ struct ImagesSection: View {
         }
         .sheet(item: $chosen) { download in
             VStack(alignment: .trailing) {
-                SetupView(only: [download.id]) {
+                SetupView(only: { $0[download.id] }) {
                     chosen = nil
                     installed = SystemImage.installed
                 }

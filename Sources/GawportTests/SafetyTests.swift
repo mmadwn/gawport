@@ -10,6 +10,7 @@ func testEngineRequiresToken() {
     let booted = box.ctl("boot", "One", "--wait")
     expect(box.engineArguments.contains("-grpc-use-token"),
            "the control port asks for a token: \(box.engineArguments)")
+    expect(box.engineArguments.contains("-no-metrics"), "and the engine has no question about usage data")
     expect(booted.out.hasSuffix("ready"), "boot --wait follows the launcher to a booted guest: \(booted.combined)")
     box.ctl("stop", "One")
 }
@@ -79,6 +80,140 @@ func testNamedSnapshotsSurvive() {
     expect(trash.contains("gawport_1.avd")
            && box.exists(".Trash/gawport_1.avd/snapshots/before-boss/ram.bin"),
            "deleting a running instance keeps its named snapshots restorable: \(trash)")
+}
+
+/// An instance with a saved state and a named snapshot, for the tests below.
+private struct Saved {
+    let box = Sandbox()
+    let snapshots = ".android/avd/gawport_1.avd/snapshots"
+
+    init() {
+        box.addInstance(1, name: "One")
+        save()
+        box.file("\(snapshots)/mine/ram.bin")
+    }
+
+    func save() { box.file("\(snapshots)/default_boot/ram.bin") }
+    var hasState: Bool { box.exists("\(snapshots)/default_boot/ram.bin") }
+    var hasNamed: Bool { box.exists("\(snapshots)/mine/ram.bin") }
+    var saysWhy: Bool { box.ctl("status", "One").out.contains("cold boot: last state not saved") }
+
+    /// Boots and tells whether the engine may go on from a saved state.
+    func resumes() -> Bool {
+        try? FileManager.default.removeItem(at: box.home.appendingPathComponent("engine-args"))
+        box.ctl("boot", "One", "--wait")
+        return !box.engineArguments.contains("-no-snapshot-load")
+    }
+
+    /// The engine ends without Gawport: as at a logout, or in a crash.
+    func end(_ signal: Int32) {
+        guard let pid = box.enginePid else { return }
+        kill(pid, signal)
+        for _ in 0..<100 where kill(pid, 0) == 0 { usleep(50_000) }
+    }
+
+    func log(_ text: String) {
+        guard let file = try? FileHandle(forWritingTo: box.home.appendingPathComponent("Library/Logs/Gawport/gawport_1.log")) else { return }
+        _ = try? file.seekToEnd()
+        file.write(Data((text + "\n").utf8))
+    }
+}
+
+/// On a busy Mac the engine killed itself in the middle of saving, and the
+/// next boot went on from what it had left.
+func testHalfSavedStateIsDropped() {
+    let one = Saved(), box = one.box
+    expect(one.resumes(), "a first boot takes what is there")
+    let patience = try? String(contentsOf: box.home.appendingPathComponent("engine-patience"), encoding: .utf8)
+    expect(patience == "120", "the engine gets as long to save as Gawport waits: \(patience ?? "nil")")
+    box.ctl("stop", "One")
+    expect(one.hasState, "a state that was saved is kept")
+
+    box.env = ["GAWPORT_STUB_UNSAVED": "1"]
+    expect(one.resumes(), "and used")
+    box.ctl("stop", "One")
+    expect(!one.hasState && one.hasNamed, "a state that was not saved to the end goes, and only that")
+    box.ctl("stop", "One")
+    box.env = [:]
+    expect(!one.resumes(), "the next boot is a cold one")
+    expect(one.saysWhy, "and says why: \(box.ctl("status", "One").out)")
+
+    // This one saves, but nobody waits for it: the app has quit.
+    one.save()
+    one.end(SIGTERM)
+    expect(one.resumes() && one.hasState && !one.saysWhy, "a state that was saved unseen is used again")
+    box.ctl("stop", "One")
+}
+
+/// The engine had saved by itself, and a stop came just after that.
+func testStopAfterTheSave() {
+    let one = Saved()
+    one.box.env = ["GAWPORT_STUB_UNSAVED": "1"]
+    _ = one.resumes()
+    one.log("INFO         | Saving snapshot 'default_boot' took 1829 ms")
+    one.box.ctl("stop", "One")
+    expect(one.hasState, "a complete state is kept, whoever asked for it")
+}
+
+/// The engine can also end without a stop: a logout, a crash, a power cut. What
+/// counts then is its log, here in lines of Android Emulator 37.3.10.
+func testStateOfADeadRun() {
+    let started = """
+    INFO         | Android emulator version 37.3.10.0 (build_id 16970787) (CL:N/A)
+    INFO         | Monitoring duration of emulator setup.
+    INFO         | Started GRPC server at 127.0.0.1:6602, security: Local, auth: +token
+
+    """
+    let loaded = started + """
+    INFO         | Loading snapshot 'default_boot'...
+    INFO         | Successfully loaded snapshot 'default_boot' using 889 ms
+
+    """
+    let cold = started + "WARNING      | Failed to load snapshot 'default_boot'\n"
+    let saving = loaded + "INFO         | Wait for emulator (pid 1) 120 seconds to shutdown gracefully before kill\nINFO         | Saving with gfxstream=1\n"
+    let runs: [(String, String?, Bool)] = [
+        ("died after loading", loaded, false), ("died after a cold boot", cold + "INFO         | Boot completed in 29414 ms", false),
+        ("died while saving", saving, false), ("saved to the end", saving + "INFO         | Saving snapshot 'default_boot' took 1829 ms", true),
+        ("failed before the guest ran", "INFO         | Android emulator version 37.3.10.0\ndyld: Library not loaded: @rpath/libfoo.dylib", true),
+        ("was stopped while starting", cold + "WARNING      | Not saving state: emulator hasn't finished booting.", true),
+        ("was stopped after a moment", loaded + "WARNING      | Not saving state: emulator ran for just 700 ms (<1500 ms)", true),
+        ("left no log", nil, true)]
+    for (run, log, isKept) in runs {
+        let one = Saved()
+        if let log { one.box.file("Library/Logs/Gawport/gawport_1.log", log) }
+        one.box.ctl("boot", "One")
+        expect(one.box.engineArguments.contains("-no-snapshot-load") != isKept && one.hasState == isKept,
+               "\(run): the saved state is \(isKept ? "used" : "dropped")")
+        expect(one.saysWhy != isKept && one.hasNamed, "\(run): the status says \(isKept ? "nothing" : "why"), and a named snapshot stays")
+        one.box.ctl("stop", "One")
+    }
+}
+
+/// Boot, clicked by mistake, then Stop: the engine is not on adb yet. The state
+/// of the stop before went, and a device that starts for the first time could
+/// be left with half a disk.
+func testStopDuringTheFirstSeconds() {
+    let one = Saved(), box = one.box, deaf = box.file("deaf")
+    box.env = ["GAWPORT_STUB_STARTING": "1"]
+    box.ctl("boot", "One")
+    let pid = box.enginePid ?? 0, start = Date()
+    let stopped = box.ctl("stop", "One").ok, seconds = Int(Date().timeIntervalSince(start))
+    expect(stopped && seconds < 20 && kill(pid, 0) != 0, "an engine that adb does not reach stops right away: \(seconds) s")
+    expect(box.exists("engine-disks"), "but not in the middle of making its disks")
+    expect(one.hasState, "a state that nobody touched stays")
+    box.env = [:]
+    try? FileManager.default.removeItem(at: deaf)
+    expect(one.resumes(), "and is used")
+    box.ctl("stop", "One")
+}
+
+/// The answer of `adb emu kill` decides what comes next, so it has a limit.
+func testStuckAdbDoesNotHoldUpAStop() {
+    let one = Saved()
+    _ = one.resumes()
+    one.box.file("stuck")
+    let start = Date(), stopped = one.box.ctl("stop", "One").ok, seconds = Int(Date().timeIntervalSince(start))
+    expect(stopped && seconds < 40 && one.hasState, "the engine is asked directly after a while: \(seconds) s")
 }
 
 func testStoreKeepsOtherWriters() {

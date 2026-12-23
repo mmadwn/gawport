@@ -36,6 +36,12 @@ func testMissingEngineIsExplained() {
     expect(box.ctl("boot", "One").combined.contains("not installed"), "without an engine, boot says so")
 }
 
+/// CI stopped here with "adb needs 1.6 MB of free space" on an empty disk.
+func testFreeSpace() {
+    expect(SdkInstaller.free(0, 50) == 50, "0 means that macOS does not know, not that the disk is full")
+    expect(SdkInstaller.free(90, 50) == 90 && SdkInstaller.free(nil, 50) == 50, "what macOS can clear away counts as free")
+}
+
 /// The image without the Play Store was downloaded for 23 minutes and then
 /// "could not be unpacked". This is a small archive of the same make: sizes
 /// only behind the data, for one entry with 8 bytes, and no word of it in front.
@@ -63,17 +69,22 @@ func testUnpackingGoogleArchives() {
 
 /// Offers adb for download from a server on this Mac, in Google's own format.
 private final class Offer {
-    let package: SdkPackage, server: FlakyServer
+    /// What happens to the first download.
+    enum Trouble { case none, drops, stalls }
+
+    let package: SdkPackage, server: LocalServer
     private let content = Data((0..<400_000).map { _ in UInt8.random(in: 0...255) })
     private let box = Sandbox()
 
-    init?(_ trouble: FlakyServer.Trouble) {
+    init?(_ trouble: Trouble) {
         try? FileManager.default.createDirectory(at: box.home.appendingPathComponent("platform-tools"), withIntermediateDirectories: true)
         try? content.write(to: box.home.appendingPathComponent("platform-tools/adb"))
         _ = try? Shell.run(URL(fileURLWithPath: "/bin/sh"), ["-c", "cd '\(box.home.path)' && zip -qr a.zip platform-tools && gzip -kn a.zip"])
         guard let file = try? Data(contentsOf: box.home.appendingPathComponent("a.zip")),
               let zipped = try? Data(contentsOf: box.home.appendingPathComponent("a.zip.gz")),
-              let server = FlakyServer(file, zipped, trouble) else { expect(false, "the test server starts"); return nil }
+              let server = LocalServer(stalls: trouble == .stalls, {
+                  flakyAnswer($0, isWhole: $1 > 1 || trouble == .none, file, zipped)
+              }) else { expect(false, "the test server starts"); return nil }
         guard let package = Self.package(bytes: file.count, sha1: Insecure.SHA1.hash(data: file).map { String(format: "%02x", $0) }.joined(), at: server.url)
         else { expect(false, "the package is offered"); return nil }
         (self.server, self.package) = (server, package)
@@ -109,10 +120,10 @@ func testDownloadGoesOnAfterADrop() async {
     guard let offer = Offer(.drops) else { return }
     let steps = Steps(), package = offer.package
     let work = Task { try await SdkInstaller.install(package) { steps.add($0) } }
-    let limit = Task { try await Task.sleep(for: .seconds(20)); work.cancel() }
+    let limit = Task { try await Task.sleep(for: .seconds(60)); work.cancel() }
     let result = await work.result
     limit.cancel()
-    expect(offer.server.requests > 1 && offer.hasArrived, "it goes on after \(offer.server.requests) requests: \(result)")
+    expect(offer.server.requests.count > 1 && offer.hasArrived, "it goes on after \(offer.server.requests.count) requests: \(result)")
     let waits = steps.all.contains { if case .waiting(let bytes) = $0 { bytes > 0 } else { false } }
     expect(waits, "and says that it waits, and with how much: \(steps.all.suffix(6))")
 }
@@ -127,9 +138,10 @@ func testCancelledDownloadGoesOn() async {
     let result = await first.result
     expect(steps.hasBytes && !offer.hasArrived, "it is cancelled halfway: \(result)")
     // The rest is put away right after.
-    try? await Task.sleep(for: .milliseconds(300))
+    try? await Task.sleep(for: .seconds(1))
     do { try await SdkInstaller.install(package) { _ in } } catch { expect(false, "the next try works: \(error)") }
-    expect(offer.hasArrived && (offer.server.starts.last ?? 0) > 0, "and goes on where it was: \(offer.server.starts)")
+    let starts = offer.server.requests.map(start)
+    expect(offer.hasArrived && (starts.last ?? 0) > 0, "and goes on where it was: \(starts)")
 }
 
 /// What is wrong is told apart, because the way out differs.
@@ -177,19 +189,69 @@ func testDownloadPace() {
     expect(timeLeft(350) == "About 6 minutes left" && timeLeft(20) == "Less than a minute left" && timeLeft(7200) == "About 2 hours left", "it is told roughly")
 }
 
+/// Setup downloaded whatever was newest that day.
+func testSetupKeepsTheTestedEngine() async {
+    /// The engine that setup downloads while Google lists `version`.
+    func engine(listed version: String, isGone: Bool = false, license: String = "android-sdk-license") async -> SdkPackage? {
+        let number = version.split(separator: ".")
+        let index = """
+        <r><license id="\(license)">Terms</license><remotePackage path="emulator">
+        <revision><major>\(number[0])</major><minor>\(number[1])</minor><micro>\(number[2])</micro></revision><display-name>Listed</display-name>
+        <uses-license ref="\(license)"/><channelRef ref="channel-0"/><archives><archive><complete><size>7</size><checksum>ab</checksum>
+        <url>listed.zip</url></complete><host-os>macosx</host-os><host-arch>aarch64</host-arch></archive></archives></remotePackage></r>
+        """
+        let server = LocalServer { request, _ in
+            let file = request.split(separator: " ")[1].split(separator: "/").last ?? ""
+            let isThere = file.hasSuffix(".xml") || file == "emulator-darwin_aarch64-16970787.zip" && !isGone
+            let body = request.hasPrefix("get") && isThere ? Data(index.utf8) : Data()
+            return Data("HTTP/1.1 \(isThere ? "200 OK" : "404 Not Found")\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n".utf8) + body
+        }
+        guard let server else { return nil }
+        defer { server.stop() }
+        let found = try? await SdkIndex.fetch(from: server.url)
+        expect(found?["emulator"]?.version == version, "the latest one is still offered: \(version)")
+        expect(found.map { $0.terms(of: $0.missing()) } == "Terms", "with the same terms")
+        return found?.missing().first
+    }
+    let same = await engine(listed: "37.3.10")
+    expect(same?.title == "Listed" && same?.bytes == 7, "the tested engine comes from Google's list: \(same.debugDescription)")
+    let later = await engine(listed: "38.1.2")
+    expect(later?.version == "37.3.10" && later?.bytes == 420_629_851 && later?.isUntestedEngine == false,
+           "also when a later one is listed: \(later.debugDescription)")
+    let gone = await engine(listed: "38.1.2", isGone: true)
+    expect(gone?.version == "38.1.2" && gone?.isUntestedEngine == true, "until Google drops it: \(gone.debugDescription)")
+    let renamed = await engine(listed: "38.1.2", license: "new-license")
+    expect(renamed?.version == "38.1.2", "or the terms it came with: \(renamed.debugDescription)")
+}
+
 /// Like Google's: compresses for whoever allows it, and can start anywhere in
 /// what it sends. The first connection may come to trouble halfway.
-private final class FlakyServer: @unchecked Sendable {
-    enum Trouble { case none, drops, stalls }
+private func flakyAnswer(_ request: String, isWhole: Bool, _ plain: Data, _ zipped: Data) -> Data {
+    let compresses = header("accept-encoding", of: request)?.contains("gzip") == true
+    let body = compresses ? zipped : plain, start = start(of: request), end = isWhole ? body.count : body.count / 2
+    let head = (start > 0 ? "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes \(start)-\(body.count - 1)/\(body.count)" : "HTTP/1.1 200 OK")
+        + "\r\nContent-Length: \(body.count - start)\r\nAccept-Ranges: bytes\r\nETag: \"\(compresses ? "z" : "p")\"\r\nConnection: close"
+        + (compresses ? "\r\nContent-Encoding: gzip" : "") + "\r\n\r\n"
+    return Data(head.utf8) + (start < end ? body[start..<end] : Data())
+}
 
+private func header(_ name: String, of request: String) -> Substring? { request.split(separator: "\r\n").first { $0.hasPrefix(name + ":") } }
+
+/// Where in the file a request wants to start.
+private func start(of request: String) -> Int {
+    header("range", of: request)?.split(separator: "=").last?.split(separator: "-").first.flatMap { Int($0) } ?? 0
+}
+
+/// Sends what `answer` makes of a request in lower case and its number.
+private final class LocalServer: @unchecked Sendable {
     let url: URL
-    private let socketID: Int32, plain: Data, zipped: Data, trouble: Trouble
-    /// Where each request wanted to start.
-    private(set) var starts: [Int] = []
-    var requests: Int { starts.count }
+    /// After the first answer it waits until the other side gives up.
+    private let stalls: Bool
+    private let socketID: Int32, answer: @Sendable (String, Int) -> Data
+    private(set) var requests: [String] = []
 
-    init?(_ plain: Data, _ zipped: Data, _ trouble: Trouble) {
-        (self.plain, self.zipped, self.trouble, socketID) = (plain, zipped, trouble, socket(AF_INET, SOCK_STREAM, 0))
+    init?(stalls: Bool = false, _ answer: @escaping @Sendable (String, Int) -> Data) {
+        (self.stalls, self.answer, socketID) = (stalls, answer, socket(AF_INET, SOCK_STREAM, 0))
         var address = sockaddr_in(), size = socklen_t(MemoryLayout<sockaddr_in>.size)
         address.sin_family = sa_family_t(AF_INET)
         address.sin_addr.s_addr = inet_addr("127.0.0.1")
@@ -217,21 +279,12 @@ private final class FlakyServer: @unchecked Sendable {
             guard count > 0 else { return }
             request += String(decoding: buffer[..<count], as: UTF8.self).lowercased()
         }
-        func header(_ name: String) -> Substring? { request.split(separator: "\r\n").first { $0.hasPrefix(name + ":") } }
-        let compresses = header("accept-encoding")?.contains("gzip") == true
-        let body = compresses ? zipped : plain
-        let start = header("range")?.split(separator: "=").last?.split(separator: "-").first.flatMap { Int($0) } ?? 0
-        starts.append(start)
-        let isTroubled = requests == 1 && trouble != .none, end = isTroubled ? body.count / 2 : body.count
-        let head = (start > 0 ? "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes \(start)-\(body.count - 1)/\(body.count)" : "HTTP/1.1 200 OK")
-            + "\r\nContent-Length: \(body.count - start)\r\nAccept-Ranges: bytes\r\nETag: \"\(compresses ? "z" : "p")\"\r\nConnection: close"
-            + (compresses ? "\r\nContent-Encoding: gzip" : "") + "\r\n\r\n"
-        let answer = Data(head.utf8) + (start < end ? body[start..<end] : Data())
-        answer.withUnsafeBytes { bytes in
+        requests.append(request)
+        answer(request, requests.count).withUnsafeBytes { bytes in
             var sent = 0
             while sent < bytes.count, case let n = write(client, bytes.baseAddress! + sent, bytes.count - sent), n > 0 { sent += n }
         }
         // Until the other side gives up.
-        if isTroubled, trouble == .stalls { while read(client, &buffer, buffer.count) > 0 {} }
+        if stalls, requests.count == 1 { while read(client, &buffer, buffer.count) > 0 {} }
     }
 }

@@ -13,7 +13,10 @@ one machine (Apple M5, 16 GB, macOS 26.5.2).
 ## Install
 
 You need a Mac with Apple silicon, macOS 13 or later, and about 12 GB of free
-space.
+space. 16 GB of memory is recommended. Intel Macs do not work.
+
+Gawport was only tested on macOS 26.5, on an Apple M5 with 16 GB. Older versions
+of macOS and Macs with 8 GB are untested.
 
 1. [Download Gawport](https://github.com/mmadwn/gawport/releases/latest/download/Gawport.dmg)
    (15 MB), open the disk image and drag Gawport into Applications.
@@ -60,6 +63,50 @@ What it does not:
 - Shrink an instance's disk file after apps are deleted. The space is reused
   inside the instance, but the emulator's disk does not report it back.
 
+## Reporting a problem
+
+From version 0.2.1, Help › Report a Problem… opens the form on GitHub, and
+Help › Copy System Details puts the line it asks for on the clipboard. With an
+older version, [open an issue](https://github.com/mmadwn/gawport/issues/new/choose)
+and say which Gawport, macOS and Mac you have.
+
+## Privacy
+
+Gawport itself sends nothing: no usage data, no crash reports, no account.
+
+- **Downloads** come from Google, once you accept its terms. Setup and Settings
+  ask Google's server what there is.
+- **The emulator** is Google's program. It asks Google for newer versions, and it
+  can send usage data. From version 0.2.1, Gawport starts it with usage data
+  switched off.
+- **Android** inside an instance is an ordinary Android device. It talks to Google
+  like one, and your apps talk to their own servers.
+- **From your Mac**, Android gets the camera, the microphone and a shared folder
+  only if you turn them on for an instance, and the clipboard when you paste.
+
+## Uninstall
+
+Stop your instances, choose Instance › Empty Gawport Items from Trash…, quit
+Gawport, and move it from Applications to the Trash. Then delete what it leaves
+behind. In Finder, Go › Go to Folder… takes you to each place:
+
+| Place | What is there |
+|---|---|
+| `~/.android/avd/gawport_…` | your instances, with their apps and data: a folder and a small file for each |
+| `~/Library/Application Support/Gawport` | the emulator, Android images, the list of instances, settings, game controls and macros |
+| `~/Library/Logs/Gawport` | logs |
+| `~/Movies/Gawport Recordings` | screen recordings |
+| `~/Pictures/Gawport Screenshots` | screenshots |
+| `~/Gawport Shared` | shared folders |
+| `~/Library/Preferences/com.mmadwn.gawport.plist`, `~/Library/Caches/com.mmadwn.gawport`, `~/Library/HTTPStorages/com.mmadwn.gawport` | what macOS keeps for the app |
+
+The emulator also leaves small files of its own: in `~/.android`,
+`~/.emulator_console_auth_token`, `~/Library/Caches/qemu-system-aarch64`,
+`~/Library/Caches/TemporaryItems/avd`, `~/Library/HTTPStorages/qemu-system-aarch64`
+and `~/Library/Preferences/com.android.Emulator.plist`. Android Studio's emulator
+uses the same ones, so leave them if you have it. Backups are where you saved
+them.
+
 ## Build
 
 You need a Swift 6.2 toolchain. The Xcode Command Line Tools are enough.
@@ -85,11 +132,18 @@ Run `gawport` without arguments for the full list. State lives in
 
 ## The engine
 
-Gawport runs Google's Android Emulator, the newest version it finds in its own
-folder, in `ANDROID_SDK_ROOT` or `ANDROID_HOME`, or in Android Studio's SDK.
-Settings (⌘,) or `gawport engine` shows which one is in use and lets you pick
-another, including a local build. Versions before 37.2.12 are refused because
-they can crash while streaming on Apple silicon.
+Gawport runs Google's Android Emulator. It is tested with 37.3.10 and accepts
+versions from 37.2.12 up to it. Older ones are refused because they can crash
+while streaming on Apple silicon.
+
+From version 0.2.1, setup downloads 37.3.10, also when Google already has a later
+one. If Google no longer has that file, setup takes what Google offers instead
+and marks it as untested. An emulator in `ANDROID_SDK_ROOT`, `ANDROID_HOME` or
+Android Studio's SDK will do as well. A later version than 37.3.10 is only used
+when there is no other, or when you pick it.
+
+Settings (⌘,) or `gawport engine` shows which one is in use and whether it is
+tested, and lets you pick another, including a local build.
 
 A patched fork used to be the engine. The official emulator has caught up, so
 the fork is retired; its build scripts are kept in `tools/engine-fork/`.
@@ -137,3 +191,5 @@ licenses:
 - `tools/engine-fork/` modifies files in the AOSP emulator, gfxstream and a
   vendored JSON library, and quotes lines from them. Those changes fall under
   the license of each file they modify, not under MIT.
+
+Android is a trademark of Google LLC. Gawport isn't made or endorsed by Google.

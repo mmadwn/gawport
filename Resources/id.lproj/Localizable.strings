@@ -125,6 +125,7 @@
 "starting… %@" = "memulai… %@";
 "booting… %@" = "menyalakan… %@";
 "booting · engine ready after %@" = "menyalakan · engine siap setelah %@";
+"cold boot: last state not saved" = "dari awal: keadaan tak tersimpan";
 "ready · booted in %@" = "siap · menyala dalam %@";
 "ready" = "siap";
 "stopping…" = "mematikan…";
@@ -185,6 +186,7 @@
 "Graphics driver" = "Driver grafis";
 "Automatic" = "Otomatis";
 "KosmicKrisp" = "KosmicKrisp";
+"KosmicKrisp (needs macOS 26)" = "KosmicKrisp (perlu macOS 26)";
 "MoltenVK" = "MoltenVK";
 "Automatic is right for almost everyone. Change it only if a game does not start or shows wrong colors." = "Otomatis cocok untuk hampir semua orang. Ganti hanya kalau ada game yang tidak mau jalan atau warnanya salah.";
 "KosmicKrisp runs more games. It needs macOS 26." = "KosmicKrisp bisa menjalankan lebih banyak game. Perlu macOS 26.";
@@ -336,7 +338,10 @@
 /* Settings and log */
 "Android Emulator" = "Android Emulator";
 "Engine" = "Engine";
-"Newest installed" = "Versi terbaru yang terpasang";
+"tested" = "sudah diuji";
+"untested" = "belum diuji";
+"too old, needs %@" = "versi lama, perlu %@";
+"Gawport was not tested with this engine. If something does not work, go back to version %@." = "Gawport belum diuji dengan engine ini. Kalau ada yang tidak jalan, kembali ke versi %@.";
 "In use" = "Dipakai";
 "None found" = "Tidak ditemukan";
 "Local build" = "Build lokal";
@@ -347,9 +352,12 @@
 "Slow down instances in the background" = "Perlambat instance di latar belakang";
 "Only the player in front runs at full speed. The others keep going on what is left of the Mac, so a game that has to stay fast in the background should not use this." = "Hanya player di depan yang berjalan penuh. Yang lain memakai sisa tenaga Mac, jadi jangan dipakai kalau ada game yang harus tetap cepat di belakang.";
 "Log of %@" = "Log %@";
+"Report a Problem…" = "Laporkan Masalah…";
+"Copy System Details" = "Salin Detail Sistem";
 "Nothing logged yet. The log starts with the next boot." = "Belum ada catatan. Log dimulai saat dinyalakan berikutnya.";
 
 /* What went wrong */
+"The graphics driver KosmicKrisp needs macOS 26 or later." = "Driver grafis KosmicKrisp perlu macOS 26 atau lebih baru.";
 "Could not start %@" = "%@ tidak bisa dinyalakan";
 "Could not stop %@" = "%@ tidak bisa dimatikan";
 "Could not delete %@" = "%@ tidak bisa dihapus";
@@ -469,6 +477,9 @@
 "Android %@ without the Play Store, with root" = "Android %@ tanpa Play Store, dengan root";
 "Android Images" = "Image Android";
 "Download…" = "Unduh…";
+"Use Tested Version" = "Pakai Versi yang Sudah Diuji";
+"Download Tested Version…" = "Unduh Versi yang Sudah Diuji…";
+"Gawport was not tested with Android Emulator %@. It may not work." = "Gawport belum diuji dengan Android Emulator %@. Mungkin tidak jalan.";
 "Download Latest…" = "Unduh Versi Terbaru…";
 "Looking at what Google offers…" = "Melihat yang ditawarkan Google…";
 "Google's download server did not answer. Try again later." = "Server unduhan Google tidak menjawab. Coba lagi nanti.";
