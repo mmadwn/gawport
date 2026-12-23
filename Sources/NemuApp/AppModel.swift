@@ -97,6 +97,7 @@ final class AppModel: ObservableObject {
     private let relay = NotificationRelay()
     private var syncing = Set<String>()
     private var syncFailures = Set<String>()
+    private var lastPlayed: String?
     private var logs: [String: LogWindowController] = [:]
     private var timer: Timer?
     private var ticks = 0
@@ -107,6 +108,7 @@ final class AppModel: ObservableObject {
         list.reload()
         relay.onOpen = { [weak self] id, package in
             guard let self, let instance = instances.first(where: { $0.id == id }) else { return }
+            NSApp.activate(ignoringOtherApps: true)
             launch(package, on: instance)
         }
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
@@ -528,13 +530,23 @@ final class AppModel: ObservableObject {
             self?.players[instance.id] = nil
             self?.matchPriorities()
         }
-        player.onFocusChange = { [weak self] in DispatchQueue.main.async { self?.matchPriorities() } }
+        player.onFocusChange = { [weak self] in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if let id = self.keyPlayer?.instance.id { self.lastPlayed = id }
+                self.matchPriorities()
+            }
+        }
         player.otherPlayers = { [weak self, weak player] in self?.players.values.filter { $0 !== player } ?? [] }
         players[instance.id] = player
         player.show()
     }
 
     var keyPlayer: PlayerWindowController? { players.values.first { $0.window?.isKeyWindow == true } }
+
+    /// The player that menu commands are about: the one in front, or the last
+    /// one that was.
+    var currentPlayer: PlayerWindowController? { lastPlayed.flatMap { players[$0] } ?? players.values.first }
 
     func showLog(_ instance: Instance) {
         let window = logs[instance.id] ?? LogWindowController(instance: instance)

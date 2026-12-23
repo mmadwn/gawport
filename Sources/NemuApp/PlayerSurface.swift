@@ -214,11 +214,16 @@ final class PlayerSurface: NSView {
         } else {
             input.releaseAll()
             let draft = KeymapDraft(input.keymap)
-            let view = NSHostingView(rootView: KeymapEditor(draft: draft) { [weak self] in self?.toggleControlsEditor() })
+            let view = EditorView(rootView: KeymapEditor(draft: draft) { [weak self] in self?.toggleControlsEditor() })
             view.sizingOptions = []
             view.frame = picture
             addSubview(view)
             (self.draft, editor) = (draft, view)
         }
     }
+}
+
+/// Like the picture under it, the editor reacts to the first click.
+private final class EditorView: NSHostingView<KeymapEditor> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

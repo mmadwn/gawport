@@ -35,8 +35,10 @@ struct NemuApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     /// SwiftUI opens the window once the app is active, which a binary started
-    /// from a shell is not.
-    func applicationDidFinishLaunching(_ notification: Notification) { NSApp.activate(ignoringOtherApps: true) }
+    /// from a shell is not. Finder starts it from launchd and activates it.
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        if getppid() != 1 { NSApp.activate(ignoringOtherApps: true) }
+    }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
@@ -57,9 +59,9 @@ private struct NemuCommands: Commands {
             Button("Empty Nemu Items from Trash…") { model.confirmation = .emptyTrash }
         }
         CommandGroup(before: .toolbar) {
-            Button("Edit Game Controls") { model.keyPlayer?.toggleControlsEditor() }.keyboardShortcut("k")
+            Button("Edit Game Controls") { model.currentPlayer?.toggleControlsEditor() }.keyboardShortcut("k")
             Button("Toggle Player Full Screen") {
-                (model.keyPlayer ?? model.players.values.first)?.toggleFullscreen()
+                model.currentPlayer?.toggleFullscreen()
             }
             .keyboardShortcut("f", modifiers: [.command, .control])
             Divider()

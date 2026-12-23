@@ -213,6 +213,20 @@ public struct HardwareDraft: Equatable, Sendable {
         (cores, memoryMB, refreshRate) = (filled.cores, filled.memoryMB, filled.refreshRate)
     }
 
+    /// Whether the numbers are this profile's; the refresh rate may differ.
+    public func has(_ profile: PerformanceProfile) -> Bool {
+        let filled = HardwareDraft(profile.applied(to: .standard))
+        return (cores, memoryMB) == (filled.cores, filled.memoryMB)
+    }
+
+    public mutating func show(_ device: DeviceModel) {
+        (width, height, dpi) = (String(device.width), String(device.height), String(device.dpi))
+    }
+
+    public func shows(_ device: DeviceModel) -> Bool {
+        [width, height, dpi] == [String(device.width), String(device.height), String(device.dpi)]
+    }
+
     public func parsed() throws -> InstancePreferences {
         func number(_ text: String, _ field: String) throws -> Int {
             guard let value = Int(text.trimmingCharacters(in: .whitespaces)) else {

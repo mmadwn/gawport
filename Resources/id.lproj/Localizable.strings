@@ -127,14 +127,11 @@
 "Screen" = "Layar";
 "Custom" = "Atur Sendiri";
 "Storage" = "Penyimpanan";
-"Display" = "Tampilan";
-"Resolution" = "Resolusi";
 "Width" = "Lebar";
 "Height" = "Tinggi";
 "Density (DPI)" = "Kerapatan (DPI)";
 "Performance" = "Performa";
 "Refresh rate" = "Refresh rate";
-"Profile" = "Profil";
 "Economy" = "Hemat";
 "Balanced" = "Seimbang";
 "High" = "Tinggi";
@@ -216,6 +213,7 @@
 "Fullscreen (⌃⌘F)" = "Layar Penuh (⌃⌘F)";
 "Exit Fullscreen (Esc)" = "Keluar dari Layar Penuh (Esc)";
 "Saved %@" = "%@ tersimpan";
+"Saved %@ in Movies › Nemu Recordings" = "%@ tersimpan di Film › Nemu Recordings";
 "Screenshot failed: %@" = "Tangkapan layar gagal: %@";
 "Recording failed: %@" = "Rekaman gagal: %@";
 "This Mac has no Metal device." = "Mac ini tidak punya perangkat Metal.";
