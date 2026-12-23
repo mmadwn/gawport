@@ -33,3 +33,28 @@ func testMissingEngineIsExplained() {
     try? FileManager.default.removeItem(at: box.sdk.appendingPathComponent("emulator"))
     expect(box.ctl("boot", "One").combined.contains("not installed"), "without an engine, boot says so")
 }
+
+/// The image without the Play Store was downloaded for 23 minutes and then
+/// "could not be unpacked". This is a small archive of the same make: sizes
+/// only behind the data, for one entry with 8 bytes, and no word of it in front.
+func testUnpackingGoogleArchives() {
+    let packed = """
+    UEsDBBQACAAIAAAAACEAAAAAAAAAAAAAAAAUAAAAYXJtNjQtdjhhL2J1aWxkLnByb3ArKIACAFBLBwjIu5bkBQAAAAkAAABQSwMEFAAIAAgA
+    AAAAIQAAAAAAAAAAAAAAABQAAABhcm02NC12OGEvc3lzdGVtLmltZ+3BMQEAAADCoLjr38AaHkABAADvBlBLBwiauXxtFQAAAAAAAAC4CwAA
+    AAAAAFBLAwQUAAgACAAAAAAhAAAAAAAAAAAAAAAAFAAAAGFybTY0LXY4YS92ZW5kb3IuaW1nS08HAwBQSwcILiKd/wUAAAAHAAAAUEsBAhQD
+    FAAIAAgAAAAAIci7luQFAAAACQAAABQAAAAAAAAAAAAAAKSBAAAAAGFybTY0LXY4YS9idWlsZC5wcm9wUEsBAhQDLQAIAAgAAAAAIZq5fG3/
+    /////////xQAFAAAAAAAAAAAAKSBRwAAAGFybTY0LXY4YS9zeXN0ZW0uaW1nAQAQALgLAAAAAAAAFQAAAAAAAABQSwECFAMUAAgACAAAAAAh
+    LiKd/wUAAAAHAAAAFAAAAAAAAAAAAAAApIGmAAAAYXJtNjQtdjhhL3ZlbmRvci5pbWdQSwUGAAAAAAMAAwDaAAAA7QAAAAAA
+    """
+    let box = Sandbox()
+    let archive = box.home.appendingPathComponent("image.zip"), folder = box.home.appendingPathComponent("unpacked")
+    try? Data(base64Encoded: packed, options: .ignoreUnknownCharacters)?.write(to: archive)
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    do { try SdkInstaller.unpack(archive, into: folder) } catch { expect(false, "it unpacks: \(error.localizedDescription)") }
+    func size(_ name: String) -> Int? { (try? Data(contentsOf: folder.appendingPathComponent("arm64-v8a/" + name)))?.count }
+    expect(size("build.prop") == 9 && size("system.img") == 3000 && size("vendor.img") == 7, "with every file whole")
+    let bad = box.file("bad.zip", "no archive")
+    do { try SdkInstaller.unpack(bad, into: folder); expect(false, "a broken archive is refused") } catch {
+        expect(!error.localizedDescription.isEmpty, "with the reason")
+    }
+}

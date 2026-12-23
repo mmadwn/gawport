@@ -54,6 +54,7 @@ testNotificationDump()
 testNotificationRefusal()
 testTranslations()
 testSdkIndex()
+testUnpackingGoogleArchives()
 testMissingEngineIsExplained()
 testDelete()
 
