@@ -30,20 +30,6 @@ func testPortFill() {
 /// when the palette changes.
 @MainActor
 func testBrandContrast() {
-    /// WCAG's relative luminance.
-    func brightness(_ color: NSColor, _ look: NSAppearance.Name) -> Double {
-        func linear(_ part: CGFloat) -> Double { part <= 0.04045 ? part / 12.92 : pow((part + 0.055) / 1.055, 2.4) }
-        var sum = 0.0
-        NSAppearance(named: look)!.performAsCurrentDrawingAppearance {
-            let rgb = color.usingColorSpace(.sRGB)!
-            sum = 0.2126 * linear(rgb.redComponent) + 0.7152 * linear(rgb.greenComponent) + 0.0722 * linear(rgb.blueComponent)
-        }
-        return sum
-    }
-    func contrast(_ a: NSColor, _ b: NSColor, _ look: NSAppearance.Name) -> Double {
-        let pair = [brightness(a, look), brightness(b, look)].sorted()
-        return (pair[1] + 0.05) / (pair[0] + 0.05)
-    }
     for look in [NSAppearance.Name.aqua, .darkAqua] {
         for (name, color, least) in [("live", NSColor.live, 4.5), ("alarm", .alarm, 4.5), ("liveFill", .liveFill, 3), ("portEdge", .portEdge, 3)] {
             let ratio = contrast(color, .stage, look)
@@ -52,4 +38,21 @@ func testBrandContrast() {
         let label = max(contrast(.action, .white, look), contrast(.action, .black, look))
         expect(label >= 4.5, "the label of the primary button in \(look.rawValue): \(label)")
     }
+}
+
+/// How well a colour reads on another one, by WCAG's formula.
+@MainActor
+func contrast(_ a: NSColor, _ b: NSColor, _ look: NSAppearance.Name) -> Double {
+    /// Relative luminance.
+    func brightness(_ color: NSColor) -> Double {
+        func linear(_ part: CGFloat) -> Double { part <= 0.04045 ? part / 12.92 : pow((part + 0.055) / 1.055, 2.4) }
+        var sum = 0.0
+        NSAppearance(named: look)!.performAsCurrentDrawingAppearance {
+            let rgb = color.usingColorSpace(.sRGB)!
+            sum = 0.2126 * linear(rgb.redComponent) + 0.7152 * linear(rgb.greenComponent) + 0.0722 * linear(rgb.blueComponent)
+        }
+        return sum
+    }
+    let pair = [brightness(a), brightness(b)].sorted()
+    return (pair[1] + 0.05) / (pair[0] + 0.05)
 }

@@ -8,6 +8,8 @@ struct GalleryScene {
     let make: () -> NSWindow
     /// What someone would have clicked before the picture was taken.
     var then: (NSWindow) -> Void = { _ in }
+    /// It has a popover, which only opens on a screen, so the screen takes the picture.
+    var isOnScreen = false
 
     /// A window with a title bar and a toolbar, like the main window.
     static func window(_ name: String, _ size: CGSize = CGSize(width: 1020, height: 680), then: @escaping (NSWindow) -> Void = { _ in },

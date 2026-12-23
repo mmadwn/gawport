@@ -115,11 +115,11 @@ public struct Keymap: Codable, Equatable, Sendable {
     // MARK: Files
 
     /// The controls of an app, else the ones this instance had before controls
-    /// were kept per app, else the standard ones, switched off.
+    /// were kept per app, else none.
     public static func load(app: String?, avd: String) -> Keymap {
         let files = [app.map(file(app:)), GawportPaths.keymapFile(avd)].compactMap { $0 }
         if let saved = files.lazy.compactMap({ try? read($0) }).first { return saved }
-        var unset = Keymap()
+        var unset = Keymap(controls: [])
         unset.isOn = false
         return unset
     }

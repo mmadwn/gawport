@@ -13,6 +13,10 @@ atexit {
 // Stand-in engines use fixed ports, so two runs take turns.
 flock(open("/tmp/gawport-tests.lock", O_RDWR | O_CREAT, 0o666), LOCK_EX)
 
+// What a player saves goes here, never to the devices of whoever runs the tests.
+let testHome = FileManager.default.temporaryDirectory.appendingPathComponent("gawport-tests-\(getpid())")
+setenv("CFFIXED_USER_HOME", testHome.path, 1)
+
 testKeymap()
 testLifecycle()
 testConfigFile()
@@ -74,7 +78,16 @@ await testDownloadGoesOnAfterADrop()
 testWaitingTextLeavesTheKeyboard()
 await testMacroMenu()
 await testPlayerControls()
+testPlayerLayout()
+testWindowKeepsTheShape()
+await testBarInFullScreen()
+testMenusOpenUpwards()
+testKeysPlayOrType()
+testEditorCoversThePicture()
+testEditorWithoutAMouse()
+testRecordingIsSeen()
 
+try? FileManager.default.removeItem(at: testHome)
 print("\(checks) checks, \(failures) failure(s)")
 isFinished = true
 exit(failures == 0 ? 0 : 1)

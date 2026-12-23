@@ -50,6 +50,7 @@
 "Delete…" = "Hapus…";
 "Empty Gawport Items from Trash…" = "Kosongkan Item Gawport dari Tong Sampah…";
 "Edit Game Controls" = "Atur Kontrol Game";
+"Switch Keys Between Playing and Typing" = "Ganti Tombol untuk Bermain atau Mengetik";
 "Toggle Player Full Screen" = "Layar Penuh Player";
 "Open" = "Buka";
 "Close" = "Tutup";
@@ -198,10 +199,8 @@
 "The shared folder of %@ stopped" = "Folder bersama %@ berhenti";
 
 /* Player */
-"connecting" = "menyambung";
-"waiting" = "menunggu";
 "idle" = "diam";
-"No picture from %@: %@" = "Tidak ada gambar dari %@: %@";
+"No picture from %@" = "Tidak ada gambar dari %@";
 "Waiting for %@ to start…" = "Menunggu %@ menyala…";
 "Back" = "Kembali";
 "Home" = "Beranda";
@@ -211,11 +210,12 @@
 "Volume Up" = "Besarkan Suara";
 "Screenshot" = "Tangkapan Layar";
 "Record Screen" = "Rekam Layar";
+"Recording" = "Merekam";
 "Stop Recording" = "Berhenti Merekam";
 "Power" = "Daya";
 "Rotate" = "Putar";
-"Fullscreen (⌃⌘F)" = "Layar Penuh (⌃⌘F)";
-"Exit Fullscreen (Esc)" = "Keluar dari Layar Penuh (Esc)";
+"Full Screen" = "Layar Penuh";
+"Exit Full Screen" = "Keluar dari Layar Penuh";
 "Saved %@" = "%@ tersimpan";
 "Saved %@ in Movies › Gawport Recordings" = "%@ tersimpan di Film › Gawport Recordings";
 "Screenshot failed: %@" = "Tangkapan layar gagal: %@";
@@ -227,10 +227,14 @@
 
 /* Game controls */
 "Game Controls" = "Kontrol Game";
-"Game Controls: on, keys play" = "Kontrol Game: menyala, tombol untuk bermain";
-"Game Controls: off, keys type" = "Kontrol Game: mati, tombol untuk mengetik";
-"Use Game Controls" = "Pakai Kontrol Game";
-"Edit Controls…  ⌘K" = "Atur Kontrol…  ⌘K";
+"Keys" = "Tombol";
+"Type" = "Ketik";
+"Play" = "Main";
+"Keys type" = "Tombol untuk mengetik";
+"Keys play" = "Tombol untuk bermain";
+"Keys now play. To type, switch them in the bar." = "Tombol sekarang untuk bermain. Untuk mengetik, ganti di bilah bawah.";
+"Keys type while a text field is open in Android." = "Tombol dipakai mengetik selama kolom teks di Android terbuka.";
+"Edit Controls…" = "Atur Kontrol…";
 "Gamepad: %@" = "Gamepad: %@";
 "Record Macro" = "Rekam Macro";
 "Stop Recording Macro" = "Berhenti Merekam Macro";
@@ -243,7 +247,7 @@
 "Saved macro %@" = "Macro %@ tersimpan";
 "Recording. Stop it from the game controls menu." = "Merekam. Hentikan dari menu kontrol game.";
 "Nothing was recorded" = "Tidak ada yang terekam";
-"Mirror Input to Other Players" = "Tiru Input ke Player Lain";
+"Mirror Input to Other Devices" = "Tiru Input ke Gawai Lain";
 "Could not save the controls: %@" = "Kontrol tidak bisa disimpan: %@";
 "Add" = "Tambah";
 "File" = "File";
@@ -269,10 +273,11 @@
 "Down" = "Bawah";
 "Right" = "Kanan";
 "Set Key" = "Pilih Tombol";
+"Add Key" = "Tambah Tombol";
 "Press a key…" = "Tekan tombol…";
 "Click, then press a key, a mouse button or a gamepad button" = "Klik, lalu tekan tombol keyboard, mouse, atau gamepad";
 "Remove this key" = "Lepas tombol ini";
-"Size" = "Ukuran";
+"Reach" = "Jangkauan";
 "Taps per second" = "Ketukan per detik";
 "Hold" = "Tahan";
 "Speed" = "Kecepatan";
