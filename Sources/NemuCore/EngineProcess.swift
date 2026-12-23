@@ -11,12 +11,16 @@ public enum EngineProcess {
         return find(instance.avdName)
     }
 
-    public static func find(_ avd: String) -> Int32? {
+    public static func find(_ avd: String) -> Int32? { mine().first { isEngine($0, avd: avd) } }
+
+    /// Every engine of this user, Nemu's or not.
+    static func running() -> [Int32] { mine().filter { engineArguments($0) != nil } }
+
+    private static func mine() -> some Sequence<Int32> {
         var pids = [Int32](repeating: 0, count: 8192)
         let bytes = proc_listpids(UInt32(PROC_UID_ONLY), getuid(), &pids,
                                   Int32(pids.count * MemoryLayout<Int32>.size))
         return pids.prefix(max(0, Int(bytes)) / MemoryLayout<Int32>.size)
-            .first { isEngine($0, avd: avd) }
     }
 
     static func isEngine(_ pid: Int32, avd: String) -> Bool {

@@ -44,6 +44,8 @@ testAppArchive()
 testCopies()
 testNotificationDump()
 testTranslations()
+testSdkIndex()
+testMissingEngineIsExplained()
 testDelete()
 
 print("\(checks) checks, \(failures) failure(s)")

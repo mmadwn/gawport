@@ -1,11 +1,14 @@
 import Foundation
 
 public enum Sdk {
+    /// The SDK that Nemu downloads into. Android Studio's stays as it is.
+    public static var managed: URL { NemuPaths.support.appendingPathComponent("sdk") }
+
     /// Places an SDK can be, in the order Nemu looks for tools and images.
     static var roots: [URL] {
         let env = ProcessInfo.processInfo.environment
         return [env["ANDROID_SDK_ROOT"], env["ANDROID_HOME"]].compactMap { $0 }.map { URL(fileURLWithPath: $0) }
-            + [FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Android/sdk")]
+            + [managed, FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Android/sdk")]
     }
 
     /// The SDK that has this image; the engine needs it whole.

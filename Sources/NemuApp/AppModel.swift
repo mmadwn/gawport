@@ -85,6 +85,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var results: [String: String] = [:]
     @Published private(set) var deleted: Engine.TrashRecord?
     @Published private(set) var isRestoring = false
+    /// No engine, adb or image that could run an instance.
+    @Published private(set) var needsSetup = AppModel.isIncomplete
     @Published var problem: Problem?
     @Published var sheet: Sheet?
     @Published var confirmation: Confirmation?
@@ -111,6 +113,16 @@ final class AppModel: ObservableObject {
             MainActor.assumeIsolated { self?.tick() }
         }
         tick()
+    }
+
+    private static var isIncomplete: Bool {
+        EngineBinary.current?.isSupported != true || Sdk.adb == nil || SystemImage.installed.isEmpty
+    }
+
+    /// With nothing to look at yet, the next step is a first phone.
+    func setupFinished() {
+        needsSetup = Self.isIncomplete
+        if !needsSetup, instances.isEmpty { sheet = .create }
     }
 
     var instances: [Instance] { list.instances }

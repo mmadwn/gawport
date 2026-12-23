@@ -6,6 +6,8 @@ import NemuInput
 let usage = """
 nemuctl — Android emulator instance manager
 
+  nemuctl setup [--image ID] [--accept-terms]
+      download what is missing from Google; without the flag, show Google's terms
   nemuctl list
   nemuctl create <name> [hardware] [--image ID] [--device ID] [--storage GB]
   nemuctl images                  Android images installed on this Mac
@@ -157,6 +159,30 @@ func play(on instance: Instance, _ actions: (PlayerInput) async throws -> Void) 
 func run(_ command: String, _ args: inout Arguments) async throws {
     let store = InstanceStore.shared
     switch command {
+    case "setup":
+        let accepts = args.flag("--accept-terms"), image = try args.option("--image")
+        try args.finish()
+        let index = try await SdkIndex.fetch()
+        var packages = index.missing()
+        if let image {
+            guard let offer = index[image] else { throw NemuError.failed("Google does not offer \(image) for this Mac.") }
+            packages.removeAll { SystemImage(id: $0.id) != nil }
+            if !SystemImage.installed.contains(where: { $0.id == image }) { packages.append(offer) }
+        }
+        guard !packages.isEmpty else { return print("everything is installed") }
+        for p in packages { print("\(p.id)\t\(p.version)\t\(p.bytes / 1_000_000) MB") }
+        guard accepts else {
+            print("\n" + index.terms(of: packages) + "\n\nRun nemuctl setup --accept-terms to accept these terms and download.")
+            return
+        }
+        for p in packages {
+            print("downloading \(p.id)")
+            try await SdkInstaller.install(p) { step in
+                if step == .unpacking { print("unpacking \(p.id)") }
+            }
+        }
+        print("ready")
+
     case "list":
         try args.finish()
         let all = store.all.map(Engine.refresh)

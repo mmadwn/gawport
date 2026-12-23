@@ -372,3 +372,25 @@
 "The guest's storage is not ready." = "Penyimpanan Android belum siap.";
 "“%@” is gone. Put it back, or switch the shared folder off and on." = "“%@” hilang. Kembalikan, atau matikan lalu nyalakan lagi folder bersama.";
 "Could not list the guest's folder: %@" = "Folder di Android tidak bisa dibaca: %@";
+
+/* Setup */
+"Set up Android" = "Siapkan Android";
+"Download from Google" = "Unduh dari Google";
+"Nemu runs Google's Android Emulator. It is downloaded from Google to this Mac, under Google's terms." = "Nemu menjalankan Android Emulator milik Google. Unduhannya langsung dari Google ke Mac ini, dengan ketentuan Google.";
+"You can keep using this Mac meanwhile." = "Anda bisa tetap memakai Mac ini sementara menunggu.";
+"I have read Google's terms and accept them" = "Saya sudah membaca dan menyetujui ketentuan Google";
+"Download %@" = "Unduh %@";
+"Installed" = "Terpasang";
+"checking" = "memeriksa";
+"unpacking" = "membuka arsip";
+"Android %@ with the Play Store" = "Android %@ dengan Play Store";
+"Android %@ with root, no Play Store" = "Android %@ dengan root, tanpa Play Store";
+"Android Images" = "Image Android";
+"Download…" = "Unduh…";
+"Download Latest…" = "Unduh Versi Terbaru…";
+"Looking at what Google offers…" = "Melihat yang ditawarkan Google…";
+"Google's download server did not answer. Try again later." = "Server unduhan Google tidak menjawab. Coba lagi nanti.";
+"%@ needs %@ of free space." = "%@ perlu ruang kosong %@.";
+"%@ arrived damaged. Try again." = "%@ rusak saat diunduh. Coba lagi.";
+"%@ could not be unpacked." = "%@ tidak bisa dibuka.";
+"Stop all instances first, then update." = "Matikan semua instance dulu, lalu perbarui.";
