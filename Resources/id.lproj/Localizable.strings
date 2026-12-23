@@ -12,6 +12,7 @@
 "Running" = "Berjalan";
 "Failed" = "Gagal";
 "Stopped" = "Mati";
+"In progress" = "Sedang diproses";
 "Actions" = "Tindakan";
 "More actions" = "Tindakan lain";
 "Show" = "Tampilkan";

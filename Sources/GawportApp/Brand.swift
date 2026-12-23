@@ -1,0 +1,93 @@
+import AppKit
+import SwiftUI
+
+// The brand in one place: colours, type and measures. Screens use these names and never a value
+// of their own, so the palette can change here alone. `testBrandContrast` measures what is here.
+
+extension NSColor {
+    /// Teal means live, and nothing else. This one is for text and thin marks.
+    static let live = brand(light: 0x09736C, dark: 0x32D8CD)
+    /// Teal for filled shapes. Too pale in light mode to carry text or to be text.
+    static let liveFill = brand(light: 0x129A92, dark: 0x32D8CD)
+    /// The one button that moves things on. macOS puts white or black on it, whichever reads better,
+    /// but only since version 26. Before that it is white, which needs a deeper teal in dark mode.
+    static let action: NSColor = {
+        if #available(macOS 26, *) { return brand(light: 0x09736C, dark: 0x32D8CD) }
+        return brand(light: 0x09736C, dark: 0x0B7D75)
+    }()
+    /// Failure and recording, and nothing else.
+    static let alarm = brand(light: 0xBE2323, dark: 0xFA6863)
+    /// What a device stands on: warm paper, or cool graphite.
+    static let stage = brand(light: 0xFCFAF6, dark: 0x121417)
+    /// The outline of an empty port.
+    static let portEdge = brand(light: 0x87837A, dark: 0x737981, strong: (0x55524B, 0xB4BAC2))
+    /// A screen without a picture. Never black: that looks broken.
+    static let screenOff = brand(light: 0xE9E5DC, dark: 0x22262B)
+    /// The hairline around every picture, pure black or white so that it takes no side.
+    static let ring = named { isDark, isStrong in NSColor(white: isDark ? 1 : 0, alpha: isStrong ? 0.45 : 0.1) }
+    /// Under a device in light mode. In dark mode the ring does this work.
+    static let deviceShadow = named { isDark, _ in NSColor(white: 0, alpha: isDark ? 0 : 0.14) }
+
+    private static func brand(light: Int, dark: Int, strong: (light: Int, dark: Int)? = nil) -> NSColor {
+        named { isDark, isStrong in
+            let pair = isStrong ? strong ?? (light, dark) : (light, dark)
+            let value = isDark ? pair.1 : pair.0
+            return NSColor(srgbRed: CGFloat(value >> 16 & 255) / 255, green: CGFloat(value >> 8 & 255) / 255,
+                           blue: CGFloat(value & 255) / 255, alpha: 1)
+        }
+    }
+
+    /// `isStrong` is Increase Contrast in System Settings.
+    private static func named(_ pick: @escaping @Sendable (_ isDark: Bool, _ isStrong: Bool) -> NSColor) -> NSColor {
+        NSColor(name: nil) { appearance in
+            let name = appearance.bestMatch(from: [.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua])
+            return pick(name == .darkAqua || name == .accessibilityHighContrastDarkAqua,
+                        name == .accessibilityHighContrastAqua || name == .accessibilityHighContrastDarkAqua)
+        }
+    }
+}
+
+extension ShapeStyle where Self == Color {
+    static var live: Color { Color(nsColor: .live) }
+    static var liveFill: Color { Color(nsColor: .liveFill) }
+    static var action: Color { Color(nsColor: .action) }
+    static var alarm: Color { Color(nsColor: .alarm) }
+    static var stage: Color { Color(nsColor: .stage) }
+    static var portEdge: Color { Color(nsColor: .portEdge) }
+    static var screenOff: Color { Color(nsColor: .screenOff) }
+    static var ring: Color { Color(nsColor: .ring) }
+    static var deviceShadow: Color { Color(nsColor: .deviceShadow) }
+}
+
+/// SF Pro Expanded speaks for the brand, in these three places. All other text is the system's.
+extension Font {
+    /// The name of a device above its stage.
+    static let deviceName = Font.system(.largeTitle, weight: .semibold).width(.expanded)
+    /// What a screen or a sheet says first.
+    static let screenTitle = Font.system(.title2, weight: .semibold).width(.expanded)
+    /// A number that is the point of a screen, like the size of a download.
+    static let largeNumber = Font.system(.title, weight: .semibold).width(.expanded).monospacedDigit()
+}
+
+enum Metrics {
+    /// The port as a mark, beside a name.
+    static let portMark = CGSize(width: 22, height: 9)
+    /// The height of the port that a device stands on.
+    static let portStage: CGFloat = 13
+    /// How far that port reaches past the device on each side.
+    static let portOverhang: CGFloat = 26
+    /// The part of a stopped device that is down in its port.
+    static let sunk = 0.16
+    /// Corners of a device, as a part of its short side.
+    static let deviceCorner = 0.07
+}
+
+extension Animation {
+    /// The one move of the brand: a device rises from its port and sinks back.
+    static let dock = Animation.spring(response: 0.4, dampingFraction: 1)
+}
+
+extension View {
+    /// The one button of a view that moves things on.
+    func primaryAction() -> some View { buttonStyle(.borderedProminent).tint(.action) }
+}
