@@ -46,14 +46,16 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.contentView = surface
         window.initialFirstResponder = surface
-        window.acceptsMouseMovedEvents = true
         window.delegate = self
         shapeWindow()
         window.center()
 
         surface.onToggleFullscreen = { [weak self] in self?.toggleFullscreen() }
         surface.onMouseActivity = { [weak self] in self?.revealChrome() }
-        surface.onResize = { [weak self] in self?.matchStreamToWindow() }
+        surface.onResize = { [weak self] in
+            self?.matchStreamToWindow()
+            self?.fitChrome()
+        }
         surface.onPaste = { [weak self] in self?.paste() }
         surface.onControlsEdited = { [weak self] in self?.setGameControls(on: true) }
         surface.input.onAction = { [weak self] in self?.acted($0) }
@@ -240,8 +242,11 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
             chrome.bottomAnchor.constraint(equalTo: surface.bottomAnchor, constant: -12),
         ])
         chrome.setGameControls(on: surface.input.keymap.isOn)
+        fitChrome()
         scheduleChromeHide()
     }
+
+    private func fitChrome() { chrome.fit(into: surface.bounds.width - 24) }
 
     private func revealChrome() {
         keepChrome()
@@ -258,9 +263,9 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     /// Android's clock.
     private func setChromeAlpha(_ alpha: CGFloat) {
         chrome.animator().alphaValue = alpha
-        for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-            window?.standardWindowButton(button)?.animator().alphaValue = alpha
-        }
+        // Their bar, not the buttons: with those transparent, macOS neither
+        // closes nor minimizes the window, not even from the keyboard.
+        window?.standardWindowButton(.closeButton)?.superview?.animator().alphaValue = alpha
     }
 
     private func scheduleChromeHide() {

@@ -45,9 +45,14 @@ final class PlayerSurface: NSView {
             message.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
         renderer.onFirstFrame = { [weak self] in self?.message.isHidden = true }
-        input.onAimChange = { isAiming in
-            // The pointer stays put and out of sight while the mouse turns the view.
+        input.onAimChange = { [weak self] isAiming in
+            // The pointer stays put and out of sight while the mouse turns the
+            // view, and over the player, or its clicks go to another app.
             CGAssociateMouseAndMouseCursorPosition(isAiming ? 0 : 1)
+            if isAiming, let self, let middle {
+                CGWarpMouseCursorPosition(middle)
+                lockedAt = ProcessInfo.processInfo.systemUptime
+            }
             isAiming ? NSCursor.hide() : NSCursor.unhide()
         }
     }
@@ -94,6 +99,16 @@ final class PlayerSurface: NSView {
 
     // MARK: Mouse
 
+    /// When the pointer was locked, until the mouse has moved.
+    private var lockedAt: TimeInterval?
+
+    /// The middle of the player on the desktop, counted from the top.
+    private var middle: CGPoint? {
+        guard let window, let desktop = NSScreen.screens.first?.frame else { return nil }
+        let p = window.convertPoint(toScreen: convert(CGPoint(x: bounds.midX, y: bounds.midY), to: nil))
+        return CGPoint(x: p.x, y: desktop.maxY - p.y)
+    }
+
     private func point(_ event: NSEvent) -> PlayerInput.Point {
         let p = convert(event.locationInWindow, from: nil), area = picture
         return (Double((p.x - area.minX) / area.width), Double(1 - (p.y - area.minY) / area.height))
@@ -112,6 +127,11 @@ final class PlayerSurface: NSView {
 
     private func moved(_ event: NSEvent) {
         if input.isAiming {
+            // The first move after the lock contains the jump to the middle.
+            if let locked = lockedAt {
+                if event.timestamp > locked { lockedAt = nil }
+                return
+            }
             input.look(dx: Double(event.deltaX / picture.width), dy: Double(event.deltaY / picture.height))
         } else {
             input.pointerMoved(point(event))
