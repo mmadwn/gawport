@@ -32,7 +32,7 @@ gawport — Android emulator instance manager
   gawport record <name> <out.mp4> [--seconds N]
   gawport notifications <name>
   gawport install <name> <file>   .apk, .apks, .apkm or .xapk
-  gawport apps <name>
+  gawport apps <name>             name and package of every app
   gawport launch <name> <package>
   gawport uninstall <name> <package>
   gawport fps <name> <package> <rate>|auto
@@ -341,7 +341,7 @@ func run(_ command: String, _ args: inout Arguments) async throws {
     case "apps":
         let instance = try args.instance()
         try args.finish()
-        try Actions.adb(for: instance).thirdPartyPackages().forEach { print($0) }
+        for app in try GuestApps.list(instance) { print("\(app.name)\t\(app.package)") }
 
     case "launch":
         let instance = try args.instance(), package = try args.word("package")

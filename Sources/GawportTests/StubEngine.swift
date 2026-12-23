@@ -76,6 +76,9 @@ final class Sandbox: @unchecked Sendable {
           *sys.boot_completed*) echo 1 ;;
           *"Helper wallpaper"*) cat "$HOME/wallpaper-id" 2>/dev/null || echo 0 ;;
           *"Helper set-wallpaper"*) cat > "$HOME/wallpaper.png" ;;
+          *"Helper apps"*) cat "$HOME/app-list" ;;
+          *md5sum*) cat "$HOME/app-state" ;;
+          *"packages -3"*) cat "$HOME/user-packages" ;;
           *monkey*missing*) echo "No activities found to run, monkey aborted."; exit 252 ;;
           *"cmd game"*notes*) echo "Package com.example.notes is not of game type"; exit 255 ;;
           *install*bad.apk*) echo "Failure [INSTALL_PARSE_FAILED_NOT_APK]"; exit 1 ;;
