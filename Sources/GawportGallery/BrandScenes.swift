@@ -85,7 +85,7 @@ private struct BrandBoard: View {
             part("Screens in a list") {
                 HStack(spacing: 26) {
                     ForEach([Samples.home720, Samples.game, Samples.homeTablet], id: \.self) { picture in
-                        ForEach([true, false], id: \.self) { DeviceScreen(panel: picture.size, picture: picture, isLit: $0).frame(width: 44, height: 40) }
+                        ForEach([ScreenLight.on, .waking, .off], id: \.self) { DeviceScreen(panel: picture.size, picture: picture, light: $0).frame(width: 44, height: 40) }
                     }
                     DeviceScreen(panel: CGSize(width: 720, height: 1600), picture: nil).frame(width: 44, height: 40)
                 }

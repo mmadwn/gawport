@@ -255,7 +255,12 @@ public enum Engine {
         var attributes: posix_spawnattr_t? = nil
         posix_spawnattr_init(&attributes)
         defer { posix_spawnattr_destroy(&attributes) }
-        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID))
+        // The threads that the app does this on block every signal, and the engine would inherit that:
+        // it did not hear a request to quit, neither from `stop` nor from macOS at logout.
+        var none = sigset_t()
+        sigemptyset(&none)
+        posix_spawnattr_setsigmask(&attributes, &none)
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID | POSIX_SPAWN_SETSIGMASK))
 
         let argStrings: [String] = [executable.path] + arguments
         let argv = argStrings.map { strdup($0) }
@@ -410,7 +415,7 @@ public enum Engine {
     public static func runBootMonitor(_ instance: Instance) {
         let avd = instance.avdName
         var deadline = Date().addingTimeInterval(240)
-        var grpcSeen = false, asked = false
+        var grpcSeen = false, adbSeen = false, asked = false
         while Date() < deadline {
             if EngineProcess.find(avd) == nil {
                 LifecycleStore.shared.fail(avd, .engineExited, lastWords(instance))
@@ -425,7 +430,12 @@ public enum Engine {
                     LifecycleStore.shared.fail(avd, .adbUnavailable, tr("adb is not installed."))
                     return
                 }
-                if adb.isBooted() {
+                let state = adb.bootState()
+                if !adbSeen, state != .silent {
+                    adbSeen = true
+                    LifecycleStore.shared.adbReady(avd)
+                }
+                if state == .ready {
                     prepareGuest(adb)
                     LifecycleStore.shared.bootCompleted(avd)
                     Wallpaper.giveOnce(to: instance.id, adb)
@@ -516,6 +526,7 @@ public enum Engine {
         try? FileManager.default.removeItem(at: instance.logFile)
         LifecycleStore.shared.forget(instance.avdName)
         GuestApps.forget(instance)
+        LastPicture.forget(instance)
         InstanceStore.shared.remove(instance.id)
         progress?(tr("deleted"))
         return avdTrash.map { TrashRecord(instance: instance, avdTrash: $0, iniTrash: iniTrash) }

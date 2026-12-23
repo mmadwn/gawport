@@ -60,6 +60,21 @@ func testApprovalIsAskedFor() {
     box.ctl("stop", "One")
 }
 
+/// Half a minute lies between the engine and a booted Android. The step in the middle was not told apart.
+func testAndroidAnswersBeforeItIsUp() {
+    let box = Sandbox()
+    box.addInstance(1, name: "One")
+    let booting = box.file("booting")
+    func life() -> String { (try? String(contentsOf: box.support.appendingPathComponent("lifecycle/gawport_1.json"), encoding: .utf8)) ?? "" }
+    box.ctl("boot", "One")
+    for _ in 0..<40 where !life().contains("adbReadyAt") { usleep(250_000) }
+    expect(life().contains("adbReadyAt") && !life().contains("bootCompletedAt"), "the step is seen while Android starts: \(life())")
+    try? FileManager.default.removeItem(at: booting)
+    for _ in 0..<40 where !life().contains("bootCompletedAt") { usleep(250_000) }
+    expect(box.ctl("status", "One").out.contains("phase:   ready"), "and the start goes on to its end")
+    box.ctl("stop", "One")
+}
+
 /// The engine refuses frames from a temporary folder other than its own, so a
 /// player stayed dark when `gawport` had booted with another TMPDIR.
 func testEngineSharesTheTemporaryFolder() {

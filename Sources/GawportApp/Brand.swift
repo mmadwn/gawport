@@ -19,6 +19,8 @@ extension NSColor {
     }()
     /// Failure and recording, and nothing else.
     static let alarm = brand(light: 0xBE2323, dark: 0xFA6863)
+    /// Text that steps back. The system's own grey is only 4 to 1 on paper.
+    static let quiet = brand(light: 0x6B675E, dark: 0x9AA0A8, strong: (0x4A473F, 0xC2C8D0))
     /// What a device stands on: warm paper, or cool graphite.
     static let stage = brand(light: 0xFCFAF6, dark: 0x121417)
     /// The outline of an empty port.
@@ -55,6 +57,7 @@ extension ShapeStyle where Self == Color {
     static var liveGlint: Color { Color(nsColor: .liveGlint) }
     static var action: Color { Color(nsColor: .action) }
     static var alarm: Color { Color(nsColor: .alarm) }
+    static var quiet: Color { Color(nsColor: .quiet) }
     static var stage: Color { Color(nsColor: .stage) }
     static var portEdge: Color { Color(nsColor: .portEdge) }
     static var screenOff: Color { Color(nsColor: .screenOff) }
@@ -83,6 +86,8 @@ enum Metrics {
     static let sunk = 0.16
     /// Corners of a device, as a part of its short side.
     static let deviceCorner = 0.07
+    /// How bright and how colourful the screen of a device is while it starts, and while it is off.
+    static let waking = (brightness: 0.55, saturation: 0.7), off = (brightness: 0.35, saturation: 0.5)
 }
 
 extension Animation {

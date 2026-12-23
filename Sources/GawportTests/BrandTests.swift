@@ -5,13 +5,14 @@ import GawportCore
 /// What a port shows for a device, from the click on Start to the end.
 @MainActor
 func testPortState() {
-    func port(_ phase: InstancePhase, isRunning: Bool, engineIsUp: Bool = false) -> PortState {
-        let milestones = BootMilestones(spawnedAt: Date(), grpcReadyAt: engineIsUp ? Date() : nil)
+    func port(_ phase: InstancePhase, isRunning: Bool, engineIsUp: Bool = false, answers: Bool = false) -> PortState {
+        let milestones = BootMilestones(spawnedAt: Date(), grpcReadyAt: engineIsUp ? Date() : nil, adbReadyAt: answers ? Date() : nil)
         return PortState(.init(isRunning: isRunning, life: LifecycleSnapshot(avd: "a", phase: phase, milestones: milestones)))
     }
-    let start = [port(.spawning, isRunning: false), port(.spawning, isRunning: true, engineIsUp: true), port(.booting, isRunning: true, engineIsUp: true)]
+    let start = [port(.spawning, isRunning: false), port(.spawning, isRunning: true, engineIsUp: true), port(.booting, isRunning: true, engineIsUp: true),
+                 port(.booting, isRunning: true, engineIsUp: true, answers: true)]
     let parts = start.map { state -> Double in if case .filling(let part) = state { part } else { -1 } }
-    expect(parts[0] > 0 && parts[0] < parts[1] && parts[1] <= parts[2] && parts[2] < 1, "a start fills the port step by step: \(start)")
+    expect(parts[0] > 0 && parts[0] < parts[1] && parts[1] <= parts[2] && parts[2] < parts[3] && parts[3] < 1, "a start fills the port step by step: \(start)")
     expect(port(.ready, isRunning: true) == .running, "and lights it when Android is up")
     expect(port(.stopping, isRunning: true) == .stopped && port(.stopped, isRunning: false) == .stopped, "it is dark from the moment of a stop")
     expect(port(.failed, isRunning: false) == .failed, "a failed start breaks it")
@@ -45,7 +46,7 @@ func testBrandContrast() {
         return (pair[1] + 0.05) / (pair[0] + 0.05)
     }
     for look in [NSAppearance.Name.aqua, .darkAqua] {
-        for (name, color, least) in [("live", NSColor.live, 4.5), ("alarm", .alarm, 4.5), ("liveFill", .liveFill, 3), ("portEdge", .portEdge, 3)] {
+        for (name, color, least) in [("live", NSColor.live, 4.5), ("alarm", .alarm, 4.5), ("quiet", .quiet, 4.5), ("liveFill", .liveFill, 3), ("portEdge", .portEdge, 3)] {
             let ratio = contrast(color, .stage, look)
             expect(ratio >= least, "\(name) on the stage in \(look.rawValue): \(ratio)")
         }

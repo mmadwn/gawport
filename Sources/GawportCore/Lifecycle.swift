@@ -13,13 +13,16 @@ public enum InstancePhase: String, Codable, Sendable {
 public struct BootMilestones: Codable, Equatable, Sendable {
     public var spawnedAt: Date?
     public var grpcReadyAt: Date?
+    /// Android answers for the first time, long before it is up.
+    public var adbReadyAt: Date?
     public var bootCompletedAt: Date?
     public var firstFrameAt: Date?
 
-    public init(spawnedAt: Date? = nil, grpcReadyAt: Date? = nil,
+    public init(spawnedAt: Date? = nil, grpcReadyAt: Date? = nil, adbReadyAt: Date? = nil,
                 bootCompletedAt: Date? = nil, firstFrameAt: Date? = nil) {
         self.spawnedAt = spawnedAt
         self.grpcReadyAt = grpcReadyAt
+        self.adbReadyAt = adbReadyAt
         self.bootCompletedAt = bootCompletedAt
         self.firstFrameAt = firstFrameAt
     }
@@ -84,15 +87,24 @@ public struct LifecycleSnapshot: Codable, Equatable, Sendable {
     public var phase: InstancePhase
     public var milestones: BootMilestones
     public var failure: LaunchFailure?
+    /// Seconds that the latest starts took, the last one at the end.
+    public var starts: [Double]?
     public var updatedAt: Date
 
     public init(avd: String, phase: InstancePhase, milestones: BootMilestones,
-                failure: LaunchFailure? = nil, updatedAt: Date = Date()) {
+                failure: LaunchFailure? = nil, starts: [Double]? = nil, updatedAt: Date = Date()) {
         self.avd = avd
         self.phase = phase
         self.milestones = milestones
         self.failure = failure
+        self.starts = starts
         self.updatedAt = updatedAt
+    }
+
+    /// What a start usually takes: the middle one of the latest, so that a first start or a cold
+    /// one between quick ones does not count for all of them.
+    public var usualStart: Double? {
+        starts.flatMap { $0.isEmpty ? nil : $0.sorted()[($0.count - 1) / 2] }
     }
 
     /// Short progress line for the UI: "spawning… 0.4s", "booting · grpc 1.2s".
@@ -149,6 +161,10 @@ public final class LifecycleStore: @unchecked Sendable {
 
     public func begin(_ avd: String) {
         mutate(avd) { snap in
+            // A start is given up after four minutes. Whatever seems longer was seen late.
+            if let last = snap.milestones.seconds(from: snap.milestones.spawnedAt, to: snap.milestones.bootCompletedAt), last < 240 {
+                snap.starts = ((snap.starts ?? []) + [last]).suffix(5)
+            }
             snap.phase = .spawning
             snap.failure = nil
             snap.milestones = BootMilestones(spawnedAt: Date())
@@ -159,6 +175,12 @@ public final class LifecycleStore: @unchecked Sendable {
         mutate(avd) { snap in
             snap.phase = .booting
             if snap.milestones.grpcReadyAt == nil { snap.milestones.grpcReadyAt = Date() }
+        }
+    }
+
+    public func adbReady(_ avd: String) {
+        mutate(avd) { snap in
+            if snap.milestones.adbReadyAt == nil { snap.milestones.adbReadyAt = Date() }
         }
     }
 
