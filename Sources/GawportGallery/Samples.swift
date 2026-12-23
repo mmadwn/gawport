@@ -22,9 +22,40 @@ enum Samples {
         device(8, "Testing, do not delete"), device(9, "Pixel"), device(10, "Pixel"), device(11, "Square", 1080, 1080), device(12, "Old one", 320, 480),
     ]
 
-    static let apps = ["com.example.chess", "com.example.verylongpublisher.somegame.global", "org.example.notes", "org.example.podcasts",
-                       "org.example.puzzle.blocks", "org.example.racing.dash"]
-    static let fortyApps = (1...40).map { $0 % 3 == 0 ? "com.example.averylongpublishername.international.somegame\($0).global.release" : "org.example.app\($0)" }
+    // MARK: Apps
+
+    static let apps = [
+        app("Blocks", "org.example.puzzle.blocks"), app("Camera", "com.example.camera", isSystem: true), app("Chess", "com.example.chess"),
+        app("Files", "com.example.files", isSystem: true), app("Notes", "org.example.notes"), app("Phone", "com.example.phone", isSystem: true),
+        app("Podcasts", "org.example.podcasts"), app("Racing Dash", "org.example.racing.dash"), app("Settings", "com.example.settings", isSystem: true),
+        app("Somegame", "com.example.verylongpublisher.somegame.global"),
+    ]
+
+    /// Long names, other scripts, a name twice, one that is only known by its package, and some without an icon.
+    static let fortyApps = (1...40).map { i in
+        switch i {
+        case 1: return app("Somegame: Legends of the Thirteenth Kingdom", "com.example.averylongpublishername.international.somegame.global.release")
+        case 2: return app("将棋オンライン対戦", "org.example.shogi")
+        case 3: return app("لعبة السيارات", "org.example.cars")
+        case 4: return app("com.example.averylongpublishername.international.nameless.global", "com.example.averylongpublishername.international.nameless.global")
+        case 5, 6: return app("Notes", "org.example.notes\(i)")
+        default: return app(i % 7 == 0 ? "Pneumonoultramicroscopic \(i)" : "App \(i)", "org.example.app\(i)", version: i % 9 == 0 ? "" : "1", isSystem: i % 10 == 0)
+        }
+    }
+
+    /// Without a version there is no icon either, as with an app the guest helper could not read.
+    private static func app(_ name: String, _ package: String, version: String = "1", isSystem: Bool = false) -> GuestApp {
+        GuestApp(package: package, name: name, version: version, isSystem: isSystem)
+    }
+
+    /// Leaves the apps where `GuestApps` keeps them once a device has listed its own.
+    static func keep(_ apps: [GuestApp], of device: Instance) {
+        struct Record: Encodable { let state = "", apps: [GuestApp] }
+        let folder = "apps/\(device.avdName)/"
+        put(folder + "apps.json", (try? JSONEncoder().encode(Record(apps: apps))) ?? Data())
+        for app in apps where !app.version.isEmpty { put(folder + "\(app.package)-\(app.version).png", icon(of: app)) }
+        guard GuestApps.lastSeen(device) == apps else { fatalError("GuestApps keeps its apps in another way now") }
+    }
 
     // MARK: States
 
@@ -35,8 +66,10 @@ enum Samples {
             bootCompletedAt: phase == .ready ? start.addingTimeInterval(26) : nil), failure: failure)
     }
 
-    static func running(_ apps: [String] = apps, _ picture: NSImage) -> AppModel.Live {
-        .init(isRunning: true, life: life(.ready), apps: apps, preview: picture.tiffRepresentation)
+    /// The apps are on disk too, with their names and icons.
+    static func running(_ device: Instance, _ picture: NSImage, _ apps: [GuestApp] = apps) -> AppModel.Live {
+        keep(apps, of: device)
+        return .init(isRunning: true, life: life(.ready), apps: apps.filter { !$0.isSystem }.map(\.package), preview: picture.tiffRepresentation)
     }
 
     static let starting = AppModel.Live(isRunning: true, life: life(.booting, spawned: 9))
@@ -58,7 +91,10 @@ enum Samples {
         }
         try? GawportPaths.ensure()
         fillSdk()
-        for device in [pixel, racing] { write(device, refreshRate: device.id == "2" ? 120 : 60) }
+        for device in [pixel, racing] {
+            write(device, refreshRate: device.id == "2" ? 120 : 60)
+            keep(apps, of: device)
+        }
         OfflineGoogle.answers = true
     }
 
@@ -81,10 +117,14 @@ enum Samples {
     }
 
     private static func put(_ path: String, _ text: String, isProgram: Bool = false) {
+        put(path, Data(text.utf8))
+        if isProgram { chmod(GawportPaths.support.appendingPathComponent(path).path, 0o755) }
+    }
+
+    private static func put(_ path: String, _ data: Data) {
         let file = GawportPaths.support.appendingPathComponent(path)
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? text.write(to: file, atomically: true, encoding: .utf8)
-        if isProgram { chmod(file.path, 0o755) }
+        try? data.write(to: file)
     }
 
     // MARK: Google

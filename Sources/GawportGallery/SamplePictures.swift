@@ -1,5 +1,5 @@
 import AppKit
-@testable import GawportApp
+import GawportCore
 
 /// What Android would show, drawn here: no picture of Google's or of a game is in this repo.
 extension Samples {
@@ -28,37 +28,50 @@ extension Samples {
         line.draw(at: CGPoint(x: point.x - (centred ? line.size().width / 2 : 0), y: point.y))
     }
 
-    /// Our wallpaper as DECISIONS.md words it, until the real one is drawn by the app itself.
-    private static func homeScreen(_ size: CGSize) -> NSImage {
-        draw(size) { context in
-            let short = min(size.width, size.height), unit = short / 720, slot = size.height * 0.4
-            NSGradient(colors: [color(0x0E2A2D), color(0x14494A), color(0x0A1A1D), color(0x090F12)], atLocations: [0, 0.38, 0.62, 1], colorSpace: .sRGB)!
-                .draw(in: CGRect(origin: .zero, size: size), angle: 90)
-            let glow = [color(0x32D8CD, 0.45).cgColor, color(0x32D8CD, 0).cgColor] as CFArray
-            context.saveGState()
-            context.clip(to: CGRect(x: 0, y: 0, width: size.width, height: slot))
-            context.translateBy(x: size.width / 2, y: slot)
-            context.scaleBy(x: size.width / 900 / unit, y: 1)
-            context.drawRadialGradient(CGGradient(colorsSpace: nil, colors: glow, locations: nil)!, startCenter: .zero, startRadius: 0,
-                                       endCenter: .zero, endRadius: 560 * unit, options: [])
-            context.restoreGState()
-            context.setShadow(offset: .zero, blur: 60 * unit, color: color(0x32D8CD).cgColor)
-            color(0x9FF3EC).setFill()
-            NSBezierPath(roundedRect: CGRect(x: -80 * unit, y: slot - 13 * unit, width: size.width + 160 * unit, height: 26 * unit), xRadius: 13 * unit, yRadius: 13 * unit).fill()
-            context.setShadow(offset: .zero, blur: 0, color: nil)
+    /// Fills its square, as the ones from the guest do. The same name has the same picture everywhere.
+    static func icon(of app: GuestApp) -> Data { NSBitmapImageRep(cgImage: iconPicture(app.name)).representation(using: .png, properties: [:])! }
 
+    private static func iconPicture(_ name: String) -> CGImage {
+        let number = name.unicodeScalars.reduce(7) { ($0 * 31 + Int($1.value)) % 9973 }
+        let hue = CGFloat(number % 12) / 12, isPale = number % 5 == 0, size = CGSize(width: 192, height: 192)
+        let picture = draw(size) { _ in
+            NSGradient(starting: NSColor(hue: hue, saturation: isPale ? 0.08 : 0.6, brightness: 0.95, alpha: 1),
+                       ending: NSColor(hue: hue, saturation: isPale ? 0.14 : 0.75, brightness: isPale ? 0.88 : 0.7, alpha: 1))!.draw(in: CGRect(origin: .zero, size: size), angle: 90)
+            (isPale ? NSColor(hue: hue, saturation: 0.7, brightness: 0.5, alpha: 1) : .white).setFill()
+            let shapes: [NSBezierPath]
+            switch number % 6 {
+            case 0: shapes = [NSBezierPath(ovalIn: CGRect(x: 56, y: 56, width: 80, height: 80))]
+            case 1: shapes = [48, 82, 116].map { NSBezierPath(roundedRect: CGRect(x: $0, y: 160 - $0 * 0.8, width: 24, height: $0 * 0.8 - 20), xRadius: 8, yRadius: 8) }
+            case 2: shapes = [NSBezierPath(roundedRect: CGRect(x: 52, y: 64, width: 88, height: 64), xRadius: 18, yRadius: 18)]
+            case 3: shapes = [(56, 56), (100, 56), (56, 100), (100, 100)].map { NSBezierPath(roundedRect: CGRect(x: $0.0, y: $0.1, width: 36, height: 36), xRadius: 9, yRadius: 9) }
+            case 4:
+                let diamond = NSBezierPath()
+                [(96.0, 44.0), (148, 96), (96, 148), (44, 96)].forEach { diamond.isEmpty ? diamond.move(to: CGPoint(x: $0.0, y: $0.1)) : diamond.line(to: CGPoint(x: $0.0, y: $0.1)) }
+                shapes = [diamond]
+            default: shapes = [64, 90, 116].map { NSBezierPath(roundedRect: CGRect(x: 52, y: $0, width: 88, height: 14), xRadius: 7, yRadius: 7) }
+            }
+            shapes.forEach { $0.fill() }
+        }
+        return picture.cgImage(forProposedRect: nil, context: nil, hints: nil)!
+    }
+
+    /// Our own wallpaper with a clock and the sample apps on it.
+    private static func homeScreen(_ size: CGSize) -> NSImage {
+        let wallpaper = NSImage(cgImage: Wallpaper.image(width: Int(size.width), height: Int(size.height)), size: size)
+        return draw(size) { _ in
+            let unit = min(size.width, size.height) / 720
+            wallpaper.draw(in: CGRect(origin: .zero, size: size), from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: nil)
             write("10:24", 26 * unit, at: CGPoint(x: 40 * unit, y: 20 * unit))
             write("Thu, Dec 24", 28 * unit, at: CGPoint(x: 44 * unit, y: 130 * unit), 0.9)
-            let names = ["Notes", "Maps", "Music", "Chess", "Phone", "Mail", "Camera", "Racing"], tints = [0xF2C14E, 0x5FB0E8, 0xE86A92, 0xEDEFF2, 0x62C98B, 0x8C9BF0, 0xB9C2CC, 0xE4704F]
             let columns = size.width > size.height ? 8 : 4, step = size.width / CGFloat(columns), side = 104 * unit
-            for (i, name) in names.enumerated() {
+            for (i, app) in apps.prefix(8).enumerated() {
                 let x = step * (CGFloat(i % columns) + 0.5), y = size.height - (columns == 8 ? 210 : 430 - 190 * CGFloat(i / 4)) * unit
-                color(tints[i]).setFill()
-                NSBezierPath(ovalIn: CGRect(x: x - side / 2, y: y, width: side, height: side)).fill()
-                color(0x0B1417, 0.75).setFill()
-                NSBezierPath(roundedRect: CGRect(x: x - side * 0.2, y: y + side * (i % 2 == 0 ? 0.28 : 0.36), width: side * 0.4, height: side * (i % 2 == 0 ? 0.44 : 0.28)),
-                             xRadius: side * 0.08, yRadius: side * 0.08).fill()
-                write(name, 22 * unit, at: CGPoint(x: x, y: y + side + 8 * unit), centred: true)
+                let place = CGRect(x: x - side / 2, y: y, width: side, height: side)
+                NSGraphicsContext.saveGraphicsState()
+                NSBezierPath(ovalIn: place).addClip()
+                NSImage(cgImage: iconPicture(app.name), size: place.size).draw(in: place, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+                NSGraphicsContext.restoreGraphicsState()
+                write(app.name, 22 * unit, at: CGPoint(x: x, y: y + side + 8 * unit), centred: true)
             }
         }
     }

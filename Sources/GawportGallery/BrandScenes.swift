@@ -1,8 +1,33 @@
 import AppKit
 @testable import GawportApp
+import GawportCore
 import SwiftUI
 
-@MainActor let brandScenes = [GalleryScene.sheet("brand") { BrandBoard() }]
+@MainActor let brandScenes = [GalleryScene.sheet("brand") { BrandBoard() }, .sheet("sample-apps") { SampleApps() }]
+
+/// What the sample devices have installed, read the way the app reads it.
+private struct SampleApps: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 30) {
+            ForEach([Samples.apps, Samples.fortyApps], id: \.count) { apps in
+                let _ = Samples.keep(apps, of: Samples.pixel)
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(92)), count: 10), spacing: 18) {
+                    ForEach(GuestApps.lastSeen(Samples.pixel)) { app in
+                        VStack {
+                            if let icon = GuestApps.icon(of: app, on: Samples.pixel).flatMap(NSImage.init(contentsOf:)) {
+                                Image(nsImage: icon).resizable().clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous)).frame(width: 52, height: 52)
+                            } else {
+                                RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.portEdge, style: StrokeStyle(dash: [4])).frame(width: 52, height: 52)
+                            }
+                            Text(verbatim: app.name).font(.callout).lineLimit(1)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(30).frame(width: 1080).background(.stage)
+    }
+}
 
 /// Every part of the brand system in every state. The words are for whoever reviews it.
 private struct BrandBoard: View {
