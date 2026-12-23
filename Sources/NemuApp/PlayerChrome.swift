@@ -225,9 +225,15 @@ final class PlayerChrome: NSVisualEffectView {
             label: active ? "Exit Fullscreen (Esc)" : PlayerControl.fullscreen.label)
     }
 
+    /// Opens a menu above one of the buttons.
+    func open(_ menu: NSMenu, at control: PlayerControl) {
+        guard let button = buttons[control] else { return }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: menu.size.height + 8 + button.bounds.height), in: button)
+    }
+
     func setGameControls(on: Bool) {
         buttons[.gameControls]?.show(symbol: on ? "gamecontroller.fill" : "gamecontroller",
-                                     label: on ? "Game Controls On: keys play" : "Game Controls Off: keys type")
+                                     label: on ? "Game Controls: on, keys play" : "Game Controls: off, keys type")
         buttons[.gameControls]?.contentTintColor = on ? .controlAccentColor : nil
     }
 }

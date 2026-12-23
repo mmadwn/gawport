@@ -1,19 +1,33 @@
+import Foundation
 import NemuCore
 import NemuInput
 
-/// Records what reaches the guest.
+/// Records what reaches the guest, and runs timers by hand.
+@MainActor
 private final class Guest {
     var touches: [(x: Int, y: Int, down: Bool, finger: Int32)] = []
     var keys: [String] = []
     let input: PlayerInput
 
-    init(_ geometry: DisplayGeometry = DisplayGeometry(panel: PixelSize(720, 1600)), controls: Bool = false) {
-        var keymap = Keymap()
-        keymap.isOn = controls
+    var ticks: [() -> Void] = []
+    var actions: [PlayerInput.Action] = []
+
+    init(_ geometry: DisplayGeometry = DisplayGeometry(panel: PixelSize(720, 1600)), controls: Bool = false,
+         _ custom: [Keymap.Control]? = nil) {
+        var keymap = custom.map { Keymap(controls: $0) } ?? Keymap()
+        keymap.isOn = controls || custom != nil
         input = PlayerInput(geometry: geometry, keymap: keymap)
         input.onTouch = { [unowned self] in touches.append(($0, $1, $2, $3)) }
         input.onKey = { [unowned self] in keys.append(($1 ? "+" : "-") + String($0)) }
+        input.onAction = { [unowned self] in actions.append($0) }
+        input.every = { [unowned self] _, run in
+            ticks.append(run)
+            return { [unowned self] in ticks.removeAll() }
+        }
     }
+
+    /// Upright picture points of the touches so far, on an unrotated panel.
+    var points: [String] { touches.map { "\($0.x),\($0.y)\($0.down ? "" : " up")" } }
 
     func press(_ keyCode: UInt16, _ name: String, _ typed: Character? = nil) {
         _ = input.keyDown(keyCode, name: name, typed: typed ?? name.first)
@@ -22,6 +36,7 @@ private final class Guest {
 }
 
 /// Finding M6: letting go of the mouse outside the picture left the finger down.
+@MainActor
 func testPointer() {
     let g = Guest()
     g.input.pointerDown((0.5, 0.5))
@@ -39,6 +54,7 @@ func testPointer() {
     expect(g.touches.last?.down == false && g.keys == ["+30", "-30"], "losing the window lets go of everything")
 }
 
+@MainActor
 func testTyping() {
     let g = Guest()
     g.press(0, "a", "a")
@@ -65,15 +81,15 @@ func testTyping() {
     }
 }
 
+@MainActor
 func testGameControls() {
     let g = Guest(controls: true)
     _ = g.input.keyDown(13, name: "w", typed: "w")
-    expect(g.keys.isEmpty && g.touches.last.map { $0.x == 72 && $0.y == 1098 && $0.down } == true,
-           "W pushes the stick up: \(g.touches)")
+    expect(g.keys.isEmpty && g.points == ["72,1152", "72,1098"], "W presses the stick, then pushes it up: \(g.points)")
     _ = g.input.keyDown(2, name: "d", typed: "d")
     g.input.keyUp(13)
     g.input.keyUp(2)
-    expect(g.touches.map(\.down) == [true, true, true, false], "the stick follows both keys, then lets go")
+    expect(g.touches.map(\.down) == [true, true, true, true, false], "the stick follows both keys, then lets go")
 
     g.touches = []
     g.input.isTyping = true
@@ -90,4 +106,112 @@ func testGameControls() {
     _ = g.input.keyDown(38, name: "j", typed: "j")
     g.input.keymap.isOn = false
     expect(g.touches.map(\.down) == [true, false], "switching controls off lifts held buttons")
+}
+
+@MainActor
+func testOtherControls() {
+    // Auto-tap: down, up, down... for as long as the key is held.
+    let tap = Guest(DisplayGeometry(panel: PixelSize(1000, 1000)), [.init(.button, keys: ["j", "pad.a"], x: 0.5, y: 0.5, tapsPerSecond: 10)])
+    _ = tap.input.trigger("j", down: true)
+    for _ in 0..<3 { tap.ticks.forEach { $0() } }
+    expect(tap.touches.map(\.down) == [true, false, true, false], "a held key taps over and over")
+    _ = tap.input.trigger("j", down: false)
+    expect(tap.ticks.isEmpty && tap.touches.last?.down == false, "letting go stops it with the finger up")
+    tap.touches = []
+    tap.input.gamepadButton("a", down: true)
+    _ = tap.input.trigger("j", down: true)
+    tap.input.gamepadButton("a", down: false)
+    expect(tap.touches.count == 1, "two keys on one control are one finger")
+
+    // Aimed skill: hold, point, let go.
+    let cast = Guest(DisplayGeometry(panel: PixelSize(1000, 1000)), [.init(.skill, keys: ["q"], x: 0.8, y: 0.8, radius: 0.1)])
+    cast.input.pointerMoved((0.5, 0.0))
+    _ = cast.input.trigger("q", down: true)
+    cast.input.pointerMoved((0.5 + 1.0 / 6, 0.5))
+    _ = cast.input.trigger("q", down: false)
+    expect(cast.points == ["800,800", "800,700", "850,800", "850,800 up"],
+           "a skill is aimed from the middle of the picture to the pointer: \(cast.points)")
+
+    // Camera: the pointer is locked and the mouse drags the view.
+    let shoot = Guest(DisplayGeometry(panel: PixelSize(1000, 1000)), [
+        .init(.aim, keys: ["`"], x: 0.5, y: 0.5, radius: 0.1), .init(.button, keys: ["mouse.left"], x: 0.9, y: 0.9),
+    ])
+    var locked: [Bool] = []
+    shoot.input.onAimChange = { locked.append($0) }
+    shoot.input.look(dx: 0.05, dy: 0)
+    expect(shoot.touches.isEmpty, "the view only turns while the pointer is locked")
+    _ = shoot.input.trigger("`", down: true)
+    _ = shoot.input.trigger("`", down: false)
+    shoot.input.look(dx: 0.06, dy: 0)
+    shoot.input.look(dx: 0.06, dy: 0)
+    shoot.input.look(dx: 0.01, dy: 0.02)
+    expect(shoot.points == ["500,500", "560,500", "620,500", "620,500 up", "500,500", "510,520"],
+           "at the edge of its room the drag starts over in the middle: \(shoot.points)")
+    shoot.touches = []
+    shoot.input.pointerDown((0.1, 0.1))
+    shoot.input.pointerUp()
+    expect(shoot.points == ["900,900", "900,900 up"], "a click fires instead of touching the pointer's place")
+    shoot.input.releaseAll()
+    expect(locked == [true, false] && !shoot.input.isAiming, "losing the window gives the pointer back")
+}
+
+@MainActor
+func testGamepadAndScroll() {
+    let g = Guest(DisplayGeometry(panel: PixelSize(1000, 1000)), [
+        .init(.stick, keys: ["w", "a", "s", "d"], x: 0.2, y: 0.8, radius: 0.1), .init(.aim, keys: ["`"], x: 0.6, y: 0.5, radius: 0.2),
+    ])
+    g.input.gamepadSticks(left: (0.05, 0.05), right: (0, 0))
+    expect(g.touches.isEmpty, "a stick at rest is not exactly zero")
+    g.input.gamepadSticks(left: (0.5, 0), right: (0, 0))
+    expect(g.points == ["200,800", "250,800"], "half a push is half the way: \(g.points)")
+    g.input.gamepadSticks(left: (0, 0), right: (1, 0))
+    g.touches = []
+    g.ticks.forEach { $0() }
+    g.ticks.forEach { $0() }
+    expect(g.points == ["600,500", "612,500", "624,500"], "the right stick keeps turning the view: \(g.points)")
+    g.input.gamepadSticks(left: (0, 0), right: (0, 0))
+    expect(g.ticks.isEmpty && g.touches.last?.down == false, "and stops with it")
+
+    let menu = Guest()
+    menu.input.gamepadButton("b", down: true)
+    menu.input.gamepadButton("b", down: false)
+    expect(menu.keys == ["+158", "-158"], "without controls, B goes back")
+
+    let list = Guest(DisplayGeometry(panel: PixelSize(1000, 1000)))
+    list.input.scroll(dx: 0, dy: -0.1, at: (0.5, 0.5))
+    list.input.scroll(dx: 0, dy: -0.1, at: (0.5, 0.5))
+    list.ticks.last?()
+    expect(list.points == ["500,500", "500,400", "500,300", "500,300 up"], "scrolling is a swipe: \(list.points)")
+}
+
+@MainActor
+func testMacro() async {
+    let g = Guest(controls: true)
+    let recorder = MacroRecorder()
+    g.input.onAction = { recorder.add($0) }
+    g.input.pointerDown((0.25, 0.5))
+    g.input.pointerUp()
+    g.press(0, "x", "x")
+    let macro = recorder.finish()
+    expect(macro.steps.map(\.action) == [.touch(x: 0.25, y: 0.5, down: true, finger: 1), .touch(x: 0.25, y: 0.5, down: false, finger: 1),
+                                         .key(45, down: true), .key(45, down: false)], "a macro records touches and keys")
+
+    // Played on a landscape game it lands on the same part of the picture.
+    let other = Guest(DisplayGeometry(panel: PixelSize(720, 1600), rotation: 1))
+    await macro.play(times: 2, speed: 100) { other.input.perform($0) }
+    expect(other.touches.count == 4 && other.touches[0].x == 360 && other.touches[0].y == 400, "it fits another screen")
+    expect(other.actions.isEmpty, "what is played back is not recorded or mirrored again")
+
+    let half = Macro(steps: [.init(at: 0, action: .touch(x: 0.5, y: 0.5, down: true, finger: 1)),
+                             .init(at: 0, action: .key(30, down: true)),
+                             .init(at: 60, action: .key(30, down: false))], duration: 60)
+    let stopped = Guest()
+    let playing = Task { await half.play { stopped.input.perform($0) } }
+    try? await Task.sleep(for: .milliseconds(80))
+    playing.cancel()
+    await playing.value
+    expect(stopped.touches.map(\.down) == [true, false] && stopped.keys == ["+30", "-30"],
+           "stopping halfway lets go of everything: \(stopped.keys)")
+    let data = (try? JSONEncoder().encode(macro)) ?? Data()
+    expect((try? JSONDecoder().decode(Macro.self, from: data)) == macro, "a macro survives a round trip")
 }

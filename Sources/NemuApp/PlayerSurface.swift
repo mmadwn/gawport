@@ -1,6 +1,7 @@
 import AppKit
 import NemuCore
 import NemuInput
+import SwiftUI
 
 /// The picture area of a player: shows frames and passes on mouse and keyboard.
 final class PlayerSurface: NSView {
@@ -9,19 +10,20 @@ final class PlayerSurface: NSView {
     var onToggleFullscreen: (() -> Void)?
     var onMouseActivity: (() -> Void)?
     var onResize: (() -> Void)?
-    var onKeymapEdited: (() -> Void)?
+    var onControlsEdited: (() -> Void)?
     /// ⌘V: the owner moves the Mac's clipboard over before pasting.
     var onPaste: (() -> Void)?
 
-    private let overlay: KeymapOverlay
     private let message = NSTextField(labelWithString: "")
+    private var draft: KeymapDraft?
+    private var editor: NSView?
 
     var geometry: DisplayGeometry {
         didSet {
             renderer.geometry = geometry
             input.releaseAll()
             input.geometry = geometry
-            layoutOverlay()
+            editor?.frame = picture
         }
     }
 
@@ -29,7 +31,6 @@ final class PlayerSurface: NSView {
         self.geometry = geometry
         renderer = FrameRenderer(geometry: geometry)
         input = PlayerInput(geometry: geometry, keymap: keymap)
-        overlay = KeymapOverlay(keymap: keymap)
         super.init(frame: .zero)
         wantsLayer = true
         layer = renderer.layer
@@ -44,12 +45,11 @@ final class PlayerSurface: NSView {
             message.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
         renderer.onFirstFrame = { [weak self] in self?.message.isHidden = true }
-        overlay.autoresizingMask = []
-        overlay.onChange = { [weak self] in
-            guard let self else { return }
-            self.input.keymap = self.overlay.keymap
+        input.onAimChange = { isAiming in
+            // The pointer stays put and out of sight while the mouse turns the view.
+            CGAssociateMouseAndMouseCursorPosition(isAiming ? 0 : 1)
+            isAiming ? NSCursor.hide() : NSCursor.unhide()
         }
-        addSubview(overlay)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -70,8 +70,6 @@ final class PlayerSurface: NSView {
 
     private var picture: CGRect { FrameRenderer.picture(geometry.upright, in: bounds.size) }
 
-    private func layoutOverlay() { overlay.frame = picture }
-
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         resized()
@@ -90,7 +88,7 @@ final class PlayerSurface: NSView {
     private func resized() {
         guard let window else { return }
         renderer.resize(bounds.size, scale: window.backingScaleFactor)
-        layoutOverlay()
+        editor?.frame = picture
         onResize?()
     }
 
@@ -108,43 +106,57 @@ final class PlayerSurface: NSView {
                                        owner: self, userInfo: nil))
     }
 
-    override func mouseMoved(with event: NSEvent) { onMouseActivity?() }
+    override func mouseMoved(with event: NSEvent) { moved(event) }
+    override func mouseDragged(with event: NSEvent) { moved(event) }
+    override func rightMouseDragged(with event: NSEvent) { moved(event) }
+
+    private func moved(_ event: NSEvent) {
+        if input.isAiming {
+            input.look(dx: Double(event.deltaX / picture.width), dy: Double(event.deltaY / picture.height))
+        } else {
+            input.pointerMoved(point(event))
+            if event.type == .mouseMoved { onMouseActivity?() }
+        }
+    }
 
     override func mouseDown(with event: NSEvent) {
         let p = point(event)
-        guard (0...1).contains(p.x), (0...1).contains(p.y) else { return }
+        guard input.isAiming || (0...1).contains(p.x) && (0...1).contains(p.y) else { return }
         input.pointerDown(p)
     }
 
-    override func mouseDragged(with event: NSEvent) { input.pointerMoved(point(event)) }
     override func mouseUp(with event: NSEvent) { input.pointerUp() }
-
-    override func rightMouseDown(with event: NSEvent) {
-        if !input.mouseButton("right", down: true) { super.rightMouseDown(with: event) }
-    }
-
-    override func rightMouseUp(with event: NSEvent) {
-        if !input.mouseButton("right", down: false) { super.rightMouseUp(with: event) }
-    }
-
+    override func rightMouseDown(with event: NSEvent) { otherMouse(event, down: true) }
+    override func rightMouseUp(with event: NSEvent) { otherMouse(event, down: false) }
     override func otherMouseDown(with event: NSEvent) { otherMouse(event, down: true) }
     override func otherMouseUp(with event: NSEvent) { otherMouse(event, down: false) }
 
     private func otherMouse(_ event: NSEvent, down: Bool) {
-        guard let name = Keymap.mouseButtonName(event.buttonNumber) else { return }
-        _ = input.mouseButton(name, down: down)
+        guard let name = Keymap.mouseButton(event.buttonNumber) else { return }
+        // Without a control, the second button is Android's Back.
+        if !input.trigger(name, down: down), name == "mouse.right", draft == nil {
+            input.perform(.key(GuestKey.back, down: down))
+        }
     }
 
     private var turningWheel = Set<String>()
 
     override func scrollWheel(with event: NSEvent) {
-        let name = event.scrollingDeltaY > 0 ? "scrollUp" : "scrollDown"
-        guard !turningWheel.contains(name), input.mouseButton(name, down: true) else { return }
-        turningWheel.insert(name)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
-            _ = self?.input.mouseButton(name, down: false)
-            self?.turningWheel.remove(name)
+        guard draft == nil, event.scrollingDeltaX != 0 || event.scrollingDeltaY != 0 else { return }
+        let name = event.scrollingDeltaY > 0 ? "mouse.scrollUp" : "mouse.scrollDown"
+        if input.isMapped(name) {
+            guard turningWheel.insert(name).inserted, input.trigger(name, down: true) else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
+                _ = self?.input.trigger(name, down: false)
+                self?.turningWheel.remove(name)
+            }
+            return
         }
+        // Android flings on its own once the finger is lifted.
+        guard event.momentumPhase.isEmpty else { return }
+        let step = event.hasPreciseScrollingDeltas ? 1.0 : 24.0
+        input.scroll(dx: Double(event.scrollingDeltaX) * step / picture.width,
+                     dy: Double(event.scrollingDeltaY) * step / picture.height, at: point(event))
     }
 
     // MARK: Keyboard
@@ -156,7 +168,7 @@ final class PlayerSurface: NSView {
         }
         // Menus and window shortcuts had their turn; ⌘ never reaches the guest.
         guard !event.modifierFlags.contains(.command) else { return super.keyDown(with: event) }
-        guard !event.isARepeat else { return }
+        guard !event.isARepeat, draft == nil else { return }
         let plain = event.modifierFlags.isDisjoint(with: [.control, .option])
         let typed = plain ? event.characters : event.charactersIgnoringModifiers
         if !input.keyDown(event.keyCode, name: Keymap.keyName(for: event), typed: typed?.first) {
@@ -167,10 +179,19 @@ final class PlayerSurface: NSView {
     override func keyUp(with event: NSEvent) { input.keyUp(event.keyCode) }
 
     override func flagsChanged(with event: NSEvent) {
-        let flags = event.modifierFlags
-        input.modifier(GuestKey.shift, name: "shift", down: flags.contains(.shift))
-        input.modifier(GuestKey.control, name: "ctrl", down: flags.contains(.control))
-        input.modifier(GuestKey.alt, name: "alt", down: flags.contains(.option))
+        guard draft == nil else { return }
+        let names = Keymap.modifierNames(event.modifierFlags)
+        for (code, name) in [(GuestKey.shift, "shift"), (GuestKey.control, "ctrl"), (GuestKey.alt, "alt")] {
+            input.modifier(code, name: name, down: names.contains(name))
+        }
+    }
+
+    func gamepadButton(_ name: String, down: Bool) {
+        if draft?.binding != nil {
+            if down { draft?.bind("pad." + name) }
+        } else if draft == nil {
+            input.gamepadButton(name, down: down)
+        }
     }
 
     @objc func copy(_ sender: Any?) { input.shortcut("c") }
@@ -178,10 +199,26 @@ final class PlayerSurface: NSView {
     @objc func paste(_ sender: Any?) { onPaste?() }
     @objc override func selectAll(_ sender: Any?) { input.shortcut("a") }
 
-    func toggleKeymapEditor() {
-        overlay.keymap = input.keymap
-        overlay.isHidden.toggle()
-        if overlay.isHidden { onKeymapEdited?() }
-        window?.makeFirstResponder(self)
+    // MARK: Controls editor
+
+    var isEditingControls: Bool { draft != nil }
+
+    func toggleControlsEditor() {
+        if let draft {
+            editor?.removeFromSuperview()
+            editor = nil
+            self.draft = nil
+            input.keymap = draft.keymap
+            onControlsEdited?()
+            window?.makeFirstResponder(self)
+        } else {
+            input.releaseAll()
+            let draft = KeymapDraft(input.keymap)
+            let view = NSHostingView(rootView: KeymapEditor(draft: draft) { [weak self] in self?.toggleControlsEditor() })
+            view.sizingOptions = []
+            view.frame = picture
+            addSubview(view)
+            (self.draft, editor) = (draft, view)
+        }
     }
 }

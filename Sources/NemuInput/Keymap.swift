@@ -1,125 +1,163 @@
 import Foundation
 import NemuCore
 
-/// Keyboard/mouse-to-touch mapping for games that only accept touches.
-/// Coordinates are normalized to the guest display with a top-left origin.
-public struct Keymap: Codable, Equatable {
-    public struct Stick: Codable, Equatable {
-        public var x: Double
-        public var y: Double
-        public var radius: Double
-        public var up: String
-        public var down: String
-        public var left: String
-        public var right: String
-
-        public init(x: Double = 0.10, y: Double = 0.72, radius: Double = 0.075,
-                    up: String = "w", down: String = "s", left: String = "a", right: String = "d") {
-            self.x = x
-            self.y = y
-            self.radius = radius
-            self.up = up
-            self.down = down
-            self.left = left
-            self.right = right
+/// Keyboard, mouse and gamepad controls for games that only take touches.
+/// Positions are fractions of the upright picture, origin top left; radii are
+/// fractions of its short side.
+public struct Keymap: Codable, Equatable, Sendable {
+    public struct Control: Codable, Equatable, Identifiable, Sendable {
+        public enum Kind: String, Codable, CaseIterable, Sendable {
+            /// Touches its spot while a key is held, or taps it over and over.
+            case button
+            /// Drags its spot in the direction of four keys.
+            case stick
+            /// Touches its spot and drags it towards the pointer until the key
+            /// is let go, for skills that are aimed and then cast.
+            case skill
+            /// Locks the pointer; moving the mouse drags the view.
+            case aim
         }
 
-        public init(from decoder: Decoder) throws {
-            let c = try decoder.container(keyedBy: CodingKeys.self)
-            self.init(
-                x: try c.decodeIfPresent(Double.self, forKey: .x) ?? 0.10,
-                y: try c.decodeIfPresent(Double.self, forKey: .y) ?? 0.72,
-                radius: try c.decodeIfPresent(Double.self, forKey: .radius) ?? 0.075,
-                up: try c.decodeIfPresent(String.self, forKey: .up) ?? "w",
-                down: try c.decodeIfPresent(String.self, forKey: .down) ?? "s",
-                left: try c.decodeIfPresent(String.self, forKey: .left) ?? "a",
-                right: try c.decodeIfPresent(String.self, forKey: .right) ?? "d"
-            )
-        }
-    }
-
-    public struct Button: Codable, Equatable {
+        public var id = UUID()
+        public var kind: Kind
         public var label: String
-        public var key: String
+        /// Any of these triggers it. A stick has up, left, down, right instead.
+        public var keys: [String]
         public var x: Double
         public var y: Double
         public var radius: Double
+        /// Taps per second while a button's key is held. 0 holds the finger down.
+        public var tapsPerSecond: Double
+        /// How far an aim control turns for the same mouse movement.
+        public var sensitivity: Double
 
-        public init(label: String, key: String, x: Double, y: Double, radius: Double = 0.05) {
-            self.label = label
-            self.key = key
-            self.x = x
-            self.y = y
-            self.radius = radius
+        public init(_ kind: Kind, label: String = "", keys: [String], x: Double, y: Double, radius: Double = 0.05,
+                    tapsPerSecond: Double = 0, sensitivity: Double = 1) {
+            (self.kind, self.label, self.keys) = (kind, label, keys)
+            (self.x, self.y, self.radius) = (x, y, radius)
+            (self.tapsPerSecond, self.sensitivity) = (tapsPerSecond, sensitivity)
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case kind, label, keys, x, y, radius, tapsPerSecond, sensitivity
         }
 
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
-            let label = try c.decodeIfPresent(String.self, forKey: .label) ?? "?"
-            self.init(
-                label: label,
-                key: try c.decodeIfPresent(String.self, forKey: .key) ?? label.lowercased(),
-                x: try c.decodeIfPresent(Double.self, forKey: .x) ?? 0.5,
-                y: try c.decodeIfPresent(Double.self, forKey: .y) ?? 0.5,
-                radius: try c.decodeIfPresent(Double.self, forKey: .radius) ?? 0.05
-            )
+            func number(_ key: CodingKeys, _ fallback: Double, _ range: ClosedRange<Double>) throws -> Double {
+                let value = try c.decodeIfPresent(Double.self, forKey: key) ?? fallback
+                return min(max(value, range.lowerBound), range.upperBound)
+            }
+            // Files come from other people too, so numbers are kept in range.
+            self.init(try c.decode(Kind.self, forKey: .kind),
+                      label: try c.decodeIfPresent(String.self, forKey: .label) ?? "",
+                      keys: try c.decodeIfPresent([String].self, forKey: .keys) ?? [],
+                      x: try number(.x, 0.5, 0...1), y: try number(.y, 0.5, 0...1),
+                      radius: try number(.radius, 0.05, 0.01...0.5),
+                      tapsPerSecond: try number(.tapsPerSecond, 0, 0...50),
+                      sensitivity: try number(.sensitivity, 1, 0.1...10))
+            if kind == .stick, keys.count != 4 { keys = ["w", "a", "s", "d"] }
+        }
+
+        public static func == (a: Control, b: Control) -> Bool {
+            (a.kind, a.label, a.keys) == (b.kind, b.label, b.keys)
+                && (a.x, a.y, a.radius, a.tapsPerSecond, a.sensitivity) == (b.x, b.y, b.radius, b.tapsPerSecond, b.sensitivity)
         }
     }
 
     /// Whether keys play instead of type.
     public var isOn = true
-    public var stick: Stick?
-    public var buttons: [Button]
-    /// Mouse button or wheel direction -> key used by stick/buttons, e.g. "right": "j".
-    public var mouse: [String: String]
+    public var controls: [Control]
 
-    public init(stick: Stick? = Stick(), buttons: [Button] = [
-        Button(label: "Attack", key: "j", x: 0.88, y: 0.30, radius: 0.05),
-        Button(label: "Jump", key: "space", x: 0.72, y: 0.20, radius: 0.045),
-    ], mouse: [String: String] = [:]) {
-        self.stick = stick
-        self.buttons = buttons
-        self.mouse = mouse
-    }
+    public static let standardControls = [
+        Control(.stick, keys: ["w", "a", "s", "d"], x: 0.10, y: 0.72, radius: 0.075),
+        Control(.button, label: "Attack", keys: ["j"], x: 0.88, y: 0.30),
+        Control(.button, label: "Jump", keys: ["space"], x: 0.72, y: 0.20, radius: 0.045),
+    ]
+
+    public init(controls: [Control] = standardControls) { self.controls = controls }
+
+    // MARK: Reading older files
+
+    private enum CodingKeys: String, CodingKey { case isOn, controls }
+    private enum OldKeys: String, CodingKey { case stick, buttons, mouse }
+    private struct OldStick: Decodable { var x, y, radius: Double?; var up, down, left, right: String? }
+    private struct OldButton: Decodable { var label, key: String?; var x, y, radius: Double? }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.isOn = try c.decodeIfPresent(Bool.self, forKey: .isOn) ?? true
-        self.stick = try c.decodeIfPresent(Stick.self, forKey: .stick)
-        self.buttons = try c.decodeIfPresent([Button].self, forKey: .buttons) ?? Keymap().buttons
-        self.mouse = try c.decodeIfPresent([String: String].self, forKey: .mouse) ?? [:]
-    }
-
-    public static func mouseButtonName(_ number: Int) -> String? {
-        [2: "middle", 3: "back", 4: "forward"][number]
-    }
-
-    public static func load(for avd: String) -> Keymap {
-        let url = NemuPaths.keymapFile(avd)
-        guard let data = try? Data(contentsOf: url),
-              let map = try? JSONDecoder().decode(Keymap.self, from: data) else {
-            // Until someone sets controls up, a keyboard is for typing.
-            var unset = Keymap()
-            unset.isOn = false
-            return unset
+        isOn = try c.decodeIfPresent(Bool.self, forKey: .isOn) ?? true
+        if let controls = try c.decodeIfPresent([Control].self, forKey: .controls) {
+            self.controls = controls
+            return
         }
-        return map
+        // Until 2026-12 a map had one stick, plain buttons, and mouse buttons
+        // that stood in for a button's key.
+        let old = try decoder.container(keyedBy: OldKeys.self)
+        controls = []
+        if let s = try old.decodeIfPresent(OldStick.self, forKey: .stick) {
+            controls.append(Control(.stick, keys: [s.up ?? "w", s.left ?? "a", s.down ?? "s", s.right ?? "d"],
+                                    x: s.x ?? 0.10, y: s.y ?? 0.72, radius: s.radius ?? 0.075))
+        }
+        guard let buttons = try old.decodeIfPresent([OldButton].self, forKey: .buttons) else {
+            controls += Self.standardControls.filter { $0.kind == .button }
+            return
+        }
+        let mouse = try old.decodeIfPresent([String: String].self, forKey: .mouse) ?? [:]
+        for b in buttons {
+            let label = b.label ?? "Button", key = b.key ?? label.lowercased()
+            controls.append(Control(.button, label: label,
+                                    keys: [key] + mouse.filter { $0.value == key }.map { "mouse." + $0.key }.sorted(),
+                                    x: b.x ?? 0.5, y: b.y ?? 0.5, radius: b.radius ?? 0.05))
+        }
     }
 
-    public func save(for avd: String) {
-        let url = NemuPaths.keymapFile(avd)
-        try? FileManager.default.createDirectory(
-            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    // MARK: Files
+
+    /// The controls of an app, else the ones this instance had before controls
+    /// were kept per app, else the standard ones, switched off.
+    public static func load(app: String?, avd: String) -> Keymap {
+        let files = [app.map(file(app:)), NemuPaths.keymapFile(avd)].compactMap { $0 }
+        if let saved = files.lazy.compactMap({ try? read($0) }).first { return saved }
+        var unset = Keymap()
+        unset.isOn = false
+        return unset
+    }
+
+    /// Controls belong to the game, so every instance shares them.
+    public func save(app: String?, avd: String) throws {
+        try write(to: app.map(Self.file(app:)) ?? NemuPaths.keymapFile(avd))
+    }
+
+    private static func file(app: String) -> URL {
+        NemuPaths.keymaps.appendingPathComponent("apps/\(app).json")
+    }
+
+    public static func read(_ file: URL) throws -> Keymap {
+        try JSONDecoder().decode(Keymap.self, from: Data(contentsOf: file))
+    }
+
+    public func write(to file: URL) throws {
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        guard let data = try? encoder.encode(self) else { return }
-        do {
-            try data.write(to: url)
-            if ProcessInfo.processInfo.environment["NEMU_INPUT_DEBUG"] != nil {
-                FileHandle.standardError.write(("keymap saved \(url.path)\n").data(using: .utf8)!)
-            }
-        } catch {
-            FileHandle.standardError.write(("keymap save failed \(error)\n").data(using: .utf8)!)
-        }
+        try encoder.encode(self).write(to: file, options: .atomic)
+    }
+
+    // MARK: Names
+
+    public static func mouseButton(_ number: Int) -> String? {
+        [0: "mouse.left", 1: "mouse.right", 2: "mouse.middle", 3: "mouse.back", 4: "mouse.forward"][number]
+    }
+
+    /// How a key is called on screen.
+    public static func displayName(_ key: String) -> String {
+        let names = ["space": "Space", "return": "↩", "tab": "⇥", "delete": "⌫", "esc": "Esc", "shift": "⇧",
+                     "ctrl": "⌃", "alt": "⌥", "up": "↑", "down": "↓", "left": "←", "right": "→",
+                     "mouse.left": "Left Click", "mouse.right": "Right Click", "mouse.middle": "Middle Click",
+                     "mouse.back": "Mouse Back", "mouse.forward": "Mouse Forward",
+                     "mouse.scrollUp": "Scroll Up", "mouse.scrollDown": "Scroll Down"]
+        if let name = names[key] { return name }
+        return key.hasPrefix("pad.") ? "Pad " + key.dropFirst(4).uppercased() : key.uppercased()
     }
 }

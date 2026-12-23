@@ -53,7 +53,7 @@ private struct NemuCommands: Commands {
             Button("Empty Nemu Items from Trash…") { model.confirmation = .emptyTrash }
         }
         CommandGroup(before: .toolbar) {
-            Button("Edit Game Controls") { model.keyPlayer?.toggleKeymapEditor() }.keyboardShortcut("k")
+            Button("Edit Game Controls") { model.keyPlayer?.toggleControlsEditor() }.keyboardShortcut("k")
             Button("Toggle Player Full Screen") {
                 (model.keyPlayer ?? model.players.values.first)?.toggleFullscreen()
             }

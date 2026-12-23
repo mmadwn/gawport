@@ -56,6 +56,14 @@ public struct Adb: Sendable {
         return size.map { ($0, rotation) }
     }
 
+    /// The package whose activity is in front.
+    public func frontApp() -> String? {
+        guard let out = try? shell("dumpsys activity activities | grep -m1 topResumedActivity", timeout: Self.probeTimeout)
+        else { return nil }
+        // topResumedActivity=ActivityRecord{25412432 u0 com.example/.MainActivity t31}
+        return out.split(separator: " ").first { $0.contains("/") }?.split(separator: "/").first.map(String.init)
+    }
+
     public func screenshotPNG() throws -> Data {
         try shellData("screencap -p", timeout: Self.probeTimeout)
     }
