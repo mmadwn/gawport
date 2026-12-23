@@ -27,6 +27,7 @@ public final class EmulatorLink {
     let client: Android_Emulation_Control_EmulatorControllerNIOClient
     private var stream: ServerStreamingCall<Android_Emulation_Control_ImageFormat, Android_Emulation_Control_Image>?
     private var input: ClientStreamingCall<Android_Emulation_Control_InputEvent, Google_Protobuf_Empty>?
+    private var audio: ServerStreamingCall<Android_Emulation_Control_AudioFormat, Android_Emulation_Control_AudioPacket>?
     private var clipboard: ServerStreamingCall<Google_Protobuf_Empty, Android_Emulation_Control_ClipData>?
 
     public init(_ access: Engine.GrpcAccess) {
@@ -143,6 +144,20 @@ public final class EmulatorLink {
         call.status.whenComplete { [weak self] _ in Task { @MainActor in self?.onDisconnect?() } }
     }
 
+    public nonisolated static let soundRate = 44_100
+
+    /// Hands over what the guest plays, as 16-bit stereo, on a background thread.
+    public func watchAudio(_ onSound: @escaping @Sendable (Data) -> Void) {
+        var format = Android_Emulation_Control_AudioFormat()
+        (format.samplingRate, format.channels, format.format) = (UInt64(Self.soundRate), .stereo, .audFmtS16)
+        audio = client.streamAudio(format) { onSound($0.audio) }
+    }
+
+    public func stopAudio() {
+        audio?.cancel(promise: nil)
+        audio = nil
+    }
+
     /// Waits until the engine has taken all input, for a program about to exit.
     public func finishInput() async {
         guard let input else { return }
@@ -155,6 +170,7 @@ public final class EmulatorLink {
         onDisconnect = nil
         stream?.cancel(promise: nil)
         clipboard?.cancel(promise: nil)
+        audio?.cancel(promise: nil)
         input?.sendEnd(promise: nil)
         let group = group
         channel.close().whenComplete { _ in group.shutdownGracefully { _ in } }

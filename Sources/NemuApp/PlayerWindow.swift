@@ -22,7 +22,8 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     private var closed = false
     /// The package in front, whose controls are in use.
     private var app: String?
-    private var recorder: MacroRecorder?
+    private var macro: MacroRecorder?
+    private var recorder: ScreenRecorder?
     private var playing: Task<Void, Never>?
     private var mirrors = false
     var otherPlayers: () -> [PlayerWindowController] = { [] }
@@ -115,6 +116,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
 
     private func detach() {
         guard !closed, link != nil else { return }
+        if recorder != nil { toggleRecording() }
         link?.shutdown()
         link = nil
         watcher?.stop()
@@ -126,9 +128,10 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     private func matchStreamToWindow() {
         resizeStream?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            guard let self, let link = self.link, self.isVisible else { return }
-            let view = self.surface.convertToBacking(self.surface.bounds).size
-            let size = self.surface.geometry.streamSize(filling: view.width, view.height)
+            guard let self, let link = self.link, self.isVisible || self.recorder != nil else { return }
+            let view = self.surface.convertToBacking(self.surface.bounds).size, geometry = self.surface.geometry
+            // A recording gets every pixel, whatever the size of the window.
+            let size = self.recorder == nil ? geometry.streamSize(filling: view.width, view.height) : geometry.panel
             guard size != self.stream else { return }
             self.stream = size
             let avd = self.instance.avdName, inbox = self.surface.renderer.inbox, stats = self.stats
@@ -293,6 +296,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
             let landscape = surface.geometry.upright.width < surface.geometry.upright.height
             onGuest { try Actions.rotate(instance, landscape: landscape) }
         case .screenshot: takeScreenshot()
+        case .record: toggleRecording()
         case .gameControls: chrome.open(controlsMenu(), at: .gameControls)
         case .fullscreen: toggleFullscreen()
         }
@@ -317,8 +321,8 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         menu.add("Edit Controls…  ⌘K") { [weak self] in self?.toggleControlsEditor() }
         if let pad = Gamepads.connected.first { menu.addNote("Gamepad: \(pad)") }
         menu.addItem(.separator())
-        if let recorder {
-            menu.add("Stop Recording Macro") { [weak self] in self?.finishMacro(recorder) }
+        if let macro {
+            menu.add("Stop Recording Macro") { [weak self] in self?.finishMacro(macro) }
         } else {
             menu.add("Record Macro") { [weak self] in self?.recordMacro() }
         }
@@ -340,18 +344,18 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
 
     /// Everything the user does here, for the macro and the mirrored players.
     private func acted(_ action: PlayerInput.Action) {
-        recorder?.add(action)
+        macro?.add(action)
         if mirrors { otherPlayers().forEach { $0.surface.input.perform(action) } }
     }
 
     private func recordMacro() {
         stopMacro()
-        recorder = MacroRecorder()
+        macro = MacroRecorder()
         flash("Recording. Stop it from the game controls menu.")
     }
 
     private func finishMacro(_ recorder: MacroRecorder) {
-        self.recorder = nil
+        self.macro = nil
         let macro = recorder.finish()
         guard !macro.steps.isEmpty else { return flash("Nothing was recorded") }
         guard let name = NSAlert.ask("Save Macro", "Name", text: app.map { $0 + " macro" } ?? "Macro") else { return }
@@ -388,6 +392,27 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
+    private func toggleRecording() {
+        if let recorder {
+            self.recorder = nil
+            chrome.setRecording(false)
+            matchStreamToWindow()
+            Task {
+                do {
+                    let file = try await recorder.finish(link)
+                    flash("Saved \(file.lastPathComponent)")
+                    NSWorkspace.shared.activateFileViewerSelecting([file])
+                } catch { flash("Recording failed: \(error.localizedDescription)") }
+            }
+        } else if let link {
+            do {
+                recorder = try ScreenRecorder(surface.geometry.upright, renderer: surface.renderer, link: link, name: instance.name)
+                chrome.setRecording(true)
+                matchStreamToWindow()
+            } catch { flash("Recording failed: \(error.localizedDescription)") }
+        }
+    }
+
     /// A short note over the picture.
     private func flash(_ text: String) {
         let label = NSTextField(labelWithString: " \(text) ")
@@ -421,7 +446,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
 
     /// Copying frames nobody sees costs the guest speed.
     func windowDidChangeOcclusionState(_ notification: Notification) {
-        if isVisible {
+        if isVisible || recorder != nil {
             matchStreamToWindow()
         } else {
             link?.pause()
@@ -440,6 +465,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        if recorder != nil { toggleRecording() }
         closed = true
         timer?.invalidate()
         stopMacro()

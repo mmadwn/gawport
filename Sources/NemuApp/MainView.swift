@@ -22,6 +22,10 @@ struct MainView: View {
                 NameForm(title: "Rename \(instance.name)", label: "Name", action: "Rename", text: instance.name) {
                     try model.rename(instance, to: $0)
                 }
+            case .clone(let instance):
+                NameForm(title: "Duplicate \(instance.name)", label: "Name", action: "Duplicate",
+                         note: "The copy has the same apps and accounts. Snapshots are not copied.",
+                         text: instance.name + " copy") { model.clone(instance, named: $0) }
             case .saveSnapshot(let instance):
                 NameForm(title: "Save a snapshot of \(instance.name)", label: "Snapshot name", action: "Save",
                          note: "Letters, digits, dots, dashes and underscores. You can boot from it later.") {
@@ -114,7 +118,13 @@ private struct Sidebar: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            if let record = model.deleted {
+            if model.isRestoring {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Restoring backup…")
+                }
+                .padding(10)
+            } else if let record = model.deleted {
                 HStack {
                     Text("Deleted \(record.instance.name)").lineLimit(1)
                     Spacer()

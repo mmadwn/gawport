@@ -23,6 +23,8 @@ public struct Instance: Codable, Identifiable, Sendable {
     public var usesMacMicrophone: Bool?
     /// Keeps `SharedFolder` in sync while the app runs.
     public var sharesFolder: Bool?
+    /// Shows the guest's notifications on the Mac while the app runs.
+    public var forwardsNotifications: Bool?
 
     public init(id: String, name: String, avdName: String, port: Int,
                 cores: Int, memoryMB: Int, width: Int, height: Int, dpi: Int,

@@ -30,7 +30,10 @@ struct DeviceTab: View {
                 Label(note.text, systemImage: note.isFailure ? "exclamationmark.triangle.fill" : "checkmark.circle")
                     .foregroundStyle(note.isFailure ? .red : .secondary)
             }
-            Section("Files") {
+            Section("Sharing") {
+                Toggle("Show notifications on this Mac", isOn: Binding { instance.forwardsNotifications == true } set: {
+                    model.setForwarding(instance, $0)
+                })
                 Toggle("Shared folder", isOn: Binding { instance.sharesFolder == true } set: { model.setSharing(instance, $0) })
                 if instance.sharesFolder == true {
                     LabeledContent("Android: “Nemu Shared”") {

@@ -69,7 +69,7 @@ final class ChromeButton: NSButton {
 }
 
 enum PlayerControl: Int, CaseIterable {
-    case back, home, recents, volumeDown, volumeUp, screenshot, power, rotate, gameControls, fullscreen
+    case back, home, recents, volumeDown, volumeUp, screenshot, record, power, rotate, gameControls, fullscreen
 
     var label: String {
         switch self {
@@ -79,6 +79,7 @@ enum PlayerControl: Int, CaseIterable {
         case .volumeDown: return "Volume Down"
         case .volumeUp: return "Volume Up"
         case .screenshot: return "Screenshot"
+        case .record: return "Record Screen"
         case .power: return "Power"
         case .rotate: return "Rotate"
         case .gameControls: return "Game Controls"
@@ -94,6 +95,7 @@ enum PlayerControl: Int, CaseIterable {
         case .volumeDown: return "speaker.minus"
         case .volumeUp: return "speaker.plus"
         case .screenshot: return "camera"
+        case .record: return "record.circle"
         case .power: return "power"
         case .rotate: return "rotate.right"
         case .gameControls: return "gamecontroller"
@@ -156,7 +158,7 @@ final class PlayerChrome: NSVisualEffectView {
 
         let nav = group([.back, .home, .recents])
         let sound = group([.volumeDown, .volumeUp])
-        let tools = group([.gameControls, .screenshot, .rotate, .power])
+        let tools = group([.gameControls, .screenshot, .record, .rotate, .power])
         let fullscreen = group([.fullscreen])
 
         // A portrait phone is narrow: rather than widen the window, the row
@@ -223,6 +225,12 @@ final class PlayerChrome: NSVisualEffectView {
         buttons[.fullscreen]?.show(
             symbol: active ? "arrow.down.right.and.arrow.up.left" : PlayerControl.fullscreen.symbol,
             label: active ? "Exit Fullscreen (Esc)" : PlayerControl.fullscreen.label)
+    }
+
+    func setRecording(_ isOn: Bool) {
+        buttons[.record]?.show(symbol: isOn ? "stop.circle.fill" : PlayerControl.record.symbol,
+                               label: isOn ? "Stop Recording" : PlayerControl.record.label)
+        buttons[.record]?.contentTintColor = isOn ? .systemRed : nil
     }
 
     /// Opens a menu above one of the buttons.

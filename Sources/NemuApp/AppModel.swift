@@ -48,13 +48,14 @@ final class AppModel: ObservableObject {
     }
 
     enum Sheet: Identifiable {
-        case create, hardware(Instance), rename(Instance), saveSnapshot(Instance)
+        case create, hardware(Instance), rename(Instance), clone(Instance), saveSnapshot(Instance)
 
         var id: String {
             switch self {
             case .create: return "create"
             case .hardware(let i): return "hardware\(i.id)"
             case .rename(let i): return "rename\(i.id)"
+            case .clone(let i): return "clone\(i.id)"
             case .saveSnapshot(let i): return "snapshot\(i.id)"
             }
         }
@@ -80,6 +81,7 @@ final class AppModel: ObservableObject {
     /// The outcome of the last operation, shown for a few seconds.
     @Published private(set) var results: [String: String] = [:]
     @Published private(set) var deleted: Engine.TrashRecord?
+    @Published private(set) var isRestoring = false
     @Published var problem: Problem?
     @Published var sheet: Sheet?
     @Published var confirmation: Confirmation?
@@ -87,6 +89,7 @@ final class AppModel: ObservableObject {
     private(set) var players: [String: PlayerWindowController] = [:]
     /// Instances that were told to give way.
     private var slowed = Set<String>()
+    private let relay = NotificationRelay()
     private var syncing = Set<String>()
     private var syncFailures = Set<String>()
     private var logs: [String: LogWindowController] = [:]
@@ -97,6 +100,10 @@ final class AppModel: ObservableObject {
     init() {
         list.onChange = { [weak self] in self?.objectWillChange.send() }
         list.reload()
+        relay.onOpen = { [weak self] id, package in
+            guard let self, let instance = instances.first(where: { $0.id == id }) else { return }
+            launch(package, on: instance)
+        }
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
@@ -140,7 +147,10 @@ final class AppModel: ObservableObject {
             // Publishing redraws the window, so only do it for news.
             if let seen, seen != live { live = seen }
             matchPriorities()
-            if turn % 5 == 0 { syncFolders() }
+            if turn % 5 == 0 {
+                syncFolders()
+                relayNotifications()
+            }
         }
     }
 
@@ -372,6 +382,63 @@ final class AppModel: ObservableObject {
                 }
                 syncing.remove(instance.id)
             }
+        }
+    }
+
+    func setForwarding(_ instance: Instance, _ isOn: Bool) {
+        relay.forget(instance)
+        guard isOn else { return change(instance) { $0.forwardsNotifications = false } }
+        Task {
+            guard await relay.allow() else {
+                problem = Problem(title: "macOS does not let Nemu show notifications",
+                                  message: "Allow it in System Settings › Notifications › Nemu, then switch this on again.")
+                return
+            }
+            change(instance) { $0.forwardsNotifications = true }
+        }
+    }
+
+    private func relayNotifications() {
+        for instance in instances where instance.forwardsNotifications == true {
+            guard let state = live[instance.id], state.isRunning, state.life.phase == .ready else {
+                relay.forget(instance)
+                continue
+            }
+            Task {
+                guard let now = try? await offMain({ try Actions.notifications(instance) }) else { return }
+                relay.update(instance, now)
+            }
+        }
+    }
+
+    func clone(_ instance: Instance, named name: String) {
+        perform("duplicating", on: instance, failure: "Could not duplicate \(instance.name)") { _ in
+            "created \(try Engine.clone(instance, named: name).name)"
+        }
+    }
+
+    func backUp(_ instance: Instance) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = Screenshots.fileName(instance.name, "nemubackup")
+        guard panel.runModal() == .OK, let file = panel.url else { return }
+        perform("backing up", on: instance, failure: "Could not back up \(instance.name)") { _ in
+            try Engine.backUp(instance, to: file)
+            return "backed up to \(file.lastPathComponent)"
+        }
+    }
+
+    func chooseBackupToRestore() {
+        let panel = NSOpenPanel()
+        panel.message = "Choose a Nemu backup. It becomes a new instance."
+        guard panel.runModal() == .OK, let file = panel.url else { return }
+        isRestoring = true
+        Task {
+            defer { isRestoring = false }
+            do {
+                let instance = try await offMain { try Engine.restoreBackup(file) }
+                list.reload()
+                selection = instance.id
+            } catch { problem = Problem(title: "Could not restore \(file.lastPathComponent)", message: error.localizedDescription) }
         }
     }
 

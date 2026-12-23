@@ -77,7 +77,7 @@ extension Engine {
         let id = String((avdIDsOnDisk().union(listed.compactMap { Int($0.id) }).max() ?? 0) + 1)
         var copy = original
         (copy.id, copy.name, copy.avdName) = (id, name, "nemu_\(id)")
-        (copy.createdAt, copy.lastPid, copy.sharesFolder) = (Date(), 0, nil)
+        (copy.createdAt, copy.lastPid, copy.sharesFolder, copy.forwardsNotifications) = (Date(), 0, nil, nil)
         copy.port = allocatePort(excluding: Set(listed.map(\.port)))
         do {
             try fill(copy.avdDir)

@@ -7,6 +7,10 @@ public struct GuestNotification: Equatable, Sendable {
     public let title: String
     public let text: String
 
+    public init(key: String, package: String, title: String, text: String) {
+        (self.key, self.package, self.title, self.text) = (key, package, title, text)
+    }
+
     /// Those that would make a phone sound: default importance and up. Quiet
     /// ones, like "keyboard configured", are left out.
     public static func parse(_ dump: String) -> [GuestNotification] {

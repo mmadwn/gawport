@@ -54,12 +54,16 @@ public enum Screenshots {
         let folder = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Pictures/Nemu Screenshots")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appendingPathComponent(fileName(name, "png"))
+        try png.write(to: url)
+        return url
+    }
+
+    /// "Pixel-20261223-101500.png"
+    public static func fileName(_ name: String, _ type: String) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd-HHmmss"
-        let file = "\(name.replacingOccurrences(of: "/", with: "-"))-\(formatter.string(from: Date())).png"
-        let url = folder.appendingPathComponent(file)
-        try png.write(to: url)
-        return url
+        return "\(name.replacingOccurrences(of: "/", with: "-"))-\(formatter.string(from: Date())).\(type)"
     }
 }
