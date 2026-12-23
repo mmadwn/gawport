@@ -12,6 +12,8 @@ private final class Player {
 
     init(_ id: Int) {
         NSApplication.shared.setActivationPolicy(.prohibited)
+        // What an earlier test made in its editor.
+        try? FileManager.default.removeItem(at: GawportPaths.keymapFile("gawport_\(id)"))
         controller = PlayerWindowController(instance: Instance(
             id: String(id), name: "Player \(id)", avdName: "gawport_\(id)", port: 5670 + 2 * id, cores: 2, memoryMB: 2048,
             width: 720, height: 1600, dpi: 320, systemImage: "", device: "", createdAt: Date(), lastPid: 0))
@@ -271,7 +273,6 @@ func testMenusOpenUpwards() {
 func testKeysPlayOrType() {
     let player = Player(1), controller = player.controller
     let file = GawportPaths.keymapFile("gawport_1")
-    defer { try? FileManager.default.removeItem(at: file) }
     func edit(_ change: (KeymapDraft) -> Void = { _ in }) {
         controller.toggleControlsEditor()
         player.surface.draft.map(change)
@@ -392,8 +393,7 @@ func testSettingsNeverCoverTheBar() {
 /// Whoever knows the keys can have the whole picture. They still have to work.
 @MainActor
 func testHiddenKeysStillPlay() {
-    let player = Player(1), surface = player.surface, file = GawportPaths.keymapFile("gawport_1")
-    defer { try? FileManager.default.removeItem(at: file) }
+    let player = Player(1), surface = player.surface
     expect(!player.has("Show Keys on the Game"), "without controls there is nothing to show")
     player.controller.toggleControlsEditor()
     surface.draft?.add(.button)
