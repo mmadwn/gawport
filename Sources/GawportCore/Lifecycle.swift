@@ -85,8 +85,7 @@ public struct LifecycleSnapshot: Codable, Equatable, Sendable {
     public var milestones: BootMilestones
     public var failure: LaunchFailure?
     public var updatedAt: Date
-    /// The last stop saved no state to go on from, so the next boot, or this
-    /// one, is a cold one.
+    /// This boot is a cold one, because the run before it saved no state.
     public var lostState: Bool?
 
     public init(avd: String, phase: InstancePhase, milestones: BootMilestones,
@@ -103,20 +102,24 @@ public struct LifecycleSnapshot: Codable, Equatable, Sendable {
         let base = milestones.spawnedAt ?? updatedAt
         let elapsed = now.timeIntervalSince(base)
         func seconds(_ s: Double) -> String { String(format: "%.1f s", s) }
-        let reason = lostState == true ? " · " + tr("cold boot: the last state was not saved") : ""
+        // In place of the times: the line has little room.
+        if lostState == true, [.spawning, .booting, .ready].contains(phase) {
+            let reason = tr("cold boot: last state not saved")
+            return phase == .ready ? tr("ready") + " · " + reason : reason
+        }
         switch phase {
         case .spawning:
-            return tr("starting… \(seconds(elapsed))") + reason
+            return tr("starting… \(seconds(elapsed))")
         case .booting:
             if let g = milestones.seconds(from: milestones.spawnedAt, to: milestones.grpcReadyAt) {
-                return tr("booting · engine ready after \(seconds(g))") + reason
+                return tr("booting · engine ready after \(seconds(g))")
             }
-            return tr("booting… \(seconds(elapsed))") + reason
+            return tr("booting… \(seconds(elapsed))")
         case .ready:
             if let b = milestones.seconds(from: milestones.spawnedAt, to: milestones.bootCompletedAt) {
-                return tr("ready · booted in \(seconds(b))") + reason
+                return tr("ready · booted in \(seconds(b))")
             }
-            return tr("ready") + reason
+            return tr("ready")
         case .stopping:
             return tr("stopping…")
         case .failed:
@@ -188,11 +191,9 @@ public final class LifecycleStore: @unchecked Sendable {
         }
     }
 
-    /// `lostState` is nil when there was nothing left to stop.
-    public func stopped(_ avd: String, lostState: Bool? = nil) {
+    public func stopped(_ avd: String) {
         mutate(avd) { snap in
             snap.phase = .stopped
-            if let lostState { snap.lostState = lostState }
             snap.failure = nil
         }
     }

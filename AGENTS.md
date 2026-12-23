@@ -42,8 +42,9 @@ player shows still has to be seen in the running app.
 - **The gRPC port needs `-grpc-use-token`.** Without it the emulator listens on every interface and
   anyone on the network can see and control the guest.
 - **Only `snapshots/default_boot` is Gawport's to delete.** Every other snapshot was named by the user.
-- **A stop has only saved when the engine's log says `Saving snapshot 'default_boot' took`.** Without that
-  line `Engine.stop` drops the state, and the next boot is a cold one.
+- **A run has only saved when its log says `Saving snapshot 'default_boot' took`.** If Android ran and that
+  line is missing, the state is dropped and the next boot is a cold one. `Engine.stateLeft` decides, from
+  the log alone.
 - **Trust a PID only through `EngineProcess`.** Stored PIDs outlive a restart of the Mac.
 - **adb and engine calls block.** Run them through `offMain { }`, never on the main actor or in a
   plain `Task`.

@@ -99,7 +99,7 @@
 "starting… %@" = "memulai… %@";
 "booting… %@" = "menyalakan… %@";
 "booting · engine ready after %@" = "menyalakan · engine siap setelah %@";
-"cold boot: the last state was not saved" = "dari awal: keadaan terakhir tidak tersimpan";
+"cold boot: last state not saved" = "dari awal: keadaan tak tersimpan";
 "ready · booted in %@" = "siap · menyala dalam %@";
 "ready" = "siap";
 "stopping…" = "mematikan…";

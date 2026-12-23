@@ -104,5 +104,5 @@ public struct Adb: Sendable {
     }
 
     /// False when the engine was not reached, as in its first seconds.
-    func kill() -> Bool { (try? run(["emu", "kill"]))?.ok == true }
+    func kill() -> Bool { (try? run(["emu", "kill"], timeout: Self.probeTimeout))?.ok == true }
 }
