@@ -50,6 +50,8 @@ final class Sandbox: @unchecked Sendable {
     private let fm = FileManager.default
 
     init(home: URL? = nil) {
+        // Its home goes when it goes.
+        precondition(home.map { $0.path.contains("/gawport-home-") } ?? true, "a sandbox is never made around a real home")
         self.home = home ?? fm.temporaryDirectory.resolvingSymlinksInPath()
             .appendingPathComponent("gawport-sandbox-\(UUID().uuidString)")
         sdk = self.home.appendingPathComponent("sdk")

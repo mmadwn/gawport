@@ -62,6 +62,12 @@ func testStagePlan() {
     }
 }
 
+/// Whether the model would work in the throwaway home that `testDelete` leaves the process with. The home
+/// comes first: the paths are settled by the first question for them, and before that test for the real one.
+private var isInThrowawayHome: Bool {
+    FileManager.default.homeDirectoryForCurrentUser.path.contains("/gawport-home-") && GawportPaths.support.path.contains("/gawport-home-")
+}
+
 /// The main window with these devices, laid out and never shown.
 @MainActor
 private func window(_ model: AppModel) -> NSWindow {
@@ -91,6 +97,7 @@ func testLongNames() {
 /// The note about a deleted device lies on top of the list, so the list has to end above it.
 @MainActor
 func testEveryRowCanBeReached() {
+    guard isInThrowawayHome else { return expect(false, "the window looks for apps in a throwaway home") }
     let many = (1...30).map { device($0, "Device \($0)") }
     /// How far above the window's lower edge the last row ends once the list is scrolled down.
     func room(_ deleted: Engine.TrashRecord?) -> CGFloat? {
@@ -119,8 +126,8 @@ private final class Desk {
     private let before = ["HOME", "ANDROID_SDK_ROOT", "ANDROID_HOME"].map { ($0, ProcessInfo.processInfo.environment[$0]) }
 
     init?() {
+        guard isInThrowawayHome else { expect(false, "devices are made in a throwaway home"); return nil }
         let home = FileManager.default.homeDirectoryForCurrentUser
-        guard home.path.contains("/gawport-home-") else { expect(false, "devices are made in a throwaway home"); return nil }
         NSApplication.shared.setActivationPolicy(.prohibited)
         box = Sandbox(home: home)
         // `testDelete` took this folder away, and it is only made once.
