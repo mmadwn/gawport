@@ -94,12 +94,12 @@ func testDownloadGoesOnAfterADrop() async {
 func testSetupKeepsTheTestedEngine() async {
     guard Sdk.managed.path.contains("/gawport-home-") else { return expect(false, "setup looks at a throwaway home") }
     /// The engine that setup downloads while Google lists `version`.
-    func engine(listed version: String, isGone: Bool = false) async -> SdkPackage? {
+    func engine(listed version: String, isGone: Bool = false, license: String = "android-sdk-license") async -> SdkPackage? {
         let number = version.split(separator: ".")
         let index = """
-        <r><license id="android-sdk-license">Terms</license><remotePackage path="emulator">
+        <r><license id="\(license)">Terms</license><remotePackage path="emulator">
         <revision><major>\(number[0])</major><minor>\(number[1])</minor><micro>\(number[2])</micro></revision><display-name>Listed</display-name>
-        <uses-license ref="android-sdk-license"/><channelRef ref="channel-0"/><archives><archive><complete><size>7</size><checksum>ab</checksum>
+        <uses-license ref="\(license)"/><channelRef ref="channel-0"/><archives><archive><complete><size>7</size><checksum>ab</checksum>
         <url>listed.zip</url></complete><host-os>macosx</host-os><host-arch>aarch64</host-arch></archive></archives></remotePackage></r>
         """
         let server = LocalServer { request, _ in
@@ -122,6 +122,8 @@ func testSetupKeepsTheTestedEngine() async {
            "also when a later one is listed: \(later.debugDescription)")
     let gone = await engine(listed: "38.1.2", isGone: true)
     expect(gone?.version == "38.1.2" && gone?.isUntestedEngine == true, "until Google drops it: \(gone.debugDescription)")
+    let renamed = await engine(listed: "38.1.2", license: "new-license")
+    expect(renamed?.version == "38.1.2", "or the terms it came with: \(renamed.debugDescription)")
 }
 
 /// Like Google's: compresses for whoever allows it, and can start anywhere in

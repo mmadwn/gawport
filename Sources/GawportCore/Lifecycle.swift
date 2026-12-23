@@ -155,9 +155,10 @@ public final class LifecycleStore: @unchecked Sendable {
         }
     }
 
+    /// Two watch each boot, and the slower one must not take back "ready".
     public func grpcReady(_ avd: String) {
         mutate(avd) { snap in
-            snap.phase = .booting
+            if snap.phase == .spawning { snap.phase = .booting }
             if snap.milestones.grpcReadyAt == nil { snap.milestones.grpcReadyAt = Date() }
         }
     }
