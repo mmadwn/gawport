@@ -1,7 +1,7 @@
 import GawportCore
 import SwiftUI
 
-/// Everything that can be done to an instance, for the menu bar, the toolbar
+/// Everything that can be done to a device, for the menu bar, the toolbar
 /// and the sidebar's context menu.
 struct InstanceActions: View {
     @ObservedObject var model: AppModel
@@ -10,34 +10,38 @@ struct InstanceActions: View {
     var body: some View {
         let state = model.state(of: instance), isBusy = model.isBusy(instance)
         let isStopped = !state.isRunning && !isBusy
-        let isReady = state.isRunning && state.life.phase == .ready && !isBusy
+        let isReady = state.isReady && !isBusy
 
+        // The engine's own, from the last stop, is not one that somebody saved.
+        let snapshots = state.snapshots.filter { $0.name != "default_boot" }
+
+        // One key for whatever the main button does.
         if state.isRunning {
-            Button("Open Player") { model.openPlayer(instance) }.keyboardShortcut("o")
+            Button("Open") { model.openPlayer(instance) }.keyboardShortcut("o")
             Button("Stop") { model.stop(instance) }.disabled(isBusy)
             Button("Force Stop…") { model.confirmation = .forceStop(instance) }.disabled(isBusy)
         } else {
-            Button("Boot") { model.boot(instance) }.keyboardShortcut("b").disabled(isBusy)
-            Button("Cold Boot") { model.boot(instance, cold: true) }.disabled(isBusy)
+            Button("Start") { model.start(instance) }.keyboardShortcut("o").disabled(isBusy)
+            Button("Start Fresh") { model.start(instance, cold: true) }.disabled(isBusy)
         }
-        Menu("Boot from Snapshot") {
-            ForEach(state.snapshots, id: \.name) { snapshot in
-                Button(snapshot.label) { model.boot(instance, snapshot: snapshot.name) }
+        Menu("Start from Snapshot") {
+            ForEach(snapshots, id: \.name) { snapshot in
+                Button(snapshot.label) { model.start(instance, snapshot: snapshot.name) }
                     .disabled(!snapshot.fitsHardware)
             }
         }
-        .disabled(!isStopped || state.snapshots.isEmpty)
+        .disabled(!isStopped || snapshots.isEmpty)
         Divider()
         Button("Install App…") { model.chooseAppToInstall(on: instance) }.disabled(!isReady)
         Button("Save Snapshot…") { model.sheet = .saveSnapshot(instance) }
             .keyboardShortcut("s", modifiers: [.command, .shift]).disabled(!isReady)
         Menu("Delete Snapshot") {
-            ForEach(state.snapshots, id: \.name) { snapshot in
+            ForEach(snapshots, id: \.name) { snapshot in
                 Button(snapshot.label) { model.confirmation = .deleteSnapshot(instance, snapshot.name) }
             }
         }
         // The engine's console deletes them, because they also live in its disks.
-        .disabled(!isReady || state.snapshots.isEmpty)
+        .disabled(!isReady || snapshots.isEmpty)
         Button("Free Up Memory and Storage") { model.freeUp(instance) }.disabled(!isReady)
         Divider()
         Button("Hardware…") { model.sheet = .hardware(instance) }.keyboardShortcut("i").disabled(!isStopped)

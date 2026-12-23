@@ -61,6 +61,9 @@ player shows still has to be seen in the running app.
   a shifted digit. Send key codes.
 - **An AVD's `.ini` needs `target=android-<release>`.** Without it the emulator silently runs the
   guest without virtualization. `Engine.writeIni` is the only writer.
+- **In the app's windows an instance is a "device"** (Indonesian: "gawai"), it is started and stopped,
+  and "36.1" is "Android 16" (`Words.swift`). Engine names, ports and packages stay in details, menus
+  and the CLI, whose commands keep their names. Errors are shared by both, so they say "device" too.
 - **Every text people see goes through `tr` or a SwiftUI literal** and has an entry in
   `Resources/id.lproj`; `testTranslations` fails otherwise.
 - **The guest helper uses calls that Android hides**, and a new Android may close them. Whatever it
@@ -73,7 +76,7 @@ player shows still has to be seen in the running app.
 - Public repo: no personal paths, emails, hosts, or credentials.
 
 State on disk: `~/Library/Application Support/Gawport/` (`instances.json`, keymaps, `apps/` with the
-names and icons of each instance's apps), logs in `~/Library/Logs/Gawport/`.
+names and icons of each instance's apps, `pictures/` with its last screen), logs in `~/Library/Logs/Gawport/`.
 
 ## Docs map
 

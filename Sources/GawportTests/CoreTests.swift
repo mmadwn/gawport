@@ -426,4 +426,15 @@ func testLifecycle() {
     store.stopped("avd")
     expect(store.snapshot("avd").phase == .stopped && store.snapshot("avd").failure == nil,
            "stop clears the failure")
+
+    store.begin("new")
+    store.grpcReady("new")
+    expect(store.snapshot("new").milestones.adbReadyAt == nil && store.snapshot("new").usualStart == nil, "a first start has nothing to compare with")
+    store.adbReady("new")
+    expect(store.snapshot("new").phase == .booting && store.snapshot("new").milestones.adbReadyAt != nil, "Android answers before it is up")
+    store.bootCompleted("new")
+    store.begin("new")
+    expect(store.snapshot("new").starts?.count == 1 && store.snapshot("new").milestones.adbReadyAt == nil, "the next start knows how long the last one took")
+    let starts = LifecycleSnapshot(avd: "a", phase: .stopped, milestones: BootMilestones(), starts: [70, 4, 5, 6])
+    expect(starts.usualStart == 5, "one slow start does not make them all slow: \(starts.usualStart ?? -1)")
 }

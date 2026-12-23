@@ -24,12 +24,12 @@ extension PortState {
 }
 
 extension LifecycleSnapshot {
-    /// How far a start has come, by the steps that were seen and never by the clock. The engine is
-    /// up within seconds and Android takes the rest, so the steps are not of one size.
+    /// How far a start has come, by the steps that were seen and never by the clock: the engine is
+    /// there, it talks, Android answers, Android is up.
     var startProgress: Double {
         switch phase {
         case .spawning: return milestones.grpcReadyAt == nil ? 0.1 : 0.3
-        case .booting: return 0.3
+        case .booting: return milestones.adbReadyAt == nil ? 0.3 : 0.6
         case .ready: return 1
         case .stopped, .stopping, .failed: return 0
         }
@@ -120,7 +120,7 @@ private struct Pulse: View {
 /// Says whether a view lies on a selected row, where teal on the user's accent colour would drown.
 /// White is what macOS gives text and symbols there. Unknown before macOS 14.
 @available(macOS 14, *)
-private struct OnSelection<Content: View>: View {
+struct OnSelection<Content: View>: View {
     @Environment(\.backgroundProminence) private var background
     @ViewBuilder let content: (Bool) -> Content
 

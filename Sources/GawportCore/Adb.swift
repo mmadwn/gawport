@@ -39,10 +39,14 @@ public struct Adb: Sendable {
         try Shell.data(exe, base(["exec-out", command]), timeout: timeout)
     }
 
-    public func isBooted() -> Bool {
-        guard let r = try? run(["shell", "getprop", "sys.boot_completed"],
-                               timeout: Self.probeTimeout) else { return false }
-        return r.out.trimmingCharacters(in: .whitespacesAndNewlines) == "1"
+    public func isBooted() -> Bool { bootState() == .ready }
+
+    enum BootState { case silent, starting, ready }
+
+    /// Android answers well before it is up.
+    func bootState() -> BootState {
+        guard let r = try? run(["shell", "getprop", "sys.boot_completed"], timeout: Self.probeTimeout), r.ok else { return .silent }
+        return r.out == "1" ? .ready : .starting
     }
 
     /// Android wants someone to confirm this Mac's key on its screen first.

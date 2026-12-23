@@ -3,10 +3,10 @@ import Foundation
 import GawportCore
 
 /// What the helper in the guest sends for these apps.
-private func appList(_ apps: [(package: String, name: String, version: String, icon: String)]) -> Data {
+private func appList(_ apps: [(package: String, name: String, version: String, icon: String)], kind: String = "user") -> Data {
     func field(_ text: String) -> Data { withUnsafeBytes(of: UInt32(text.utf8.count).bigEndian) { Data($0) } + Data(text.utf8) }
     return apps.reduce(Data("gawport-apps".utf8)) { list, app in
-        list + field(app.package) + field(app.name) + field(app.version) + field("user") + field(app.icon)
+        list + field(app.package) + field(app.name) + field(app.version) + field(kind) + field(app.icon)
     } + field("")
 }
 
@@ -41,6 +41,16 @@ func testGuestApps() {
     expect(box.ctl("apps", "One").out.contains("Perang Bintang 2\t"), "a changed app shows at once")
     expect(box.read("\(folder)/com.ex.game-4-300.png") == "game 4" && !box.exists("\(folder)/com.ex.game-3-200.png"), "a new version replaces the old icon")
     expect(box.read("\(folder)/com.android.clock-7-100.png") == "clock 7", "the others stay")
+    /// What is kept about an app that the helper describes with these words.
+    func kept(_ kind: String) -> String {
+        box.setApps(appList([clock], kind: kind), state: kind)
+        box.ctl("apps", "One")
+        return box.read("\(folder)/apps.json")
+    }
+    let game = kept("system game"), other = kept("user other"), unknown = kept("user")
+    expect(game.contains(#""isSystem":true"#) && game.contains(#""isGame":true"#), "it is known what came with Android and what is a game: \(game)")
+    expect(other.contains(#""isSystem":false"#) && other.contains(#""isGame":false"#), "and what is neither: \(other)")
+    expect(unknown.contains(clock.package) && !unknown.contains("isGame"), "a helper that does not say is not taken for a no: \(unknown)")
     box.setApps(appList([clock]), state: "third")
     expect(box.ctl("apps", "One").out == "Jam\tcom.android.clock" && !box.exists("\(folder)/com.ex.game-4-300.png"), "an uninstalled one goes")
 

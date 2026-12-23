@@ -12,22 +12,29 @@ func offMain<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async thro
 }
 
 /// Everything the main window shows and does. Work is tracked per instance, so
-/// one that is stopping does not block or cancel another.
+/// one that is stopping does not block or cancel another. What people read calls
+/// an instance a device.
 @MainActor
 final class AppModel: ObservableObject {
     /// What was last seen of one instance.
     struct Live: Equatable {
         var isRunning = false
         var life: LifecycleSnapshot
-        var apps: [String] = []
         var snapshots: [Engine.SnapshotInfo] = []
-        var preview: Data?
+        /// The screen as it is now, or as it was before the stop.
+        var picture: ScreenPicture?
+
+        var isReady: Bool { isRunning && life.phase == .ready }
+        var isStarting: Bool { life.phase == .spawning || life.phase == .booting && isRunning }
     }
 
     /// Something that is being done to an instance.
     struct Operation {
+        enum Kind { case start, stop, other }
+
         var title: String
-        let startedAt = Date()
+        var kind = Kind.other
+        var startedAt = Date()
         /// Set when the operation can be cut short.
         var cancel: CancelFlag?
     }
@@ -65,14 +72,14 @@ final class AppModel: ObservableObject {
     }
 
     enum Confirmation: Identifiable {
-        case delete(Instance), forceStop(Instance), deleteSnapshot(Instance, String), uninstall(Instance, String), emptyTrash
+        case delete(Instance), forceStop(Instance), deleteSnapshot(Instance, String), uninstall(Instance, GuestApp), emptyTrash
 
         var id: String {
             switch self {
             case .delete(let i): return "delete\(i.id)"
             case .forceStop(let i): return "force\(i.id)"
             case .deleteSnapshot(let i, let name): return "snapshot\(i.id)\(name)"
-            case .uninstall(let i, let app): return "app\(i.id)\(app)"
+            case .uninstall(let i, let app): return "app\(i.id)\(app.id)"
             case .emptyTrash: return "trash"
             }
         }
@@ -81,6 +88,8 @@ final class AppModel: ObservableObject {
     let list: InstanceListModel
     let setup: Setup
     @Published private(set) var live: [String: Live] = [:]
+    /// The apps of each instance, also the ones that a stopped one had.
+    @Published private(set) var apps: [String: [GuestApp]] = [:]
     @Published private(set) var operations: [String: Operation] = [:]
     /// The outcome of the last operation, shown for a few seconds.
     @Published private(set) var results: [String: String] = [:]
@@ -88,11 +97,18 @@ final class AppModel: ObservableObject {
     @Published private(set) var isRestoring = false
     /// No engine, adb or image that could run an instance.
     @Published private(set) var needsSetup = AppModel.isIncomplete
+    /// Named while Android downloads, and made once it is here.
+    @Published var firstDevice = FirstDevice()
     @Published var problem: Problem?
     @Published var sheet: Sheet?
     @Published var confirmation: Confirmation?
 
     private(set) var players: [String: PlayerWindowController] = [:]
+    /// What opens in the window of an instance once it is up.
+    private enum Wish { case home, app(GuestApp) }
+    private var wishes: [String: Wish] = [:]
+    /// Instances whose apps were read since they came up, and those being read.
+    private var listed = Set<String>(), listing = Set<String>()
     /// Instances that were told to give way.
     private var slowed = Set<String>()
     private let relay = NotificationRelay()
@@ -102,17 +118,19 @@ final class AppModel: ObservableObject {
     private var logs: [String: LogWindowController] = [:]
     private var timer: Timer?
     private var ticks = 0
+    /// Counts what Gawport itself did to the instances.
+    private var changes = 0
     private var probing = false
 
     init() {
         list = InstanceListModel()
         setup = Setup()
         list.onChange = { [weak self] in self?.objectWillChange.send() }
-        list.reload()
+        reload()
         relay.onOpen = { [weak self] id, package in
             guard let self, let instance = instances.first(where: { $0.id == id }) else { return }
             NSApp.activate(ignoringOtherApps: true)
-            launch(package, on: instance)
+            launch(package, named: apps[id]?.first { $0.package == package }?.name ?? package, on: instance)
         }
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
@@ -128,18 +146,26 @@ final class AppModel: ObservableObject {
         (self.live, self.operations, self.results) = (live, operations, results)
         (self.deleted, self.isRestoring, needsSetup) = (deleted, isRestoring, setup != nil)
         probing = true
+        listed = Set(instances.map(\.id))
         list.onChange = { [weak self] in self?.objectWillChange.send() }
-        list.reload()
+        reload()
     }
 
     private static var isIncomplete: Bool {
         EngineBinary.current?.isSupported != true || Sdk.adb == nil || SystemImage.installed.isEmpty
     }
 
-    /// With nothing to look at yet, the next step is a first phone.
+    /// The device that was named meanwhile starts by itself.
     func setupFinished() {
         needsSetup = Self.isIncomplete
-        if !needsSetup, instances.isEmpty { sheet = .create }
+        guard !needsSetup, instances.isEmpty else { return }
+        let device = firstDevice
+        Task {
+            do {
+                try await create(name: device.chosenName, hardware: device.shape.hardware, driver: .automatic,
+                                 image: SystemImage.installed.first?.id ?? Engine.playImage, storageGB: 16)
+            } catch { problem = Problem("Could not create \(device.chosenName)", error) }
+        }
     }
 
     var instances: [Instance] { list.instances }
@@ -158,12 +184,39 @@ final class AppModel: ObservableObject {
         live[instance.id] ?? Live(life: LifecycleStore.shared.snapshot(instance.avdName))
     }
 
+    /// The port answers a click at once, before the engine is there to be seen.
+    func port(of instance: Instance) -> PortState {
+        let state = state(of: instance)
+        switch operations[instance.id]?.kind {
+        case .start where !state.isStarting: return .filling(0)
+        case .stop: return .stopped
+        default: return PortState(state)
+        }
+    }
+
+    func apps(of instance: Instance) -> [GuestApp] { apps[instance.id] ?? [] }
+
+    /// Up, but its apps were never read.
+    func isListingApps(of instance: Instance) -> Bool {
+        state(of: instance).isReady && apps(of: instance).isEmpty && !listed.contains(instance.id)
+    }
+
+    private func reload() {
+        list.reload()
+        changes += 1
+        // The number of a deleted one is given out again, and must not bring its face along.
+        let ids = Set(instances.map(\.id))
+        live = live.filter { ids.contains($0.key) }
+        apps = apps.filter { ids.contains($0.key) }
+        for instance in instances where apps[instance.id] == nil { apps[instance.id] = GuestApps.lastSeen(instance) }
+    }
+
     // MARK: Watching
 
     /// Follows every instance, and looks closer at the selected one: the CLI
     /// and the player change them too.
     private func tick() {
-        let instances = instances, selected = selection, turn = ticks
+        let instances = instances, selected = selection, turn = ticks, before = changes
         ticks += 1
         guard !probing else { return }
         probing = true
@@ -175,8 +228,15 @@ final class AppModel: ObservableObject {
                 }
             }
             probing = false
+            // Something was started, stopped or deleted meanwhile, and this look may be from before.
+            guard before == changes else { return tick() }
             // Publishing redraws the window, so only do it for news.
             if let seen, seen != live { live = seen }
+            grantWishes()
+            for instance in instances {
+                guard live[instance.id]?.isReady == true else { listed.remove(instance.id); continue }
+                if instance.id == selected, turn % 15 == 0 || turn % 3 == 0 && !listed.contains(instance.id) { listApps(of: instance) }
+            }
             matchPriorities()
             if turn % 5 == 0 {
                 syncFolders()
@@ -214,22 +274,33 @@ final class AppModel: ObservableObject {
                                           booted: adb?.isBooted() == true)
         }
         now.life = LifecycleStore.shared.snapshot(instance.avdName)
-        guard now.isRunning, now.life.phase == .ready, let adb else {
-            now.apps = []
-            now.preview = nil
-            if closely, turn % 5 == 0 { now.snapshots = Engine.snapshotInfos(instance) }
-            return now
+        if now.picture == nil { now.picture = LastPicture.load(instance).flatMap(ScreenPicture.init) }
+        if closely, turn % (now.isReady ? 15 : 5) == 0 { now.snapshots = Engine.snapshotInfos(instance) }
+        // The others only have a small picture in the sidebar.
+        if now.isReady, let adb, turn % (closely ? 3 : 12) == 0, let picture = (try? adb.screenshotPNG()).flatMap(ScreenPicture.init) {
+            now.picture = picture
+            // For the day it ends without a goodbye. A stop keeps the last one.
+            if turn % 60 == 0 { LastPicture.keep(picture.png, of: instance) }
         }
-        guard closely else { return now }
-        if turn % 3 == 0 { now.preview = (try? adb.screenshotPNG()) ?? now.preview }
-        if turn % 15 == 0 { now.apps = (try? adb.thirdPartyPackages()) ?? now.apps }
-        if turn % 15 == 0 { now.snapshots = Engine.snapshotInfos(instance) }
         return now
+    }
+
+    /// Apart from the rest, because the first time takes seconds.
+    private func listApps(of instance: Instance) {
+        guard listing.insert(instance.id).inserted else { return }
+        Task {
+            let found = try? await offMain { try GuestApps.list(instance) }
+            listing.remove(instance.id)
+            guard let found else { return }
+            objectWillChange.send()
+            listed.insert(instance.id)
+            if found != apps[instance.id] { apps[instance.id] = found }
+        }
     }
 
     private func refresh() {
         ticks = 0
-        list.reload()
+        reload()
         tick()
     }
 
@@ -237,24 +308,26 @@ final class AppModel: ObservableObject {
 
     /// Runs blocking work on an instance and shows its progress, then its
     /// result or what went wrong.
-    private func perform(_ title: String.LocalizationValue, on instance: Instance, cancel: CancelFlag? = nil,
-                         failure: String.LocalizationValue, _ work: @escaping @Sendable (_ progress: @escaping (String) -> Void) throws -> String?) {
+    private func perform(_ title: String.LocalizationValue, kind: Operation.Kind = .other, on instance: Instance, cancel: CancelFlag? = nil,
+                         failure: String.LocalizationValue, _ work: @escaping @Sendable () throws -> String?) {
         guard operations[instance.id] == nil else { return }
-        operations[instance.id] = Operation(title: tr(title), cancel: cancel)
+        operations[instance.id] = Operation(title: tr(title), kind: kind, cancel: cancel)
         results[instance.id] = nil
         let id = instance.id
         Task {
-            do {
-                let result = try await offMain {
-                    try work { step in
-                        Task { @MainActor [weak self] in self?.operations[id]?.title = step }
-                    }
-                }
-                operations[id] = nil
-                if let result { show(result, for: id) }
-            } catch {
-                operations[id] = nil
-                problem = Problem(failure, error)
+            let result: Result<String?, Error>
+            do { result = .success(try await offMain(work)) } catch { result = .failure(error) }
+            // Seen before the operation goes, or the old state would flash up in between.
+            let now = try? await offMain { (Engine.refresh(instance).isRunning, LifecycleStore.shared.snapshot(instance.avdName)) }
+            if let now, var state = live[id] {
+                (state.isRunning, state.life) = now
+                live[id] = state
+            }
+            operations[id] = nil
+            changes += 1
+            switch result {
+            case .success(let text): if let text { show(text, for: id) }
+            case .failure(let error): problem = Problem(failure, error)
             }
             refresh()
         }
@@ -272,21 +345,55 @@ final class AppModel: ObservableObject {
 
     func cancel(_ instance: Instance) {
         operations[instance.id]?.cancel?.isSet = true
-        operations[instance.id]?.title = tr("cancelling")
+        operations[instance.id]?.title = operations[instance.id]?.kind == .stop ? tr("Stopping now") : tr("Cancelling")
     }
 
-    func boot(_ instance: Instance, cold: Bool = false, snapshot: String? = nil) {
-        perform("starting", on: instance, failure: "Could not start \(instance.name)") { _ in
+    /// Starts an instance and opens its window once Android is up.
+    func start(_ instance: Instance, cold: Bool = false, snapshot: String? = nil) {
+        start(instance, cold: cold, snapshot: snapshot, then: .home)
+    }
+
+    private func start(_ instance: Instance, cold: Bool = false, snapshot: String? = nil, then wish: Wish) {
+        guard !isBusy(instance) else { return }
+        wishes[instance.id] = wish
+        // A start that got stuck still has its engine.
+        let isStuck = state(of: instance).isRunning && state(of: instance).life.phase == .failed
+        perform("Starting", kind: .start, on: instance, failure: "Could not start \(instance.name)") {
+            if isStuck { Engine.stop(instance, discardState: true) }
             _ = try Engine.boot(instance, cold: cold, snapshot: snapshot)
             return nil
         }
     }
 
+    /// Opens an app in the window of its instance, and starts the instance first if it has to.
+    func open(_ app: GuestApp, on instance: Instance) {
+        let state = state(of: instance)
+        if state.isReady, operations[instance.id]?.kind != .stop { return launch(app.package, named: app.name, on: instance) }
+        if state.isRunning || operations[instance.id]?.kind == .start { wishes[instance.id] = .app(app) } else { start(instance, then: .app(app)) }
+    }
+
+    private func grantWishes() {
+        for (id, wish) in wishes where operations[id] == nil {
+            guard let state = live[id], let instance = instances.first(where: { $0.id == id }) else { wishes[id] = nil; continue }
+            guard state.isReady else {
+                // Android waits for a yes in its own window.
+                let isAsking = state.isRunning && state.life.failure?.kind == .adbUnavailable
+                if isAsking { openPlayer(instance) }
+                if isAsking || !state.isRunning && !state.isStarting { wishes[id] = nil }
+                continue
+            }
+            wishes[id] = nil
+            if case .app(let app) = wish { launch(app.package, named: app.name, on: instance) } else { openPlayer(instance) }
+        }
+    }
+
     func stop(_ instance: Instance, discard: Bool = false) {
-        let cancel = CancelFlag()
-        perform("stopping", on: instance, cancel: discard ? nil : cancel, failure: "Could not stop \(instance.name)") { progress in
-            Engine.stop(instance, progress: progress, discardState: discard, shouldCancel: { cancel.isSet })
-            return discard ? tr("force stopped") : tr("stopped")
+        let cancel = CancelFlag(), picture = live[instance.id]?.picture
+        wishes[instance.id] = nil
+        perform("Stopping", kind: .stop, on: instance, cancel: discard ? nil : cancel, failure: "Could not stop \(instance.name)") {
+            if let picture { LastPicture.keep(picture.png, of: instance) }
+            Engine.stop(instance, discardState: discard, shouldCancel: { cancel.isSet })
+            return nil
         }
     }
 
@@ -294,12 +401,14 @@ final class AppModel: ObservableObject {
         let instance = try await offMain {
             try Engine.create(name: name, hardware: hardware, driver: driver, systemImage: image, storageGB: storageGB)
         }
-        list.reload()
+        reload()
         selection = instance.id
+        start(instance)
     }
 
     func updateHardware(of instance: Instance, to hardware: InstancePreferences, driver: GraphicsDriver) throws {
         try Engine.updateSettings(instance, to: hardware, driver: driver)
+        live[instance.id]?.picture = LastPicture.load(instance).flatMap(ScreenPicture.init)
         refresh()
     }
 
@@ -309,25 +418,25 @@ final class AppModel: ObservableObject {
     }
 
     func saveSnapshot(of instance: Instance, name: String) {
-        perform("saving snapshot", on: instance, failure: "Could not save the snapshot") { progress in
-            try Engine.saveSnapshot(instance, name: name, progress: progress)
-            return tr("saved snapshot \(name)")
+        perform("Saving a snapshot", on: instance, failure: "Could not save the snapshot") {
+            try Engine.saveSnapshot(instance, name: name)
+            return tr("Saved snapshot \(name)")
         }
     }
 
     func deleteSnapshot(_ name: String, of instance: Instance) {
-        perform("deleting snapshot", on: instance, failure: "Could not delete the snapshot") { progress in
-            try Engine.deleteSnapshot(instance, name: name, progress: progress)
-            return tr("deleted snapshot \(name)")
+        perform("Deleting a snapshot", on: instance, failure: "Could not delete the snapshot") {
+            try Engine.deleteSnapshot(instance, name: name)
+            return tr("Deleted snapshot \(name)")
         }
     }
 
     func install(_ files: [URL], on instance: Instance) {
         guard let file = files.first else { return }
-        perform("installing \(file.lastPathComponent)", on: instance,
-                failure: "Could not install \(file.lastPathComponent)") { _ in
+        perform("Installing \(file.lastPathComponent)", on: instance,
+                failure: "Could not install \(file.lastPathComponent)") {
             try AppPackage.install(file, on: instance)
-            return tr("installed \(file.lastPathComponent)")
+            return tr("Installed \(file.lastPathComponent)")
         }
     }
 
@@ -337,21 +446,15 @@ final class AppModel: ObservableObject {
         if panel.runModal() == .OK { install(panel.urls, on: instance) }
     }
 
-    func launch(_ package: String, on instance: Instance) {
-        Task {
-            do {
-                try await offMain { try Actions.launch(instance, packageID: package) }
-                openPlayer(instance)
-            } catch {
-                problem = Problem("Could not open \(package)", error)
-            }
-        }
+    private func launch(_ package: String, named name: String, on instance: Instance) {
+        openPlayer(instance)
+        run("Could not open \(name)") { try Actions.launch(instance, packageID: package) }
     }
 
     func freeUp(_ instance: Instance) {
-        perform("closing background apps and clearing caches", on: instance, failure: "Could not free anything up") { _ in
+        perform("Closing apps in the background and clearing caches", on: instance, failure: "Could not free anything up") {
             let freed = try Actions.freeUp(instance)
-            return tr("freed \(freed.memoryMB) MB of memory and \(freed.diskMB) MB of storage")
+            return tr("Freed \(freed.memoryMB) MB of memory and \(freed.diskMB) MB of storage")
         }
     }
 
@@ -360,14 +463,14 @@ final class AppModel: ObservableObject {
         run("Could not set the frame rate") { try Actions.setFrameRate(rate, of: package, on: instance) }
     }
 
-    func closeApp(_ package: String, on instance: Instance) {
-        run("Could not close \(package)") { try Actions.closeApp(instance, packageID: package) }
+    func closeApp(_ app: GuestApp, on instance: Instance) {
+        run("Could not close \(app.name)") { try Actions.closeApp(instance, packageID: app.package) }
     }
 
-    func uninstall(_ package: String, from instance: Instance) {
-        perform("uninstalling \(package)", on: instance, failure: "Could not uninstall \(package)") { _ in
-            try Actions.uninstall(instance, packageID: package)
-            return tr("uninstalled \(package)")
+    func uninstall(_ app: GuestApp, from instance: Instance) {
+        perform("Uninstalling \(app.name)", on: instance, failure: "Could not uninstall \(app.name)") {
+            try Actions.uninstall(instance, packageID: app.package)
+            return tr("Uninstalled \(app.name)")
         }
     }
 
@@ -442,9 +545,9 @@ final class AppModel: ObservableObject {
     }
 
     func clone(_ instance: Instance, named name: String) {
-        perform("duplicating", on: instance, failure: "Could not duplicate \(instance.name)") { _ in
+        perform("Duplicating", on: instance, failure: "Could not duplicate \(instance.name)") {
             let copy = try Engine.clone(instance, named: name)
-            return tr("created \(copy.name)")
+            return tr("Created \(copy.name)")
         }
     }
 
@@ -452,22 +555,22 @@ final class AppModel: ObservableObject {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = Screenshots.fileName(instance.name, "gawportbackup")
         guard panel.runModal() == .OK, let file = panel.url else { return }
-        perform("backing up", on: instance, failure: "Could not back up \(instance.name)") { _ in
+        perform("Backing up", on: instance, failure: "Could not back up \(instance.name)") {
             try Engine.backUp(instance, to: file)
-            return tr("backed up to \(file.lastPathComponent)")
+            return tr("Backed up to \(file.lastPathComponent)")
         }
     }
 
     func chooseBackupToRestore() {
         let panel = NSOpenPanel()
-        panel.message = tr("Choose a Gawport backup. It becomes a new instance.")
+        panel.message = tr("Choose a Gawport backup. It becomes a new device.")
         guard panel.runModal() == .OK, let file = panel.url else { return }
         isRestoring = true
         Task {
             defer { isRestoring = false }
             do {
                 let instance = try await offMain { try Engine.restoreBackup(file) }
-                list.reload()
+                reload()
                 selection = instance.id
             } catch { problem = Problem("Could not restore \(file.lastPathComponent)", error) }
         }
@@ -479,9 +582,9 @@ final class AppModel: ObservableObject {
         if !apps.isEmpty { install(apps, on: instance) }
         guard !others.isEmpty else { return }
         let what = others.count == 1 ? others[0].lastPathComponent : tr("\(others.count) files")
-        perform("copying \(what)", on: instance, failure: "Could not copy \(what)") { _ in
+        perform("Copying \(what)", on: instance, failure: "Could not copy \(what)") {
             try Actions.send(others, to: instance)
-            return tr("copied \(what) to Downloads")
+            return tr("Copied \(what) to Downloads")
         }
     }
 
@@ -491,8 +594,9 @@ final class AppModel: ObservableObject {
 
     func delete(_ instance: Instance) {
         let cancel = CancelFlag(), record = Box<Engine.TrashRecord>()
-        perform("deleting", on: instance, cancel: cancel, failure: "Could not delete \(instance.name)") { progress in
-            record.value = try Engine.delete(instance, progress: progress, shouldCancel: { cancel.isSet })
+        wishes[instance.id] = nil
+        perform("Deleting", on: instance, cancel: cancel, failure: "Could not delete \(instance.name)") {
+            record.value = try Engine.delete(instance, shouldCancel: { cancel.isSet })
             Task { @MainActor [weak self] in self?.offerUndo(record.value) }
             return nil
         }
@@ -516,7 +620,7 @@ final class AppModel: ObservableObject {
         Task {
             do {
                 guard try await offMain({ try Engine.restore(record) }) else {
-                    throw GawportError.failed(tr("Another instance took its place. The files are still in the Trash."))
+                    throw GawportError.failed(tr("Another device took its place. The files are still in the Trash."))
                 }
                 refresh()
                 selection = record.instance.id
@@ -537,8 +641,11 @@ final class AppModel: ObservableObject {
 
     // MARK: Windows
 
+    /// Tests see which windows open without having them on the screen.
+    var show: (PlayerWindowController) -> Void = { $0.show() }
+
     func openPlayer(_ instance: Instance) {
-        if let player = players[instance.id] { return player.show() }
+        if let player = players[instance.id] { return show(player) }
         let player = PlayerWindowController(instance: instance)
         player.onClose = { [weak self] in
             self?.players[instance.id] = nil
@@ -553,7 +660,7 @@ final class AppModel: ObservableObject {
         }
         player.otherPlayers = { [weak self, weak player] in self?.players.values.filter { $0 !== player } ?? [] }
         players[instance.id] = player
-        player.show()
+        show(player)
     }
 
     var keyPlayer: PlayerWindowController? { players.values.first { $0.window?.isKeyWindow == true } }

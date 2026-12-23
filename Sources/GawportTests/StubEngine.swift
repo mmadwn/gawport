@@ -49,10 +49,12 @@ final class Sandbox: @unchecked Sendable {
     let sdk: URL
     private let fm = FileManager.default
 
-    init() {
-        home = fm.temporaryDirectory.resolvingSymlinksInPath()
+    init(home: URL? = nil) {
+        // Its home goes when it goes.
+        precondition(home.map { $0.path.contains("/gawport-home-") } ?? true, "a sandbox is never made around a real home")
+        self.home = home ?? fm.temporaryDirectory.resolvingSymlinksInPath()
             .appendingPathComponent("gawport-sandbox-\(UUID().uuidString)")
-        sdk = home.appendingPathComponent("sdk")
+        sdk = self.home.appendingPathComponent("sdk")
         for dir in ["emulator", "platform-tools", "system-images"] {
             try? fm.createDirectory(at: sdk.appendingPathComponent(dir), withIntermediateDirectories: true)
         }
@@ -73,7 +75,8 @@ final class Sandbox: @unchecked Sendable {
           [ -e "$HOME/helper-breaks" ] && { cat "$HOME/helper-breaks" >&2; exit 1; } ;;
         esac
         case "$*" in
-          *sys.boot_completed*) echo 1 ;;
+          *sys.boot_completed*) [ -e "$HOME/booting" ] || [ ! -e "$HOME/engine-pid" ] || echo 1 ;;
+          *screencap*) cat "$HOME/screen.png" ;;
           *"Helper wallpaper"*) cat "$HOME/wallpaper-id" 2>/dev/null || echo 0 ;;
           *"Helper set-wallpaper"*) cat > "$HOME/wallpaper.png" ;;
           *"Helper apps"*) cat "$HOME/app-list" ;;
@@ -82,7 +85,7 @@ final class Sandbox: @unchecked Sendable {
           *monkey*missing*) echo "No activities found to run, monkey aborted."; exit 252 ;;
           *"cmd game"*notes*) echo "Package com.example.notes is not of game type"; exit 255 ;;
           *install*bad.apk*) echo "Failure [INSTALL_PARSE_FAILED_NOT_APK]"; exit 1 ;;
-          *"emu kill"*) kill "$(cat "$HOME/engine-pid")" ;;
+          *"emu kill"*) kill "$(cat "$HOME/engine-pid")"; rm -f "$HOME/engine-pid" ;;
         esac
         """)
     }

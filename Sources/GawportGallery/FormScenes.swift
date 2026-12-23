@@ -16,6 +16,10 @@ private func form(_ name: String, disk: @escaping () -> Void = {}, _ view: @esca
 
 @MainActor let formScenes = [
     form("create") { InstanceForm(instance: nil) },
+    form("create-advanced") { InstanceForm(instance: nil, showsAdvanced: true) },
+    form("create-many-androids", disk: { Samples.fillSdk(images: ["android-37.2/google_apis_playstore", "android-37.0/google_apis_playstore", "android-36.1/google_apis"]) }) {
+        InstanceForm(instance: nil)
+    },
     form("hardware") { InstanceForm(instance: Samples.racing) },
     form("hardware-worst", disk: { Samples.write(odd, refreshRate: 90) }) { InstanceForm(instance: odd) },
     form("rename") { NameForm(title: tr("Rename \("Pixel")"), label: tr("Name"), action: tr("Rename"), text: "Pixel") { _ in } },
@@ -24,10 +28,10 @@ private func form(_ name: String, disk: @escaping () -> Void = {}, _ view: @esca
     },
     form("duplicate") {
         NameForm(title: tr("Duplicate \("Pixel")"), label: tr("Name"), action: tr("Duplicate"),
-                 note: tr("The copy has the same apps and accounts. Snapshots are not copied."), text: tr("\("Pixel") copy")) { _ in }
+                 note: tr("The copy has the same apps and accounts, but no snapshots."), text: tr("\("Pixel") copy")) { _ in }
     },
     form("snapshot") {
         NameForm(title: tr("Save a snapshot of \("Pixel")"), label: tr("Snapshot name"), action: tr("Save"),
-                 note: tr("Letters, digits, dots, dashes and underscores. You can boot from it later.")) { _ in }
+                 note: tr("Use letters, digits, dots, dashes and underscores. You can start the device from it later.")) { _ in }
     },
 ]

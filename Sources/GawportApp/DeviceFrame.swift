@@ -1,12 +1,33 @@
 import SwiftUI
 
+/// The light of a screen. Without it the last picture stays, dark and pale; a device that starts
+/// wakes up halfway between.
+enum ScreenLight {
+    case on, waking, off
+
+    init(_ state: PortState) {
+        switch state {
+        case .running: self = .on
+        case .filling: self = .waking
+        case .stopped, .failed: self = .off
+        }
+    }
+
+    var look: (brightness: Double, saturation: Double) {
+        switch self {
+        case .on: return (1, 1)
+        case .waking: return Metrics.waking
+        case .off: return Metrics.off
+        }
+    }
+}
+
 /// The screen of a device in its true proportions, as large as there is room.
 struct DeviceScreen: View {
     /// Of the panel, in pixels.
     let panel: CGSize
     let picture: NSImage?
-    /// Off, the last picture stays, dark and pale like a screen without its light.
-    var isLit = true
+    var light = ScreenLight.on
     var isRaised = false
 
     var body: some View {
@@ -16,8 +37,8 @@ struct DeviceScreen: View {
                 shape.fill(.screenOff)
                     .shadow(color: isRaised ? .deviceShadow : .clear, radius: 12, y: 4)
                 if let picture {
-                    Image(nsImage: picture).resizable().saturation(isLit ? 1 : 0.5).clipShape(shape)
-                    shape.fill(.black).opacity(isLit ? 0 : 0.65)
+                    Image(nsImage: picture).resizable().saturation(light.look.saturation).clipShape(shape)
+                    shape.fill(.black).opacity(1 - light.look.brightness)
                 }
                 shape.strokeBorder(.ring, lineWidth: 1)
             }
@@ -32,6 +53,8 @@ struct DeviceFrame: View {
     let panel: CGSize
     let picture: NSImage?
     let state: PortState
+    /// Set for a device that is only shown and not there yet.
+    var light: ScreenLight?
 
     /// Up from the first moment of a start, so a click on Start is answered at once.
     private var isUp: Bool {
@@ -42,7 +65,7 @@ struct DeviceFrame: View {
     }
 
     var body: some View {
-        DeviceScreen(panel: panel, picture: picture, isLit: state == .running, isRaised: true)
+        DeviceScreen(panel: panel, picture: picture, light: light ?? ScreenLight(state), isRaised: true)
             .modifier(Lowered(part: isUp ? 0 : Metrics.sunk))
             // Without motion, the device in its new place fades in over the old one.
             .id(reduceMotion ? isUp : true)

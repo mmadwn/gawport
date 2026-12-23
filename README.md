@@ -22,6 +22,7 @@ space.
    Privacy & Security and click Open Anyway. You do this once.
 3. Gawport shows Google's terms and downloads the emulator and an Android image
    (about 2.4 GB) straight from Google. No terminal, Java or Android Studio.
+   Meanwhile you name your first device, which then starts by itself.
 
 Gawport keeps these in its own folder and leaves an Android Studio on the same Mac
 alone. If you already have an SDK, it uses what is there.

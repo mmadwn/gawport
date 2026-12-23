@@ -81,7 +81,7 @@ extension Actions {
     /// Turns adb's shell into root or back. Only debug images allow it.
     public static func setRoot(_ instance: Instance, _ isRoot: Bool) throws {
         guard SystemImage(id: instance.systemImage)?.allowsRoot == true else {
-            throw GawportError.failed(tr("\(instance.name) runs an image with the Play Store, which Google keeps locked. Create an instance with an image without it for root."))
+            throw GawportError.failed(tr("\(instance.name) has the Play Store, and Google keeps such images locked. For root, create a device without it."))
         }
         let adb = try adb(for: instance)
         _ = try adb.run([isRoot ? "root" : "unroot"], timeout: Adb.probeTimeout)

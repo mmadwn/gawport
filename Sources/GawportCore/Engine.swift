@@ -135,6 +135,8 @@ public enum Engine {
         wanted.write(to: &cfg)
         try cfg.write(to: instance.configFile)
         dropQuickBoot(instance)
+        // It has the shape of the old screen.
+        if (wanted.width, wanted.height) != (instance.width, instance.height) { LastPicture.forget(instance) }
         return InstanceStore.shared.update(instance.id) { $0 = wanted.applied(to: $0) } ?? instance
     }
 
@@ -208,7 +210,7 @@ public enum Engine {
 
         try GawportPaths.ensure()
         if portIsOpen(instance.grpcPort) {
-            let message = tr("gRPC port \(String(instance.grpcPort)) is already in use")
+            let message = tr("Port \(String(instance.grpcPort)) of this Mac is used by another program")
             LifecycleStore.shared.fail(instance.avdName, .portInUse, message)
             throw GawportError.failed(message)
         }
@@ -255,7 +257,12 @@ public enum Engine {
         var attributes: posix_spawnattr_t? = nil
         posix_spawnattr_init(&attributes)
         defer { posix_spawnattr_destroy(&attributes) }
-        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID))
+        // The threads that the app does this on block every signal, and the engine would inherit that:
+        // it did not hear a request to quit, neither from `stop` nor from macOS at logout.
+        var none = sigset_t()
+        sigemptyset(&none)
+        posix_spawnattr_setsigmask(&attributes, &none)
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID | POSIX_SPAWN_SETSIGMASK))
 
         let argStrings: [String] = [executable.path] + arguments
         let argv = argStrings.map { strdup($0) }
@@ -410,7 +417,7 @@ public enum Engine {
     public static func runBootMonitor(_ instance: Instance) {
         let avd = instance.avdName
         var deadline = Date().addingTimeInterval(240)
-        var grpcSeen = false, asked = false
+        var grpcSeen = false, adbSeen = false, asked = false
         while Date() < deadline {
             if EngineProcess.find(avd) == nil {
                 LifecycleStore.shared.fail(avd, .engineExited, lastWords(instance))
@@ -425,7 +432,12 @@ public enum Engine {
                     LifecycleStore.shared.fail(avd, .adbUnavailable, tr("adb is not installed."))
                     return
                 }
-                if adb.isBooted() {
+                let state = adb.bootState()
+                if !adbSeen, state != .silent {
+                    adbSeen = true
+                    LifecycleStore.shared.adbReady(avd)
+                }
+                if state == .ready {
                     prepareGuest(adb)
                     LifecycleStore.shared.bootCompleted(avd)
                     Wallpaper.giveOnce(to: instance.id, adb)
@@ -436,12 +448,12 @@ public enum Engine {
                     asked = true
                     deadline = Date().addingTimeInterval(1800)
                     LifecycleStore.shared.fail(avd, .adbUnavailable,
-                                               tr("Android asks whether this Mac may control it. Open the player and choose Allow."))
+                                               tr("Android asks whether this Mac may control it. Open the device in Gawport and choose Allow."))
                 }
             }
             Thread.sleep(forTimeInterval: 1)
         }
-        if !asked { LifecycleStore.shared.fail(avd, .bootTimeout, tr("boot timed out after 240 s")) }
+        if !asked { LifecycleStore.shared.fail(avd, .bootTimeout, tr("Android was not ready after 4 minutes")) }
     }
 
     /// Settings that keep a fresh Android from getting in the way of a player:
@@ -516,6 +528,7 @@ public enum Engine {
         try? FileManager.default.removeItem(at: instance.logFile)
         LifecycleStore.shared.forget(instance.avdName)
         GuestApps.forget(instance)
+        LastPicture.forget(instance)
         InstanceStore.shared.remove(instance.id)
         progress?(tr("deleted"))
         return avdTrash.map { TrashRecord(instance: instance, avdTrash: $0, iniTrash: iniTrash) }
@@ -627,7 +640,7 @@ public enum Engine {
                                       progress: ((String) -> Void)? = nil) throws {
         let name = try validateSnapshotName(raw)
         guard Engine.refresh(instance).isRunning else {
-            throw GawportError.failed(tr("Boot the instance first: snapshots are deleted through the emulator console"))
+            throw GawportError.failed(tr("Start the device first. Its snapshots can only be deleted while it is running."))
         }
         progress?(tr("deleting snapshot"))
         let text = try consoleCommand(instance, "avd snapshot del \(name)")

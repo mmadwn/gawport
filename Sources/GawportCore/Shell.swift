@@ -22,7 +22,7 @@ public enum GawportError: LocalizedError {
         switch self {
         case .missingTool(let tool): return tr("\(tool) is not installed.")
         case .failed(let msg): return msg
-        case .alreadyRunning: return tr("Instance is already running.")
+        case .alreadyRunning: return tr("This device is already running.")
         case .timedOut(let tool, let limit): return tr("\(tool) did not finish within \(Int(limit)) s.")
         }
     }
