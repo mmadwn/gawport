@@ -101,3 +101,12 @@ func testNotificationDump() {
     expect(GuestNotification.parse(dump) == [.init(key: "0|com.chat|2020|t|10100", package: "com.chat", title: "Ana (work)", text: "See you at 7 :)")],
            "only notifications that would sound and say something pass: \(GuestNotification.parse(dump))")
 }
+
+/// Seen on macOS 26: outside of the Applications folder the request is turned
+/// down without a question, and System Settings does not list Nemu yet.
+func testNotificationRefusal() {
+    expect(NotificationRefusal(isUndecided: true).localizedDescription.contains("Applications folder"),
+           "a refusal nobody was asked about does not send people to System Settings")
+    expect(NotificationRefusal(isUndecided: false).localizedDescription.contains("System Settings"),
+           "a no can be taken back there")
+}

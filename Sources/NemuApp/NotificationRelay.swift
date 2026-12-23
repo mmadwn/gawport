@@ -14,8 +14,12 @@ final class NotificationRelay: NSObject {
         return center
     }()
 
-    /// Asks macOS once; false means the user said no.
-    func allow() async -> Bool { (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false }
+    /// Asks macOS, which passes the question on once. Throws a `NotificationRefusal`.
+    func allow() async throws {
+        if (try? await center.requestAuthorization(options: [.alert, .sound])) == true { return }
+        let status = await center.notificationSettings().authorizationStatus
+        throw NotificationRefusal(isUndecided: status == .notDetermined)
+    }
 
     /// Passes on what is new since the last call. The first call only learns
     /// what is there, so switching this on does not repeat old notifications.

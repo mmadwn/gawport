@@ -33,6 +33,23 @@ public struct GuestNotification: Equatable, Sendable {
     }
 }
 
+/// Why macOS does not show Nemu's notifications, and what helps.
+public enum NotificationRefusal: Error, LocalizedError, Equatable {
+    /// macOS turned the request down without asking anyone, which it does for
+    /// an app that is not in the Applications folder.
+    case notInstalled
+    case declined
+
+    public init(isUndecided: Bool) { self = isUndecided ? .notInstalled : .declined }
+
+    public var errorDescription: String? {
+        switch self {
+        case .notInstalled: return tr("Move Nemu into the Applications folder and open it from there, then switch this on again.")
+        case .declined: return tr("Allow it in System Settings › Notifications › Nemu, then switch this on again.")
+        }
+    }
+}
+
 extension Actions {
     public static func notifications(_ instance: Instance) throws -> [GuestNotification] {
         GuestNotification.parse(try adb(for: instance).shell("dumpsys notification --noredact", timeout: Adb.probeTimeout))
