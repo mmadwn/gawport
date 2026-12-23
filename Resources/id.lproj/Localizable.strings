@@ -164,6 +164,7 @@
 "Show notifications on this Mac" = "Tampilkan notifikasi di Mac ini";
 "Shared folder" = "Folder bersama";
 "Android: “Gawport Shared”" = "Di Android: “Gawport Shared”";
+"Show in Finder" = "Tampilkan di Finder";
 "Location" = "Lokasi";
 "Latitude, longitude" = "Lintang, bujur";
 "Set" = "Terapkan";
@@ -304,6 +305,8 @@
 "Slow down instances in the background" = "Perlambat instance di latar belakang";
 "Only the player in front runs at full speed. The others keep going on what is left of the Mac, so a game that has to stay fast in the background should not use this." = "Hanya player di depan yang berjalan penuh. Yang lain memakai sisa tenaga Mac, jadi jangan dipakai kalau ada game yang harus tetap cepat di belakang.";
 "Log of %@" = "Log %@";
+"Report a Problem…" = "Laporkan Masalah…";
+"Copy System Details" = "Salin Detail Sistem";
 "Nothing logged yet. The log starts with the next boot." = "Belum ada catatan. Log dimulai saat dinyalakan berikutnya.";
 
 /* What went wrong */

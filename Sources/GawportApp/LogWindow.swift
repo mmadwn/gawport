@@ -25,6 +25,12 @@ final class LogWindowController: NSWindowController, NSWindowDelegate {
         window.center()
         super.init(window: window)
         window.delegate = self
+        let reveal = NSButton(title: tr("Show in Finder"), target: self, action: #selector(showInFinder))
+        reveal.bezelStyle = .accessoryBarAction
+        let accessory = NSTitlebarAccessoryViewController()
+        accessory.layoutAttribute = .trailing
+        accessory.view = reveal
+        window.addTitlebarAccessoryViewController(accessory)
         load()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.load() }
@@ -36,6 +42,12 @@ final class LogWindowController: NSWindowController, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         timer?.invalidate()
         onClose?()
+    }
+
+    /// Before the first boot there is only the folder.
+    @objc private func showInFinder() {
+        let hasLog = FileManager.default.fileExists(atPath: log.path)
+        NSWorkspace.shared.activateFileViewerSelecting([hasLog ? log : log.deletingLastPathComponent()])
     }
 
     /// Shows the end of the log, and stays at the end if the reader is there.
