@@ -10,8 +10,22 @@ developer account. Check that you downloaded it from
 https://github.com/mmadwn/gawport/releases before you allow it.
 
 On first start Gawport downloads Google's Android Emulator and an Android image
-(about 2.4 GB) straight from Google. It needs a Mac with Apple silicon, macOS
-13 or later, and about 12 GB of free space.
+(about 2.4 GB) straight from Google.
+
+What it needs: a Mac with Apple silicon, macOS 13 or later, and about 12 GB of
+free space. 16 GB of memory is recommended. Gawport was only tested on macOS
+26.5, on an Apple M5 with 16 GB. Older versions of macOS and Macs with 8 GB are
+untested. Intel Macs do not work.
+
+What leaves your Mac: Gawport itself sends nothing. Google's emulator is started
+with usage data switched off. Android inside talks to Google like any Android
+device.
+
+If something goes wrong: Help > Report a Problem... opens the form, and Help >
+Copy System Details puts the line it asks for on the clipboard.
+
+Removing it: the list of folders is at
+https://github.com/mmadwn/gawport#uninstall
 
 
 MEMBUKA GAWPORT PERTAMA KALI
@@ -26,5 +40,19 @@ developer Apple berbayar. Pastikan Anda mengunduhnya dari
 https://github.com/mmadwn/gawport/releases sebelum mengizinkannya.
 
 Saat pertama dibuka, Gawport mengunduh Android Emulator dan image Android
-(sekitar 2,4 GB) langsung dari Google. Perlu Mac dengan Apple silicon, macOS
-13 atau lebih baru, dan ruang kosong sekitar 12 GB.
+(sekitar 2,4 GB) langsung dari Google.
+
+Yang diperlukan: Mac dengan Apple silicon, macOS 13 atau lebih baru, dan ruang
+kosong sekitar 12 GB. Disarankan memori 16 GB. Gawport baru diuji di macOS 26.5,
+di Apple M5 dengan memori 16 GB. macOS yang lebih lama dan Mac dengan memori
+8 GB belum diuji. Mac Intel tidak bisa.
+
+Yang keluar dari Mac Anda: Gawport sendiri tidak mengirim apa pun. Emulator
+Google dijalankan dengan data pemakaian dimatikan. Android di dalamnya
+berhubungan dengan Google seperti perangkat Android biasa.
+
+Kalau ada masalah: Bantuan > Laporkan Masalah... membuka formulirnya, dan
+Bantuan > Salin Detail Sistem menyalin baris yang diminta di sana.
+
+Menghapusnya: daftar foldernya ada di
+https://github.com/mmadwn/gawport#uninstall
