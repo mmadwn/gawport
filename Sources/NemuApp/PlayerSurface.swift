@@ -45,8 +45,10 @@ final class PlayerSurface: NSView {
             message.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
         renderer.onFirstFrame = { [weak self] in self?.message.isHidden = true }
-        input.onAimChange = { isAiming in
-            // The pointer stays put and out of sight while the mouse turns the view.
+        input.onAimChange = { [weak self] isAiming in
+            // The pointer stays put and out of sight while the mouse turns the
+            // view. Elsewhere, its clicks would go to another app.
+            if isAiming, let middle = self?.middle { CGWarpMouseCursorPosition(middle) }
             CGAssociateMouseAndMouseCursorPosition(isAiming ? 0 : 1)
             isAiming ? NSCursor.hide() : NSCursor.unhide()
         }
@@ -93,6 +95,13 @@ final class PlayerSurface: NSView {
     }
 
     // MARK: Mouse
+
+    /// The middle of the player on the desktop, counted from the top.
+    private var middle: CGPoint? {
+        guard let window, let desktop = NSScreen.screens.first?.frame else { return nil }
+        let p = window.convertPoint(toScreen: convert(CGPoint(x: bounds.midX, y: bounds.midY), to: nil))
+        return CGPoint(x: p.x, y: desktop.maxY - p.y)
+    }
 
     private func point(_ event: NSEvent) -> PlayerInput.Point {
         let p = convert(event.locationInWindow, from: nil), area = picture
