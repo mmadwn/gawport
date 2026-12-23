@@ -82,6 +82,34 @@ func testPerformanceSettings() {
            "the high profile fits the Mac")
 }
 
+/// An instance with this driver did not start before macOS 26, and nothing
+/// kept anyone from choosing it.
+func testDriverFitsTheMac() {
+    for version in [13, 15, 26, 27] {
+        expect(GraphicsDriver.kosmickrisp.isAvailable(onMacOS: version) == (version >= 26), "KosmicKrisp on macOS \(version)")
+        expect(GraphicsDriver.automatic.isAvailable(onMacOS: version) && GraphicsDriver.moltenvk.isAvailable(onMacOS: version),
+               "the others run everywhere: \(version)")
+    }
+    expect(GraphicsDriver.kosmickrisp.environment(onMacOS: 15).isEmpty, "an instance that has it already boots with the engine's own choice")
+    expect(GraphicsDriver.kosmickrisp.environment(onMacOS: 26) == ["ANDROID_EMU_VK_SELECT_ICD": "kosmickrisp"]
+           && GraphicsDriver.moltenvk.environment(onMacOS: 15) == ["ANDROID_EMU_VK_SELECT_ICD": "moltenvk"], "and gets what it can have")
+}
+
+/// Runs after `testDelete`, in the throwaway home that it leaves the process with.
+func testDriverIsRefused() {
+    guard GawportPaths.support.path.contains("/gawport-home-") else { return expect(false, "instances go to a throwaway home") }
+    func refusal(_ body: () throws -> Void) -> String {
+        do { try body(); return "nothing" } catch { return error.localizedDescription }
+    }
+    let created = refusal { _ = try Engine.create(name: "Old", driver: .kosmickrisp, macOS: 15) }
+    expect(created.contains("needs macOS 26"), "a new instance cannot have it: \(created)")
+    expect(!refusal { _ = try Engine.create(name: "Old", driver: .kosmickrisp, macOS: 26) }.contains("needs macOS"), "on macOS 26 it can")
+    let one = Instance(id: "1", name: "One", avdName: "gawport_test-driver", port: 5690, cores: 4, memoryMB: 4096, width: 720, height: 1600, dpi: 320,
+                       systemImage: "", device: "", createdAt: Date(), lastPid: 0)
+    let changed = refusal { _ = try Engine.updateSettings(one, to: .standard, driver: .kosmickrisp, macOS: 15) }
+    expect(changed.contains("needs macOS 26"), "nor can one be switched to it: \(changed)")
+}
+
 func testCreatedFiles() {
     let box = Sandbox()
     expect(box.ctl("create", "Tab", "--device", "pixel_tablet", "--storage", "32", "--hz", "120").ok, "an instance is created")

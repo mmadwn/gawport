@@ -71,6 +71,19 @@ func testCrashReasonIsShown() {
     expect(status.contains("Library not loaded: @rpath/libfoo.dylib"), "a failed boot says why: \(status)")
 }
 
+func testProblemReport() {
+    expect(Support.newIssue.absoluteString == "https://github.com/mmadwn/gawport/issues/new/choose", "a report starts at the forms")
+    let box = Sandbox(), engine = box.sdk.appendingPathComponent("emulator/emulator")
+    let memory = ProcessInfo.processInfo.physicalMemory >> 30
+    let details = Support.systemDetails(version: "0.2.1", engine: EngineBinary(url: engine))
+    expect(details.hasPrefix("Gawport 0.2.1, macOS ") && details.hasSuffix(", \(memory) GB, Android Emulator 37.3.10 (tested)")
+           && details.components(separatedBy: ", ").count == 6 && !details.contains("unknown") && !details.contains("\n"),
+           "one line says what runs where: \(details)")
+    box.setEngineVersion("37.4.5")
+    expect(Support.systemDetails(version: "", engine: EngineBinary(url: engine)).hasSuffix("37.4.5 (untested)"), "with an untested engine")
+    expect(Support.systemDetails(version: "", engine: nil).hasSuffix("Android Emulator not installed"), "and without any")
+}
+
 /// Seen in a fresh account: Android asked to allow this Mac, and the app only
 /// said "booting" until it gave up.
 func testApprovalIsAskedFor() {

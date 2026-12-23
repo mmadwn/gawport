@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: What Gawport does not do
+    url: https://github.com/mmadwn/gawport#what-it-does
+    about: Some games refuse emulators, for one. Have a look here first.
