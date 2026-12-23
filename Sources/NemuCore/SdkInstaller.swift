@@ -156,7 +156,9 @@ public enum SdkInstaller {
     }
 }
 
-/// One file over HTTP. Goes on where it stopped when the connection drops.
+/// One file over HTTP. Goes on where it stopped when the connection drops,
+/// for which it has to come as it is: Google compresses some packages for
+/// whoever allows it, and nobody can start in the middle of that.
 private final class Download: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     private let url: URL, file: URL
     private let progress: @Sendable (Int64) -> Void
@@ -172,12 +174,14 @@ private final class Download: NSObject, URLSessionDownloadDelegate, @unchecked S
     func run() async throws {
         let session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
+        var request = URLRequest(url: url)
+        request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         var rest: Data?, tries = 0
         while true {
             do {
                 return try await withTaskCancellationHandler {
                     try await withCheckedThrowingContinuation { continuation in
-                        let task = rest.map(session.downloadTask(withResumeData:)) ?? session.downloadTask(with: url)
+                        let task = rest.map(session.downloadTask(withResumeData:)) ?? session.downloadTask(with: request)
                         let stop = lock.withLock {
                             (waiting, self.task) = (continuation, task)
                             return isCancelled

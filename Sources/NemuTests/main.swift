@@ -57,6 +57,7 @@ testSdkIndex()
 testUnpackingGoogleArchives()
 testMissingEngineIsExplained()
 testDelete()
+await testDownloadGoesOnAfterADrop()
 
 print("\(checks) checks, \(failures) failure(s)")
 exit(failures == 0 ? 0 : 1)
