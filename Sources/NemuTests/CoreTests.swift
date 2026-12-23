@@ -345,35 +345,31 @@ func testDelete() {
 }
 
 func testKeymap() {
-    let base = Keymap()
-    expect(base.stick?.up == "w" && base.stick?.down == "s"
-           && base.stick?.left == "a" && base.stick?.right == "d", "default stick keys")
-    expect(base.buttons.count == 2 && base.buttons[0].key == "j"
-           && base.buttons[1].key == "space", "default buttons")
-    expect(base.mouse.isEmpty, "default mouse map is empty")
+    func read(_ json: String) -> Keymap? { try? JSONDecoder().decode(Keymap.self, from: Data(json.utf8)) }
 
-    let empty = (try? JSONDecoder().decode(Keymap.self, from: Data("{}".utf8))) ?? Keymap(stick: nil)
-    expect(empty.stick == nil, "missing stick decodes to nil")
-    expect(empty.buttons == Keymap().buttons, "missing buttons fall back to defaults")
-    expect(empty.mouse.isEmpty, "missing mouse decodes empty")
+    // Files from before controls had kinds.
+    let old = read("""
+    {"stick":{"x":0.3,"up":"i"},"buttons":[{"label":"Fire"},{"label":"Jump","key":"space","x":0.7}],"mouse":{"right":"fire"}}
+    """)
+    expect(old?.isOn == true && old?.controls.map(\.kind) == [.stick, .button, .button], "an old file is read")
+    expect(old?.controls[0].keys == ["i", "a", "s", "d"] && old?.controls[0].x == 0.3 && old?.controls[0].radius == 0.075,
+           "its stick keeps what was set and fills in the rest")
+    expect(old?.controls[1].keys == ["fire", "mouse.right"], "its mouse button joins the button it stood for")
+    expect(old?.controls[2].x == 0.7 && old?.controls[2].y == 0.5, "its buttons keep their place")
+    expect(read("{}")?.controls == Array(Keymap.standardControls.dropFirst()), "an old file without a stick has none")
 
-    let partial = """
-    {"stick":{"x":0.3,"up":"i"},"buttons":[{"label":"Fire"}],"mouse":{"right":"j"}}
-    """
-    let decoded = (try? JSONDecoder().decode(Keymap.self, from: Data(partial.utf8))) ?? Keymap(stick: nil)
-    expect(decoded.stick?.x == 0.3 && decoded.stick?.up == "i", "stick keeps explicit fields")
-    expect(decoded.stick?.down == "s" && decoded.stick?.radius == 0.075, "stick missing fields default")
-    expect(decoded.buttons.count == 1 && decoded.buttons[0].key == "fire"
-           && decoded.buttons[0].x == 0.5 && decoded.buttons[0].radius == 0.05,
-           "button missing fields default (key from label)")
-    expect(decoded.mouse["right"] == "j", "mouse mapping decodes")
+    var map = Keymap()
+    map.controls.append(.init(.skill, label: "Ult", keys: ["r", "pad.y"], x: 0.8, y: 0.8, radius: 0.1))
+    map.controls[1].tapsPerSecond = 8
+    let data = (try? JSONEncoder().encode(map)) ?? Data()
+    expect(try! JSONDecoder().decode(Keymap.self, from: data) == map, "a map survives a round trip")
 
-    var custom = Keymap()
-    custom.mouse["middle"] = "j"
-    custom.buttons[0].x = 0.4
-    let data = (try? JSONEncoder().encode(custom)) ?? Data()
-    let round = (try? JSONDecoder().decode(Keymap.self, from: data)) ?? Keymap(stick: nil)
-    expect(round == custom, "keymap round trip")
+    let wild = read("""
+    {"controls":[{"kind":"stick","keys":["w"],"x":7,"radius":-3},{"kind":"button","tapsPerSecond":9999}]}
+    """)
+    expect(wild?.controls[0].keys.count == 4 && wild?.controls[0].x == 1 && wild?.controls[0].radius == 0.01
+           && wild?.controls[1].tapsPerSecond == 50, "an imported file cannot break the player")
+    expect(read(#"{"controls":[{"kind":"teleport"}]}"#) == nil, "an unknown kind is refused")
 }
 
 func testLifecycle() {

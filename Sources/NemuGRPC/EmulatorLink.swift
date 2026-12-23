@@ -137,6 +137,14 @@ public final class EmulatorLink {
         call.status.whenComplete { [weak self] _ in Task { @MainActor in self?.onDisconnect?() } }
     }
 
+    /// Waits until the engine has taken all input, for a program about to exit.
+    public func finishInput() async {
+        guard let input else { return }
+        input.sendEnd(promise: nil)
+        _ = try? await input.status.get()
+        self.input = nil
+    }
+
     public func shutdown() {
         onDisconnect = nil
         stream?.cancel(promise: nil)

@@ -26,7 +26,7 @@ let package = Package(
             ],
             swiftSettings: strict
         ),
-        .executableTarget(name: "nemuctl", dependencies: ["NemuCore"], swiftSettings: strict),
+        .executableTarget(name: "nemuctl", dependencies: ["NemuCore", "NemuGRPC", "NemuInput"], swiftSettings: strict),
         .executableTarget(name: "NemuApp", dependencies: ["NemuCore", "NemuGRPC", "NemuInput"], swiftSettings: strict),
         .executableTarget(name: "NemuTests", dependencies: ["NemuCore", "NemuInput", "nemuctl"], swiftSettings: strict),
     ]

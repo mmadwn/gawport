@@ -1,5 +1,7 @@
 import Foundation
 import NemuCore
+import NemuGRPC
+import NemuInput
 
 let usage = """
 nemuctl — Android emulator instance manager
@@ -22,6 +24,10 @@ nemuctl — Android emulator instance manager
   nemuctl install <name> <app.apk>
   nemuctl apps <name>
   nemuctl launch <name> <package>
+  nemuctl tap <name> <x> <y> [--times N] [--every MS]
+      x and y are fractions of the picture, from 0 to 1
+  nemuctl macros
+  nemuctl play <name> <macro> [--times N | --loop] [--speed X]
   nemuctl engine [<path>|auto]    show or pick the emulator build
 """
 
@@ -54,6 +60,21 @@ struct Arguments {
         return value
     }
 
+    mutating func decimal(_ name: String) throws -> Double? {
+        guard let text = try option(name) else { return nil }
+        guard let value = Double(text), value > 0 else { throw NemuError.failed("\(name) needs a number above 0, not “\(text)”.") }
+        return value
+    }
+
+    /// A position on the picture.
+    mutating func fraction(_ what: String) throws -> Double {
+        let text = try word(what)
+        guard let value = Double(text), (0...1).contains(value) else {
+            throw NemuError.failed("\(what) runs from 0 to 1, not “\(text)”.")
+        }
+        return value
+    }
+
     /// The next positional word, or nil when there is none.
     mutating func optionalWord() -> String? {
         words.first?.hasPrefix("--") == false ? words.removeFirst() : nil
@@ -81,7 +102,22 @@ struct Arguments {
     }
 }
 
-func run(_ command: String, _ args: inout Arguments) throws {
+/// Runs input against a booted instance and returns once it has arrived.
+@MainActor
+func play(on instance: Instance, _ actions: (PlayerInput) async throws -> Void) async throws {
+    guard let access = Engine.grpcAccess(instance) else { throw NemuError.failed("\(instance.name) is not running.") }
+    var geometry = DisplayGeometry(panel: PixelSize(instance.width, instance.height))
+    if let state = Engine.adb(instance)?.displayState() { (geometry.logical, geometry.rotation) = state }
+    let link = EmulatorLink(access), input = PlayerInput(geometry: geometry)
+    input.onTouch = { link.touch(x: $0, y: $1, down: $2, finger: $3) }
+    input.onKey = { link.key($0, down: $1) }
+    try await actions(input)
+    await link.finishInput()
+    link.shutdown()
+}
+
+@MainActor
+func run(_ command: String, _ args: inout Arguments) async throws {
     let store = InstanceStore.shared
     switch command {
     case "list":
@@ -208,6 +244,33 @@ func run(_ command: String, _ args: inout Arguments) throws {
         try Actions.launch(instance, packageID: package)
         print("launched \(package)")
 
+    case "tap":
+        let instance = try args.instance(), x = try args.fraction("x"), y = try args.fraction("y")
+        let times = try args.number("--times") ?? 1, every = try args.number("--every") ?? 100
+        try args.finish()
+        guard times > 0, every >= 20 else { throw NemuError.failed("--times starts at 1 and --every at 20 ms.") }
+        try await play(on: instance) { input in
+            for i in 0..<times {
+                if i > 0 { try await Task.sleep(for: .milliseconds(every / 2)) }
+                input.perform(.touch(x: x, y: y, down: true, finger: 1))
+                try await Task.sleep(for: .milliseconds(max(every / 2, 30)))
+                input.perform(.touch(x: x, y: y, down: false, finger: 1))
+            }
+        }
+
+    case "macros":
+        try args.finish()
+        print(Macro.names.isEmpty ? "no macros; record one in a player" : Macro.names.joined(separator: "\n"))
+
+    case "play":
+        let instance = try args.instance(), macro = try Macro.load(args.word("macro name"))
+        let loops = args.flag("--loop"), times = try args.number("--times") ?? 1
+        let speed = try args.decimal("--speed") ?? 1
+        try args.finish()
+        try await play(on: instance) { input in
+            await macro.play(times: loops ? nil : times, speed: speed) { input.perform($0) }
+        }
+
     case "engine":
         if let choice = args.optionalWord() {
             var settings = NemuSettings.load()
@@ -273,7 +336,7 @@ do {
     guard !words.isEmpty else { throw NemuError.failed(usage) }
     let command = words.removeFirst()
     var arguments = Arguments(words)
-    try run(command, &arguments)
+    try await run(command, &arguments)
 } catch {
     FileHandle.standardError.write(Data("\(error.localizedDescription)\n".utf8))
     exit(1)

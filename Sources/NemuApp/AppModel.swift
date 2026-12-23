@@ -337,6 +337,7 @@ final class AppModel: ObservableObject {
         if let player = players[instance.id] { return player.show() }
         let player = PlayerWindowController(instance: instance)
         player.onClose = { [weak self] in self?.players[instance.id] = nil }
+        player.otherPlayers = { [weak self, weak player] in self?.players.values.filter { $0 !== player } ?? [] }
         players[instance.id] = player
         player.show()
     }

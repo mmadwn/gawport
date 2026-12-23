@@ -19,13 +19,19 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     private var hideChrome: DispatchWorkItem?
     private var resizeStream: DispatchWorkItem?
     private var closed = false
+    /// The package in front, whose controls are in use.
+    private var app: String?
+    private var recorder: MacroRecorder?
+    private var playing: Task<Void, Never>?
+    private var mirrors = false
+    var otherPlayers: () -> [PlayerWindowController] = { [] }
     private let stats = FrameStats()
     private let guestQueue = DispatchQueue(label: "nemu.player.guest")
 
     init(instance: Instance) {
         self.instance = instance
         let panel = PixelSize(instance.width, instance.height)
-        surface = PlayerSurface(geometry: DisplayGeometry(panel: panel), keymap: Keymap.load(for: instance.avdName))
+        surface = PlayerSurface(geometry: DisplayGeometry(panel: panel), keymap: Keymap.load(app: nil, avd: instance.avdName))
         chrome = PlayerChrome(name: instance.name, detail: "connecting")
         let window = NSWindow(contentRect: .zero,
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -47,7 +53,8 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         surface.onMouseActivity = { [weak self] in self?.revealChrome() }
         surface.onResize = { [weak self] in self?.matchStreamToWindow() }
         surface.onPaste = { [weak self] in self?.paste() }
-        surface.onKeymapEdited = { [weak self] in self?.setGameControls(on: true) }
+        surface.onControlsEdited = { [weak self] in self?.setGameControls(on: true) }
+        surface.input.onAction = { [weak self] in self?.acted($0) }
         surface.input.onTouch = { [weak self] x, y, down, finger in
             self?.link?.touch(x: x, y: y, down: down, finger: finger)
         }
@@ -140,10 +147,18 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         switch event {
         case .rotation(let turns): apply(rotation: turns)
         case .typing(let typing): surface.input.isTyping = typing
-        case .app(let package):
-            let instance = instance
-            guestQueue.async { Engine.matchFrameRate(instance, of: package) }
+        case .app(let package): switched(to: package)
         }
+    }
+
+    /// Game controls belong to the app in front.
+    private func switched(to package: String) {
+        guard package != app, !surface.isEditingControls else { return }
+        app = package
+        surface.input.keymap = Keymap.load(app: package, avd: instance.avdName)
+        chrome.setGameControls(on: surface.input.keymap.isOn)
+        let instance = instance
+        guestQueue.async { Engine.matchFrameRate(instance, of: package) }
     }
 
     /// Reads the display itself, for the state at connect and as a safety net
@@ -152,7 +167,11 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         guard let adb = Engine.adb(instance) else { return }
         guestQueue.async { [weak self] in
             guard let state = adb.displayState() else { return }
-            DispatchQueue.main.async { self?.apply(logical: state.size, rotation: state.rotation) }
+            let app = adb.frontApp()
+            DispatchQueue.main.async {
+                self?.apply(logical: state.size, rotation: state.rotation)
+                if let app { self?.switched(to: app) }
+            }
         }
     }
 
@@ -273,18 +292,83 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
             let landscape = surface.geometry.upright.width < surface.geometry.upright.height
             onGuest { try Actions.rotate(instance, landscape: landscape) }
         case .screenshot: takeScreenshot()
-        case .gameControls: setGameControls(on: !surface.input.keymap.isOn)
+        case .gameControls: chrome.open(controlsMenu(), at: .gameControls)
         case .fullscreen: toggleFullscreen()
         }
     }
 
+    // MARK: Game controls
+
     private func setGameControls(on: Bool) {
         surface.input.keymap.isOn = on
-        surface.input.keymap.save(for: instance.avdName)
         chrome.setGameControls(on: on)
+        do { try surface.input.keymap.save(app: app, avd: instance.avdName) } catch {
+            flash("Could not save the controls: \(error.localizedDescription)")
+        }
     }
 
-    func toggleKeymapEditor() { surface.toggleKeymapEditor() }
+    func toggleControlsEditor() { surface.toggleControlsEditor() }
+
+    private func controlsMenu() -> NSMenu {
+        let menu = NSMenu()
+        let isOn = surface.input.keymap.isOn
+        menu.add("Use Game Controls", isOn: isOn) { [weak self] in self?.setGameControls(on: !isOn) }
+        menu.add("Edit Controls…  ⌘K") { [weak self] in self?.toggleControlsEditor() }
+        if let pad = Gamepads.connected.first { menu.addNote("Gamepad: \(pad)") }
+        menu.addItem(.separator())
+        if let recorder {
+            menu.add("Stop Recording Macro") { [weak self] in self?.finishMacro(recorder) }
+        } else {
+            menu.add("Record Macro") { [weak self] in self?.recordMacro() }
+        }
+        if playing != nil { menu.add("Stop Macro") { [weak self] in self?.stopMacro() } }
+        for (title, times) in [("Play Macro", 1), ("Loop Macro", nil)] as [(String, Int?)] {
+            menu.addMenu(title, items: Macro.names) { [weak self] in self?.playMacro($0, times: times) }
+        }
+        menu.addMenu("Delete Macro", items: Macro.names) { [weak self] name in
+            do { try Macro.delete(name) } catch { self?.flash(error.localizedDescription) }
+        }
+        menu.addItem(.separator())
+        menu.add("Mirror Input to Other Players", isOn: mirrors) { [weak self] in self?.mirrors.toggle() }
+        return menu
+    }
+
+    /// Everything the user does here, for the macro and the mirrored players.
+    private func acted(_ action: PlayerInput.Action) {
+        recorder?.add(action)
+        if mirrors { otherPlayers().forEach { $0.surface.input.perform(action) } }
+    }
+
+    private func recordMacro() {
+        stopMacro()
+        recorder = MacroRecorder()
+        flash("Recording. Stop it from the game controls menu.")
+    }
+
+    private func finishMacro(_ recorder: MacroRecorder) {
+        self.recorder = nil
+        let macro = recorder.finish()
+        guard !macro.steps.isEmpty else { return flash("Nothing was recorded") }
+        guard let name = NSAlert.ask("Save Macro", "Name", text: app.map { $0 + " macro" } ?? "Macro") else { return }
+        do { try macro.save(as: name) } catch { return flash(error.localizedDescription) }
+        flash("Saved macro \(name)")
+    }
+
+    private func playMacro(_ name: String, times: Int?) {
+        stopMacro()
+        do {
+            let macro = try Macro.load(name)
+            playing = Task { [weak self] in
+                await macro.play(times: times) { self?.surface.input.perform($0) }
+                self?.playing = nil
+            }
+        } catch { flash(error.localizedDescription) }
+    }
+
+    private func stopMacro() {
+        playing?.cancel()
+        playing = nil
+    }
 
     private func takeScreenshot() {
         let instance = instance
@@ -327,11 +411,14 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         shapeWindow()
     }
 
+    func windowDidBecomeKey(_ notification: Notification) { Gamepads.shared.receiver = surface }
+
     func windowDidResignKey(_ notification: Notification) { surface.input.releaseAll() }
 
     func windowWillClose(_ notification: Notification) {
         closed = true
         timer?.invalidate()
+        stopMacro()
         surface.input.releaseAll()
         watcher?.stop()
         link?.shutdown()
