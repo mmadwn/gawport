@@ -20,6 +20,8 @@ Swift 6.2, language mode 6, warnings are errors · SwiftPM · SwiftUI + AppKit �
 1.24.2 · swift-protobuf 1.28.2 · macOS 13+.
 
 The engine is the user's own SDK emulator, 37.2.12 or later; it is never bundled (SDK license 3.4).
+Setup downloads the one in `SdkPackage.testedEngine`. It moves together with
+`EngineBinary.testedThrough`, after a new engine was seen working in the app.
 
 ## Commands
 
