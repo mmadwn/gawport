@@ -66,6 +66,13 @@ private let racingControls = Keymap(controls: [
     .init(.skill, label: "Nitro", keys: ["mouse.right"], x: 0.906, y: 0.53, radius: 0.12),
 ])
 
+/// The same for someone who knows them by heart.
+private let hiddenControls: Keymap = {
+    var keymap = racingControls
+    keymap.showsKeys = false
+    return keymap
+}()
+
 /// One of each kind, keys with long names, one without a key, and every sort of button.
 private let crowded = Keymap(controls: [
     .init(.stick, keys: ["up", "left", "down", "right"], x: 0.106, y: 0.75, radius: 0.15),
@@ -93,6 +100,7 @@ private let crowded = Keymap(controls: [
     player("recording-landscape", longWide, Samples.game, width: 1000, controls: racingControls, then: records(754)),
     player("playing", Samples.racing, Samples.game, width: 1000, controls: racingControls),
     player("playing-worst", longWide, Samples.game, width: 620, controls: crowded),
+    player("playing-hidden", Samples.racing, Samples.game, width: 1000, controls: hiddenControls),
     player("typing", Samples.racing, Samples.game, width: 1000, controls: racingControls, isOn: false),
     // Its bar is a material, which only the screen can mix.
     player("full-screen", Samples.racing, Samples.game, width: 1400, controls: racingControls, isFullscreen: true, isOnScreen: true),
@@ -110,6 +118,7 @@ private let crowded = Keymap(controls: [
     player("editor", Samples.racing, Samples.game, width: 1000, controls: racingControls, then: edits()),
     player("editor-worst", longWide, Samples.game, width: 1000, controls: crowded, then: edits()),
     player("editor-settings", Samples.racing, Samples.game, width: 1000, controls: racingControls, isOnScreen: true, then: edits(1)),
+    player("editor-settings-side", Samples.racing, Samples.game, width: 1000, controls: racingControls, isOnScreen: true, then: edits(3)),
     player("editor-settings-worst", longWide, Samples.game, width: 1000, controls: crowded, isOnScreen: true, then: edits(1)),
     player("editor-settings-stick", Samples.pixel, Samples.home720, width: 340, controls: Keymap(), isOnScreen: true, then: edits(0)),
     player("editor-settings-camera", Samples.racing, Samples.game, width: 1000, controls: crowded, isOnScreen: true, then: edits(5)),

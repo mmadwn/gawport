@@ -339,16 +339,16 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
 
     private func setKeys(play: Bool) {
         // Without controls there is nothing to play with yet.
-        if play, surface.input.keymap.controls.isEmpty { toggleControlsEditor() } else { use(surface.input.keymap, isOn: play) }
+        if play, surface.input.keymap.controls.isEmpty { toggleControlsEditor() } else { change { $0.isOn = play } }
         if play, surface.input.isTyping { view.say(tr("Keys type while a text field is open in Android.")) }
         // The bar shows what is, not what was clicked.
         showKeys()
     }
 
-    /// Switches to these controls and keeps them for the app in front.
-    private func use(_ keymap: Keymap, isOn: Bool) {
-        var keymap = keymap
-        keymap.isOn = isOn
+    /// Changes the controls and keeps them for the app in front.
+    private func change(_ edit: (inout Keymap) -> Void) {
+        var keymap = surface.input.keymap
+        edit(&keymap)
         guard keymap != surface.input.keymap else { return }
         surface.input.keymap = keymap
         do { try keymap.save(app: app, avd: instance.avdName) } catch {
@@ -360,7 +360,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         if let edited = surface.finishEditing() {
             // Where the keys go stays as it was, but a game's first controls are meant to be used.
             let isFirst = surface.input.keymap.controls.isEmpty && !edited.controls.isEmpty
-            use(edited, isOn: isFirst || edited.isOn)
+            change { $0 = edited; $0.isOn = isFirst || edited.isOn }
             if isFirst { view.say(tr("Keys now play. To type, switch them in the bar.")) }
         } else {
             surface.editControls()
@@ -392,6 +392,12 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         let menu = NSMenu()
         menu.add(tr("Edit Controls…")) { [weak self] in self?.toggleControlsEditor() }
         menu.items.last?.keyEquivalent = "k"
+        if !surface.input.keymap.controls.isEmpty {
+            menu.add(tr("Show Keys on the Game"), isOn: surface.input.keymap.showsKeys) { [weak self] in
+                self?.change { $0.showsKeys.toggle() }
+                self?.showKeys()
+            }
+        }
         if let pad = Gamepads.connected.first { menu.addNote(tr("Gamepad: \(pad)")) }
         menu.addItem(.separator())
         if let macro {

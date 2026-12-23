@@ -15,7 +15,6 @@ struct ControlMark: View {
     var body: some View {
         caps
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(ControlMark.picture)) } action: { place($0) }
-            .opacity(look == .playing ? 0.55 : 1)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(control.spokenName)
             .accessibilityAddTraits(look == .selected ? .isSelected : [])
@@ -56,7 +55,7 @@ struct ControlMark: View {
         .foregroundStyle(isSelected ? Color.black : .white)
         .padding(.horizontal, 6)
         .frame(minWidth: Metrics.cap, minHeight: Metrics.cap)
-        .background(isSelected ? Color.white : .cap, in: shape)
+        .background(isSelected ? Color.white : look == .playing ? .quietCap : .cap, in: shape)
         .overlay(shape.strokeBorder(.capRing, lineWidth: 1))
         .contentShape(shape)
     }

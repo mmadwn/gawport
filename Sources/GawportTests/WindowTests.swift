@@ -357,6 +357,85 @@ func testEditorWithoutAMouse() {
     player.controller.close()
 }
 
+/// The settings lay on the bar and on Done when their control was near it.
+@MainActor
+func testSettingsNeverCoverTheBar() {
+    let content = CGSize(width: 270, height: 230), screen = CGSize(width: 1512, height: 870), margin: CGFloat = 13
+    for picture in [CGSize(width: 1000, height: 450), CGSize(width: 533, height: 240), CGSize(width: 360, height: 800)] {
+        // At the bottom, at the top, and in the corner of the screen.
+        let tops = [32, screen.height - picture.height - PlayerLayout.bar], lefts = [0, 400, screen.width - picture.width]
+        for (left, top) in tops.flatMap({ top in lefts.map { ($0, top) } }) {
+            let around = CGRect(x: -left, y: -top, width: screen.width, height: screen.height)
+            for (x, y) in stride(from: 0.0, through: 1, by: 0.05).flatMap({ x in stride(from: 0.0, through: 1, by: 0.05).map { (x, $0) } }) {
+                let caps = CGRect(x: x * picture.width - 20, y: y * picture.height - 13, width: 40, height: 26)
+                let spot = SettingsSpot(for: content, at: caps, in: picture, on: around)
+                let body: CGRect
+                switch spot.edge {
+                case .minY: body = CGRect(x: spot.anchor.midX - content.width / 2, y: spot.anchor.minY - margin - content.height, width: content.width, height: content.height)
+                case .minX: body = CGRect(x: spot.anchor.minX - margin - content.width, y: max(spot.anchor.midY - content.height / 2, around.minY), width: content.width, height: content.height)
+                default: body = CGRect(x: spot.anchor.maxX + margin, y: max(spot.anchor.midY - content.height / 2, around.minY), width: content.width, height: content.height)
+                }
+                let bar = CGRect(x: 0, y: picture.height, width: picture.width, height: PlayerLayout.bar)
+                if body.intersects(bar) { expect(false, "\(x), \(y) in \(picture) at \(left), \(top) keeps the bar free: \(body)") }
+                if spot.edge == .minY, body.minY < around.minY { expect(false, "and has room above") }
+            }
+        }
+    }
+    func edge(_ x: Double, _ y: Double) -> NSRectEdge {
+        SettingsSpot(for: content, at: CGRect(x: x * 1000 - 13, y: y * 450 - 13, width: 26, height: 26), in: CGSize(width: 1000, height: 450),
+                     on: CGRect(x: -200, y: -200, width: 1512, height: 870)).edge
+    }
+    expect(edge(0.9, 0.8) == .minY && edge(0.1, 0.7) == .minY, "above a control in the bottom third")
+    expect(edge(0.9, 0.5) == .minX && edge(0.1, 0.5) == .maxX, "else towards the side with more room")
+}
+
+/// Whoever knows the keys can have the whole picture. They still have to work.
+@MainActor
+func testHiddenKeysStillPlay() {
+    let player = Player(1), surface = player.surface, file = GawportPaths.keymapFile("gawport_1")
+    defer { try? FileManager.default.removeItem(at: file) }
+    expect(!player.has("Show Keys on the Game"), "without controls there is nothing to show")
+    player.controller.toggleControlsEditor()
+    surface.draft?.add(.button)
+    surface.draft?.bind("k")
+    player.controller.toggleControlsEditor()
+    expect(!surface.caps.isHidden && player.controller.controlsMenu().items.first { $0.title == "Show Keys on the Game" }?.state == .on, "keys are shown at first")
+    player.choose("Show Keys on the Game")
+    expect(surface.caps.isHidden && player.showsPlay, "they hide, and still play")
+    let touches = player.touches
+    player.press(40, "k")
+    expect(player.touches == touches + 2, "a hidden key touches the game: \(player.touches - touches)")
+    let kept = Keymap.load(app: nil, avd: "gawport_1")
+    expect(!kept.showsKeys && kept.controls.count == 1, "that is kept with the controls")
+    expect((try? JSONDecoder().decode(Keymap.self, from: Data(#"{"controls": []}"#.utf8)))?.showsKeys == true, "older files show them")
+    player.controller.toggleControlsEditor()
+    expect(surface.editor != nil, "the editor shows them all the same")
+    player.controller.toggleControlsEditor()
+    expect(surface.caps.isHidden, "and leaves the choice alone")
+    player.choose("Show Keys on the Game")
+    expect(!surface.caps.isHidden, "they come back")
+    player.controller.close()
+}
+
+/// Symbols that can be clicked have to be seen: they were pale grey on white.
+@MainActor
+func testBarIsReadable() {
+    let player = Player(1)
+    player.resize(700)
+    player.chrome.show(.running, detail: "")
+    for recording in [nil, Date()] {
+        player.chrome.setRecording(since: recording)
+        for look in [NSAppearance.Name.aqua, .darkAqua] {
+            for case let button as ChromeButton in player.shown {
+                let ratio = button.contentTintColor.map { contrast($0, .windowBackgroundColor, look) } ?? 0
+                expect(button.isEnabled && ratio >= 4.5, "\(button.accessibilityLabel() ?? "") on the bar in \(look.rawValue): \(ratio)")
+            }
+        }
+    }
+    player.chrome.setRecording(since: nil)
+    player.controller.close()
+}
+
 @MainActor
 func testRecordingIsSeen() {
     let clocks = [0, 42, 59.6, 754, 3600, 4354].map(StatusMark.clock)

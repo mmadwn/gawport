@@ -14,11 +14,11 @@ final class PlayerSurface: NSView {
 
     /// Lies here until there is a picture, and says why there is none.
     let cover = NSBox(), message = NSTextField(wrappingLabelWithString: "")
-    private let caps = PassiveHost(rootView: PlayingCaps(controls: []))
+    let caps = PassiveHost(rootView: PlayingCaps(controls: []))
     private(set) var draft: KeymapDraft?
     private(set) var editor: NSView?
     /// The settings of a control, next to its caps.
-    private var settings: (popover: NSPopover, id: UUID)?
+    private var settings: (popover: NSPopover, id: UUID, edge: NSRectEdge)?
 
     var geometry: DisplayGeometry {
         didSet {
@@ -257,10 +257,10 @@ final class PlayerSurface: NSView {
     /// Whether a key plays now. A text field in Android takes the keys for as long as it is open.
     var keysPlay: Bool { input.keymap.isOn && !input.keymap.controls.isEmpty && !input.isTyping }
 
-    /// The caps lie on the picture while keys play.
+    /// The caps lie on the picture while keys play, unless they are not wanted there.
     func showCaps() {
         caps.rootView = PlayingCaps(controls: input.keymap.controls)
-        caps.isHidden = !keysPlay || draft != nil
+        caps.isHidden = !keysPlay || !input.keymap.showsKeys || draft != nil
     }
 
     var isEditingControls: Bool { draft != nil }
@@ -289,22 +289,52 @@ final class PlayerSurface: NSView {
         return draft.keymap
     }
 
-    /// Opens the settings of a control next to its caps, on the side away from the middle of the
-    /// game, and lets them follow.
+    /// Opens the settings of a control at its caps, and lets them follow.
     private func showSettings() {
-        guard let draft, let editor, let id = draft.selected, let place = draft.openPlace else {
+        guard let draft, let editor, let window, let id = draft.selected, let caps = draft.openPlace else {
             settings?.popover.close()
             return settings = nil
         }
-        if let settings, settings.id == id { return settings.popover.positioningRect = place }
-        settings?.popover.close()
-        let popover = NSPopover(), content = NSHostingController(rootView: ControlSettings(draft: draft, id: id))
+        let content = NSHostingController(rootView: ControlSettings(draft: draft, id: id))
         content.sizingOptions = .preferredContentSize
+        let corner = window.convertPoint(toScreen: editor.convert(.zero, to: nil)), all = window.screen?.visibleFrame ?? window.frame
+        let spot = SettingsSpot(for: content.sizeThatFits(in: CGSize(width: 1000, height: 1000)), at: caps, in: editor.bounds.size,
+                                on: CGRect(x: all.minX - corner.x, y: corner.y - all.maxY, width: all.width, height: all.height))
+        // A new key can make them too high for where they are.
+        if let settings, settings.id == id, settings.edge == spot.edge { return settings.popover.positioningRect = spot.anchor }
+        settings?.popover.close()
+        let popover = NSPopover()
         // It closes with the selection, not with any click: dragging another control is one.
         popover.behavior = .applicationDefined
         popover.contentViewController = content
-        popover.show(relativeTo: place, of: editor, preferredEdge: place.midX > editor.bounds.midX ? .maxX : .minX)
-        settings = (popover, id)
+        popover.show(relativeTo: spot.anchor, of: editor, preferredEdge: spot.edge)
+        settings = (popover, id, spot.edge)
+    }
+}
+
+/// Where the settings of a control open: over the dimmed picture or beside the window, and never over
+/// the bar. All of it is measured from the top left corner of the picture.
+struct SettingsSpot {
+    /// What they point at, and the side of it they are on. `minY` is above.
+    var anchor: CGRect
+    var edge: NSRectEdge
+
+    /// The arrow, which the size of a popover's content leaves out.
+    private static let arrow: CGFloat = 13
+
+    init(for content: CGSize, at caps: CGRect, in picture: CGSize, on screen: CGRect) {
+        let height = content.height + 2 * Self.arrow, isOnTheRight = caps.midX > picture.width / 2
+        // Beside the caps they are centred, but a popover does not leave the screen at the top.
+        let lowerEdge = max(caps.midY - height / 2, screen.minY) + height
+        if caps.midY <= picture.height * 2 / 3, lowerEdge <= picture.height {
+            (anchor, edge) = (caps, isOnTheRight ? .minX : .maxX)
+        } else if caps.minY - screen.minY >= height {
+            (anchor, edge) = (caps, .minY)
+        } else {
+            // A small window at the top of the screen: beside it, at the height of the caps.
+            edge = screen.maxX - picture.width > -screen.minX ? .maxX : .minX
+            anchor = CGRect(x: edge == .maxX ? picture.width - 1 : 0, y: caps.minY, width: 1, height: caps.height)
+        }
     }
 }
 
@@ -315,6 +345,6 @@ private final class EditorView: NSHostingView<KeymapEditor> {
 }
 
 /// Something to look at that lets every click through to the game.
-private final class PassiveHost<Content: View>: NSHostingView<Content> {
+final class PassiveHost<Content: View>: NSHostingView<Content> {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }

@@ -32,6 +32,8 @@ extension NSColor {
 
     /// A key cap: our graphite, thin enough to see the game's button through it.
     static let cap = NSColor(srgbRed: 18 / 255, green: 20 / 255, blue: 23 / 255, alpha: 0.72)
+    /// The same while someone plays. Only the cap fades; its letter stays white.
+    static let quietCap = cap.withAlphaComponent(0.55)
     static let capRing = NSColor(white: 1, alpha: 0.35)
     /// Over the picture while its controls are edited.
     static let dim = NSColor(white: 0, alpha: 0.45)
@@ -66,6 +68,7 @@ extension ShapeStyle where Self == Color {
     static var ring: Color { Color(nsColor: .ring) }
     static var deviceShadow: Color { Color(nsColor: .deviceShadow) }
     static var cap: Color { Color(nsColor: .cap) }
+    static var quietCap: Color { Color(nsColor: .quietCap) }
     static var capRing: Color { Color(nsColor: .capRing) }
     static var dim: Color { Color(nsColor: .dim) }
 }

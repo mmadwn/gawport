@@ -10,6 +10,8 @@ final class ChromeButton: NSButton {
         super.init(frame: .zero)
         show(symbol: symbol, label: label)
         imagePosition = .imageOnly
+        // What a symbol gets by itself is too faint on the bar in light mode.
+        contentTintColor = .labelColor
         // Keys belong to the guest, also after a click here.
         refusesFirstResponder = true
         isBordered = false
@@ -147,8 +149,6 @@ final class PlayerChrome: NSVisualEffectView {
 
         // Side by side without gaps, so that the pointer never falls between two of them.
         let phone = NSStackView(views: Array(buttons.prefix(3)))
-        // Used all the time, so they stand out from the tools.
-        buttons.prefix(3).forEach { $0.contentTintColor = .labelColor }
         let tools = NSStackView(views: Array(buttons[3..<buttons.count - 1]) + [more, buttons.last!])
         for group in [phone, tools] { group.spacing = 0 }
         for group in [status, phone, tools] { group.setHuggingPriority(.defaultHigh, for: .horizontal) }
@@ -250,7 +250,6 @@ final class PlayerChrome: NSVisualEffectView {
         status.recordingSince = start
         buttons[.record]?.show(symbol: start == nil ? PlayerControl.record.symbol : "stop.circle.fill",
                                label: start == nil ? PlayerControl.record.label : tr("Stop Recording"))
-        buttons[.record]?.contentTintColor = start == nil ? nil : .alarm
         fit()
     }
 

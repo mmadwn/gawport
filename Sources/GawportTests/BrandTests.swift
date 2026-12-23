@@ -40,19 +40,19 @@ func testBrandContrast() {
     }
 }
 
-/// How well a colour reads on another one, by WCAG's formula.
+/// How well a colour reads on another one, which may shine through it, by WCAG's formula.
 @MainActor
 func contrast(_ a: NSColor, _ b: NSColor, _ look: NSAppearance.Name) -> Double {
     /// Relative luminance.
-    func brightness(_ color: NSColor) -> Double {
+    func brightness(_ color: NSColor, over back: NSColor) -> Double {
         func linear(_ part: CGFloat) -> Double { part <= 0.04045 ? part / 12.92 : pow((part + 0.055) / 1.055, 2.4) }
         var sum = 0.0
         NSAppearance(named: look)!.performAsCurrentDrawingAppearance {
-            let rgb = color.usingColorSpace(.sRGB)!
+            let top = color.usingColorSpace(.sRGB)!, rgb = back.usingColorSpace(.sRGB)!.blended(withFraction: top.alphaComponent, of: top.withAlphaComponent(1))!
             sum = 0.2126 * linear(rgb.redComponent) + 0.7152 * linear(rgb.greenComponent) + 0.0722 * linear(rgb.blueComponent)
         }
         return sum
     }
-    let pair = [brightness(a), brightness(b)].sorted()
+    let pair = [brightness(a, over: b), brightness(b, over: b)].sorted()
     return (pair[1] + 0.05) / (pair[0] + 0.05)
 }
