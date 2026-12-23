@@ -58,7 +58,7 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
     private lazy var playerButton = button("Player", target: self, action: #selector(showPlayer))
     private lazy var forceStopButton: NSButton = {
         let b = button("Force Stop", target: self, action: #selector(forceStop))
-        b.toolTip = "Kill without saving; discards the snapshot"
+        b.toolTip = "Kill without saving; the next boot is a cold boot"
         b.isEnabled = false
         return b
     }()
@@ -552,7 +552,7 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
 
         let dialog = NSAlert()
         dialog.messageText = "\(inst.name) hardware"
-        dialog.informativeText = "Changes apply on the next boot and reset the saved snapshot."
+        dialog.informativeText = "Changes apply on the next boot, which will be a cold boot. Named snapshots only load with the hardware they were saved with."
         dialog.accessoryView = grid
         dialog.addButton(withTitle: "Apply")
         dialog.addButton(withTitle: "Cancel")
@@ -678,7 +678,7 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
         stopPhase = "stopping"
         bootButton.isEnabled = true
         bootButton.title = "Cancel"
-        bootButton.toolTip = "Cancel the shutdown and discard the snapshot"
+        bootButton.toolTip = "Stop now without saving; the next boot is a cold boot"
         statusLabel.stringValue = "stopping"
         startSpinner()
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -798,7 +798,7 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
                                       action: #selector(bootFromSnapshot(_:)), keyEquivalent: "")
                 item.target = self
                 item.representedObject = info.name
-                item.isEnabled = usable
+                item.isEnabled = usable && info.fitsHardware
                 menu.addItem(item)
             }
         }
@@ -919,7 +919,7 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
         guard live.isRunning, activeOp == nil, stoppingId == nil else { return }
         let alert = NSAlert()
         alert.messageText = "Force stop \(live.name)?"
-        alert.informativeText = "The engine is killed without saving; the snapshot is discarded."
+        alert.informativeText = "The engine is killed without saving, so the next boot is a cold boot. Named snapshots are kept."
         alert.addButton(withTitle: "Force Stop")
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }

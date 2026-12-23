@@ -49,7 +49,7 @@ switch command {
 case "list":
     if store.all.isEmpty { print("no instances") }
     for inst in store.all {
-        let state = inst.isRunning ? "running" : "stopped"
+        let state = Engine.refresh(inst).isRunning ? "running" : "stopped"
         print("\(inst.id)\t\(inst.name)\t\(inst.avdName)\t\(inst.width)x\(inst.height)\t\(inst.cores)c/\(inst.memoryMB)MB\t\(state)\tport \(inst.port)")
     }
 
@@ -199,10 +199,11 @@ case "status":
     guard let inst = find(args[0]) else { exit(1) }
     let adb = Engine.adb(inst)
     let booted = adb?.isBooted() ?? false
-    LifecycleStore.shared.observe(inst.avdName, running: inst.isRunning,
+    let running = Engine.refresh(inst).isRunning
+    LifecycleStore.shared.observe(inst.avdName, running: running,
                                    grpcOpen: Engine.grpcReady(inst), booted: booted)
     let life = LifecycleStore.shared.snapshot(inst.avdName)
-    print("running: \(inst.isRunning)")
+    print("running: \(running)")
     print("booted:  \(adb?.isBooted() ?? false)")
     print("phase:   \(life.phase.rawValue)")
     print("progress: \(life.statusLine())")

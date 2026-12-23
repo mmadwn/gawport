@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 public struct Instance: Codable, Identifiable, Sendable {
@@ -35,7 +36,7 @@ public struct Instance: Codable, Identifiable, Sendable {
 
     public var serial: String { "emulator-\(port)" }
     public var grpcPort: Int { port + 1000 }
-    public var isRunning: Bool { pidAlive(lastPid) }
+    public var isRunning: Bool { EngineProcess.isEngine(lastPid, avd: avdName) }
     public var avdDir: URL { NemuPaths.avdRoot.appendingPathComponent("\(avdName).avd") }
     public var avdIni: URL { NemuPaths.avdRoot.appendingPathComponent("\(avdName).ini") }
     public var configFile: URL { avdDir.appendingPathComponent("config.ini") }
@@ -87,6 +88,7 @@ public final class InstanceStore {
     private let lock = NSLock()
     private var items: [Instance] = []
     private var diskStamp: (Date, Int)?
+    private var holdsFileLock = false
 
     private init() { refreshLocked() }
 
@@ -102,20 +104,46 @@ public final class InstanceStore {
         return items.first { $0.id == id || $0.name == id }
     }
 
-    public func upsert(_ instance: Instance) {
-        lock.lock(); defer { lock.unlock() }
-        if let idx = items.firstIndex(where: { $0.id == instance.id }) {
-            items[idx] = instance
-        } else {
-            items.append(instance)
+    public func add(_ instance: Instance) {
+        write { $0.append(instance) }
+    }
+
+    /// Changes one instance in place. Works on the list as it is on disk now,
+    /// so a caller holding an old copy cannot undo someone else's change.
+    @discardableResult
+    public func update(_ id: String, _ change: (inout Instance) -> Void) -> Instance? {
+        var updated: Instance?
+        write { items in
+            guard let i = items.firstIndex(where: { $0.id == id }) else { return }
+            change(&items[i])
+            updated = items[i]
         }
-        persistLocked()
+        return updated
     }
 
     public func remove(_ id: String) {
+        write { $0.removeAll { $0.id == id } }
+    }
+
+    private func write(_ change: (inout [Instance]) -> Void) {
         lock.lock(); defer { lock.unlock() }
-        items.removeAll { $0.id == id }
-        persistLocked()
+        withFileLock {
+            refreshLocked()
+            change(&items)
+            persistLocked()
+        }
+    }
+
+    /// Keeps another process from writing between our read and our write.
+    private func withFileLock(_ body: () -> Void) {
+        try? NemuPaths.ensure()
+        let fd = open(NemuPaths.support.appendingPathComponent("instances.lock").path,
+                      O_RDWR | O_CREAT, 0o644)
+        if fd >= 0 { flock(fd, LOCK_EX) }
+        holdsFileLock = true
+        body()
+        holdsFileLock = false
+        if fd >= 0 { close(fd) }
     }
 
     /// The GUI and the CLI are separate processes sharing one JSON file; re-read
@@ -125,24 +153,65 @@ public final class InstanceStore {
         let date = attrs?[.modificationDate] as? Date
         let size = (attrs?[.size] as? NSNumber)?.intValue
         if let stamp = diskStamp, let date, let size, stamp == (date, size) { return }
-        guard let date, let size else {
-            diskStamp = nil
-            items = []
-            return
-        }
-        diskStamp = (date, size)
-        guard let data = try? Data(contentsOf: NemuPaths.instances) else {
-            items = []
-            return
-        }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        guard let decoded = try? decoder.decode([Instance].self, from: data) else { return }
-        items = decoded
+        if let date, let size {
+            diskStamp = (date, size)
+            if let data = try? Data(contentsOf: NemuPaths.instances),
+               let decoded = try? decoder.decode([Instance].self, from: data) {
+                items = decoded
+                return
+            }
+        }
+        diskStamp = nil
+        let ids = Engine.avdIDsOnDisk()
+        guard size != nil || !ids.isEmpty else {
+            items = []
+            return
+        }
+        guard holdsFileLock else {
+            // Look again under the lock: another process may be repairing it.
+            withFileLock { refreshLocked() }
+            return
+        }
+        if size != nil {
+            // Writing over a list that cannot be read would lose it for good.
+            let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+            try? FileManager.default.moveItem(
+                at: NemuPaths.instances,
+                to: NemuPaths.support.appendingPathComponent("instances.damaged-\(stamp).json"))
+        }
+        items = Self.recover(ids)
+        persistLocked()
+    }
+
+    /// Rebuilds the list from the AVDs on disk, for when it is lost or damaged.
+    static func recover(_ ids: Set<Int>) -> [Instance] {
+        var found: [Instance] = []
+        for id in ids.sorted() {
+            let avd = "nemu_\(id)"
+            let dir = NemuPaths.avdRoot.appendingPathComponent("\(avd).avd")
+            guard let cfg = try? ConfigFile(url: dir.appendingPathComponent("config.ini")) else { continue }
+            let created = (try? FileManager.default.attributesOfItem(atPath: dir.path))?[.creationDate] as? Date
+            // A running engine keeps the port it was started with.
+            let pid = EngineProcess.find(avd)
+            let port = pid.flatMap(EngineProcess.engineArguments)
+                .flatMap { EngineProcess.value(of: "-port", in: $0) }.flatMap(Int.init)
+            let image = (cfg["image.sysdir.1"] ?? "").split(separator: "/").joined(separator: ";")
+            func number(_ key: String, _ fallback: Int) -> Int { cfg[key].flatMap(Int.init) ?? fallback }
+            found.append(Instance(
+                id: String(id), name: cfg["avd.ini.displayname"] ?? "Instance \(id)", avdName: avd,
+                port: port ?? Engine.allocatePort(excluding: Set(found.map(\.port))),
+                cores: number("hw.cpu.ncore", 4), memoryMB: number("hw.ramSize", 3072),
+                width: number("hw.lcd.width", 720), height: number("hw.lcd.height", 1600),
+                dpi: number("hw.lcd.density", 320), systemImage: image,
+                device: cfg["hw.device.name"] ?? "medium_phone",
+                createdAt: created ?? Date(), lastPid: pid ?? 0))
+        }
+        return found
     }
 
     private func persistLocked() {
-        try? NemuPaths.ensure()
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
