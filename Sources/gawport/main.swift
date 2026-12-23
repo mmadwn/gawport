@@ -168,7 +168,7 @@ func run(_ command: String, _ args: inout Arguments) async throws {
             if !SystemImage.installed.contains(where: { $0.id == image }) { packages.append(offer) }
         }
         guard !packages.isEmpty else { return print("everything is installed") }
-        for p in packages { print("\(p.id)\t\(p.version)\t\(p.bytes / 1_000_000) MB") }
+        for p in packages { print("\(p.id)\t\(p.version)\t\(p.bytes / 1_000_000) MB\(p.isUntestedEngine ? "\tuntested" : "")") }
         guard accepts else {
             print("\n" + index.terms(of: packages) + "\n\nRun gawport setup --accept-terms to accept these terms and download.")
             return
@@ -520,8 +520,7 @@ func printEngines() {
     if let current, !engines.contains(current) { engines.insert(current, at: 0) }
     if engines.isEmpty { print("no engine installed") }
     for engine in engines {
-        let note = engine.isSupported ? "" : "  (too old, needs \(EngineBinary.minimumVersion))"
-        print("\(engine == current ? "*" : " ") \(engine.label)  \(engine.url.path)\(note)")
+        print("\(engine == current ? "*" : " ") \(engine.label)  \(engine.url.path)  (\(engine.standing))")
     }
 }
 

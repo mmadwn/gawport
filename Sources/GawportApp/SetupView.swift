@@ -21,14 +21,14 @@ final class Setup: ObservableObject {
 
     var bytes: Int64 { packages.map(\.bytes).reduce(0, +) }
 
-    /// Looks up what is missing, or the packages with these ids.
-    func load(_ ids: [String]? = nil) {
+    /// Looks up what is missing, or one package.
+    func load(_ only: ((SdkIndex) -> SdkPackage?)?) {
         phase = .loading
         Task {
             do {
                 let index = try await SdkIndex.fetch()
                 self.index = index
-                packages = ids?.compactMap { index[$0] } ?? index.missing()
+                packages = only.map { [$0(index)].compactMap { $0 } } ?? index.missing()
                 terms = index.terms(of: packages)
                 phase = packages.isEmpty ? .done : .ready
             } catch { phase = .failed(error.localizedDescription) }
@@ -62,7 +62,7 @@ final class Setup: ObservableObject {
 struct SetupView: View {
     @StateObject private var setup = Setup()
     /// Nil installs whatever is missing.
-    var only: [String]?
+    var only: ((SdkIndex) -> SdkPackage?)?
     let done: () -> Void
     @State private var accepted = false
 
@@ -82,6 +82,10 @@ struct SetupView: View {
                 }
             default:
                 PackageList(setup: setup)
+                if let engine = setup.packages.first(where: \.isUntestedEngine) {
+                    Label("Gawport was not tested with Android Emulator \(engine.version). It may not work.",
+                          systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                }
                 if case .ready = setup.phase { agreement }
                 if case .installing = setup.phase {
                     HStack {
@@ -207,7 +211,7 @@ struct ImagesSection: View {
         }
         .sheet(item: $chosen) { download in
             VStack(alignment: .trailing) {
-                SetupView(only: [download.id]) {
+                SetupView(only: { $0[download.id] }) {
                     chosen = nil
                     installed = SystemImage.installed
                 }

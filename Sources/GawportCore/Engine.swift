@@ -164,6 +164,9 @@ public enum Engine {
             "-grpc", String(instance.grpcPort),
             // Without this the port answers anyone on the network.
             "-grpc-use-token",
+            // Google announced that an engine will ask about usage data before
+            // it starts, and nobody would see the question.
+            "-no-metrics",
         ]
         // Snapshots are enabled by default: the guest resumes from the last
         // clean shutdown and saves again on the next stop.

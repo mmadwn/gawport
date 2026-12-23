@@ -18,6 +18,17 @@ public struct SdkPackage: Identifiable, Equatable, Sendable {
     public func isInstalled(in sdk: URL = Sdk.managed) -> Bool {
         FileManager.default.fileExists(atPath: sdk.appendingPathComponent(path).path)
     }
+
+    /// An engine that came out after the last one Gawport was tested with.
+    public var isUntestedEngine: Bool { id == "emulator" && EngineBinary.isUntested(version) }
+
+    /// `EngineBinary.testedThrough` as Google's index listed it in December
+    /// 2026. The two change together.
+    static func testedEngine(in folder: URL) -> SdkPackage {
+        SdkPackage(id: "emulator", title: "Android Emulator", version: EngineBinary.testedThrough, bytes: 420_629_851,
+                   url: folder.appendingPathComponent("emulator-darwin_aarch64-16970787.zip"),
+                   sha1: "3ec739595d44092e835f006d806dd380bc8d6dd7", licenseID: "android-sdk-license")
+    }
 }
 
 /// What Google offers, from the index its own tools read. Gawport passes nothing
@@ -25,8 +36,11 @@ public struct SdkPackage: Identifiable, Equatable, Sendable {
 public struct SdkIndex: Sendable {
     public let packages: [SdkPackage]
     let licenses: [String: String]
+    /// The engine that setup downloads: the tested one, also when Google lists
+    /// a later one. Once the tested one is gone, whatever Google lists.
+    public private(set) var engine: SdkPackage?
 
-    static let base = URL(string: "https://dl.google.com/android/repository/")!
+    public static let base = URL(string: "https://dl.google.com/android/repository/")!
 
     /// The terms of these packages, each text once.
     public func terms(of packages: [SdkPackage]) -> String {
@@ -39,16 +53,14 @@ public struct SdkIndex: Sendable {
 
     /// Everything a first instance needs that is not there yet.
     public func missing() -> [SdkPackage] {
-        var ids: [String] = []
-        if EngineBinary.installed.first?.isSupported != true { ids.append("emulator") }
-        if Sdk.adb == nil { ids.append("platform-tools") }
-        if SystemImage.installed.isEmpty { ids.append(Engine.playImage) }
-        return ids.compactMap { self[$0] }
+        [EngineBinary.automatic?.isSupported == true ? nil : engine,
+         Sdk.adb == nil ? self["platform-tools"] : nil,
+         SystemImage.installed.isEmpty ? self[Engine.playImage] : nil].compactMap { $0 }
     }
 
     public var images: [SdkPackage] { packages.filter { SystemImage(id: $0.id) != nil } }
 
-    public static func fetch() async throws -> SdkIndex {
+    public static func fetch(from base: URL = base) async throws -> SdkIndex {
         var packages: [SdkPackage] = [], licenses: [String: String] = [:]
         for file in ["repository2-3.xml", "sys-img/google_apis_playstore/sys-img2-3.xml", "sys-img/google_apis/sys-img2-3.xml"] {
             let url = base.appendingPathComponent(file)
@@ -60,7 +72,20 @@ public struct SdkIndex: Sendable {
             packages += part.packages
             licenses.merge(part.licenses) { $1 }
         }
-        return SdkIndex(packages: packages, licenses: licenses)
+        var index = SdkIndex(packages: packages, licenses: licenses)
+        index.engine = index["emulator"]
+        if index.engine?.version != EngineBinary.testedThrough {
+            let tested = SdkPackage.testedEngine(in: base)
+            // Asked now, because the size and the terms are shown before the download.
+            if licenses[tested.licenseID] != nil, await !isGone(tested.url) { index.engine = tested }
+        }
+        return index
+    }
+
+    private static func isGone(_ url: URL) async -> Bool {
+        var request = URLRequest(url: url)
+        request.httpMethod = "HEAD"
+        return (try? await URLSession.shared.data(for: request).1 as? HTTPURLResponse)?.statusCode == 404
     }
 
     /// Reads the stable releases that run on Apple silicon.
@@ -109,8 +134,8 @@ public enum SdkInstaller {
         try fm.createDirectory(at: parent, withIntermediateDirectories: true)
         // The archive and what comes out of it, side by side for a moment.
         let needed = package.bytes * 4
-        let free = try parent.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage ?? .max
-        guard free > needed else {
+        let space = try parent.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
+        guard free(space.volumeAvailableCapacityForImportantUsage, space.volumeAvailableCapacity) > needed else {
             let size = ByteCountFormatter.string(fromByteCount: needed, countStyle: .file)
             throw GawportError.failed(tr("\(package.title) needs \(size) of free space."))
         }
@@ -137,6 +162,12 @@ public enum SdkInstaller {
         } else {
             try fm.moveItem(at: content, to: target)
         }
+    }
+
+    /// The first number includes what macOS would clear away. It is 0 when
+    /// macOS cannot tell, as seen on a fresh one, so the plain number counts too.
+    public static func free(_ important: Int64?, _ plain: Int?) -> Int64 {
+        max(important ?? 0, plain.map(Int64.init) ?? .max)
     }
 
     /// `tar` goes by the index at the end of a ZIP. `ditto` reads from entry to

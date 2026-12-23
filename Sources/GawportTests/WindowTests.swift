@@ -44,6 +44,12 @@ private final class Player {
 
 private func pause(_ seconds: Double) async { try? await Task.sleep(for: .seconds(seconds)) }
 
+/// A fixed pause is too short on a busy Mac, so this gives it up to 10 s.
+@MainActor
+private func wait(until isDone: () -> Bool) async {
+    for _ in 0..<200 where !isDone() { await pause(0.05) }
+}
+
 /// The text can wrap since it also explains failures. Such a text can be
 /// selected too, and a click on it took the keyboard from the game for good.
 @MainActor
@@ -67,13 +73,15 @@ func testMacroMenu() async {
     defer { try? Macro.delete("Taps") }
 
     player.choose("Play Macro", "Taps")
-    await pause(0.3)
+    await wait { player.touches >= 2 && !player.has("Stop Macro") }
+    await pause(0.2)
     expect(player.touches == 2 && !player.has("Stop Macro"), "a macro plays once: \(player.touches)")
 
     player.choose("Loop Macro", "Taps")
-    await pause(0.2)
+    await wait { player.touches > 4 }
+    let before = player.touches
     player.choose("Loop Macro", "Taps")
-    await pause(0.2)
+    await wait { player.touches > before + 4 }
     player.choose("Stop Macro")
     await pause(0.1)
     let touches = player.touches
@@ -100,7 +108,7 @@ func testPlayerControls() async {
         expect(shown.count == PlayerControl.allCases.count || shown.contains { $0.toolTip == "More controls" },
                "every control can be reached at \(width): \(shown.map { $0.toolTip ?? "" })")
     }
-    await pause(3)
+    await wait { player.shownButtons.isEmpty }
     expect(player.shownButtons.isEmpty, "the controls hide")
     player.window.performClose(nil)
     expect(player.isClosed, "and the window still closes")
