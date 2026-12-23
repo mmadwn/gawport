@@ -102,6 +102,7 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
     private var apps: [String] = []
     private let queue = DispatchQueue(label: "com.mmadwn.nemu.adb")
     private var previewBusy = false
+    private var probeBusy = false
     private var stoppingId: String?
     private var stopStartedAt: Date?
     private var lastTrash: Engine.TrashRecord?
@@ -1173,12 +1174,7 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
             renderDetail(inst)
             if !inst.isRunning { return }
         }
-        if inst.isRunning {
-            let booted = tick % 3 == 0 ? (Engine.adb(inst)?.isBooted() ?? false) : false
-            LifecycleStore.shared.observe(inst.avdName, running: true,
-                                           grpcOpen: Engine.grpcReady(inst),
-                                           booted: booted)
-        }
+        if inst.isRunning { probeLifecycle(inst, askAdb: tick % 3 == 0) }
         let life = LifecycleStore.shared.snapshot(inst.avdName)
         switch life.phase {
         case .spawning, .booting, .failed:
@@ -1190,6 +1186,22 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
         if live.isRunning != inst.isRunning { bootButton.title = live.isRunning ? "Stop" : "Boot" }
         if live.isRunning && tick % 3 == 0 { refreshPreview(live) }
         if live.isRunning && tick % 15 == 0 { refreshAppsIfBooted(live) }
+    }
+
+    private func probeLifecycle(_ inst: Instance, askAdb: Bool) {
+        guard !probeBusy else { return }
+        probeBusy = true
+        DispatchQueue.global(qos: .utility).async {
+            let booted = askAdb && Engine.adb(inst)?.isBooted() == true
+            let grpcOpen = Engine.grpcReady(inst)
+            DispatchQueue.main.async {
+                self.probeBusy = false
+                // A stop that began during the probe owns the phase now.
+                guard self.activeOp == nil, self.stoppingId != inst.id, inst.isRunning else { return }
+                LifecycleStore.shared.observe(inst.avdName, running: true,
+                                               grpcOpen: grpcOpen, booted: booted)
+            }
+        }
     }
 
     private func refreshAppsIfBooted(_ inst: Instance) {
