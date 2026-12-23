@@ -6,6 +6,9 @@ public struct EngineBinary: Equatable, Sendable {
     /// Older engines can crash, or stop sending frames, when they stream
     /// through shared memory on Apple silicon (Google issue 537802959).
     public static let minimumVersion = "37.2.12"
+    /// The newest one Gawport was tested with. Later ones may run, but nobody
+    /// has seen it, so they are only used when there is no other.
+    public static let testedThrough = "37.3.10"
 
     public let url: URL
     /// Nil for a build from source, which has no release number.
@@ -21,7 +24,19 @@ public struct EngineBinary: Equatable, Sendable {
         version.map { $0.compare(Self.minimumVersion, options: .numeric) != .orderedAscending } ?? true
     }
 
+    /// A build from source is nobody's release, so it does not count.
+    public var isTested: Bool { isSupported && version.map(Self.isUntested) == false }
+
+    static func isUntested(_ version: String) -> Bool {
+        version.compare(testedThrough, options: .numeric) == .orderedDescending
+    }
+
     public var label: String { version.map { "Android Emulator \($0)" } ?? tr("Local build") }
+
+    /// What Gawport knows about it, in a word or two.
+    public var standing: String {
+        isTested ? tr("tested") : isSupported ? tr("untested") : tr("too old, needs \(Self.minimumVersion)")
+    }
 
     /// Every engine found on this Mac, newest first.
     public static var installed: [EngineBinary] {
@@ -33,12 +48,19 @@ public struct EngineBinary: Equatable, Sendable {
             .sorted { ($0.version ?? "").compare($1.version ?? "", options: .numeric) == .orderedDescending }
     }
 
+    /// The one to use when nobody picked any: the newest tested one, or else
+    /// simply the newest.
+    public static var automatic: EngineBinary? {
+        let all = installed
+        return all.first(where: \.isTested) ?? all.first
+    }
+
     /// The engine the next boot uses: `GAWPORT_ENGINE_BIN`, then the one picked in
-    /// Settings, then the newest installed one.
+    /// Settings, then the automatic one.
     public static var current: EngineBinary? {
         let picked = ProcessInfo.processInfo.environment["GAWPORT_ENGINE_BIN"] ?? GawportSettings.load().enginePath
         if let picked { return EngineBinary(url: URL(fileURLWithPath: picked).standardizedFileURL) }
-        return installed.first
+        return automatic
     }
 
     /// `current`, or an error that says how to get an engine that works.

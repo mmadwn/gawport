@@ -14,6 +14,31 @@ func testOldEngineIsRefused() {
     box.ctl("stop", "One")
 }
 
+/// The newest engine used to win, tested or not.
+func testTestedEngineIsPreferred() {
+    let box = Sandbox()
+    box.file("later/emulator/source.properties", "Pkg.Revision=37.10.0\n")
+    let later = box.home.appendingPathComponent("later/emulator/emulator")
+    try? FileManager.default.copyItem(at: box.sdk.appendingPathComponent("emulator/emulator"), to: later)
+    box.env = ["ANDROID_HOME": box.home.appendingPathComponent("later").path]
+    /// The engine in use, and what `gawport engine` says about it.
+    func used(_ args: String...) -> String {
+        let line = box.run(["engine"] + args).out.split(separator: "\n").first { $0.hasPrefix("*") } ?? "none"
+        return line.dropFirst(2).components(separatedBy: "  ").enumerated().filter { $0.offset != 1 }.map(\.element).joined(separator: " ")
+    }
+    expect(used() == "Android Emulator 37.3.10 (tested)", "a tested engine comes before a later one: \(used())")
+    expect(box.ctl("engine").out.contains("37.10.0  \(later.path)  (untested)"), "which is marked: \(box.ctl("engine").out)")
+    expect(used(later.path) == "Android Emulator 37.10.0 (untested)", "a picked one is used anyway: \(used())")
+    box.ctl("engine", "auto")
+    box.setEngineVersion("37.4.0")
+    expect(used() == "Android Emulator 37.10.0 (untested)", "without a tested one, the newest: \(used())")
+    box.setEngineVersion("36.3.10")
+    expect(used() == "Android Emulator 37.10.0 (untested)", "and not one that is too old: \(used())")
+    expect(box.ctl("engine").out.contains("(too old, needs 37.2.12)"), "which says so")
+    box.setEngineVersion("37.2.12")
+    expect(used() == "Android Emulator 37.2.12 (tested)", "the oldest that works is tested as well: \(used())")
+}
+
 func testLocalBuildFindsItsLibraries() {
     let box = Sandbox()
     box.addInstance(1, name: "One")
@@ -27,6 +52,7 @@ func testLocalBuildFindsItsLibraries() {
     let dyld = try? String(contentsOf: box.home.appendingPathComponent("engine-dyld"), encoding: .utf8)
     expect(dyld == "\(objs.path)/lib64:\(objs.path)/lib64/qt/lib",
            "a build tree needs no extra environment: \(dyld ?? "nil")")
+    expect(box.ctl("engine").out.contains("* Local build  \(bin.path)  (untested)"), "and does not count as tested")
     box.ctl("stop", "One")
 }
 
