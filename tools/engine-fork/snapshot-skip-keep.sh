@@ -8,8 +8,8 @@
 # merely cannot be *saved* is not evidence that the stored one is unusable.
 # Idempotent: re-running finds the marker and does nothing.
 set -eu
-ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
-QUICKBOOT="$ROOT/nemu-engine/aosp/external/qemu/android/android-emu/android/snapshot/Quickboot.cpp"
+ROOT="${NEMU_ENGINE_DIR:-$(cd "$(dirname "$0")/../../.." && pwd)/nemu-engine}"
+QUICKBOOT="$ROOT/aosp/external/qemu/android/android-emu/android/snapshot/Quickboot.cpp"
 
 python3 - "$QUICKBOOT" <<'PY'
 import sys

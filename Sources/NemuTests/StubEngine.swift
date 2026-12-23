@@ -12,7 +12,12 @@ func runAsStubEngineIfAsked() {
     func value(_ flag: String) -> String? {
         args.firstIndex(of: flag).flatMap { args.indices.contains($0 + 1) ? args[$0 + 1] : nil }
     }
+    if env["NEMU_STUB_CRASH"] != nil {
+        FileHandle.standardError.write(Data("INFO | starting\ndyld: Library not loaded: @rpath/libfoo.dylib\n".utf8))
+        exit(134)
+    }
     if let home = env["HOME"] {
+        try? (env["DYLD_LIBRARY_PATH"] ?? "").write(toFile: home + "/engine-dyld", atomically: true, encoding: .utf8)
         try? args.joined(separator: "\n").write(toFile: home + "/engine-args", atomically: true, encoding: .utf8)
         try? String(getpid()).write(toFile: home + "/engine-pid", atomically: true, encoding: .utf8)
     }
@@ -54,6 +59,7 @@ final class Sandbox {
         if let me = Bundle.main.executableURL {
             try? fm.copyItem(at: me, to: sdk.appendingPathComponent("emulator/emulator"))
         }
+        setEngineVersion("37.3.10")
         script("java/bin/java", "exit 0")
         // `avdmanager create avd -n NAME ...` as Nemu depends on it.
         script("cmdline-tools/latest/bin/avdmanager", """
@@ -89,6 +95,14 @@ final class Sandbox {
         return []
     }
 
+    func setEngineVersion(_ version: String) {
+        try? "Pkg.Revision=\(version)\n".write(
+            to: sdk.appendingPathComponent("emulator/source.properties"), atomically: true, encoding: .utf8)
+    }
+
+    /// Extra environment for the next commands.
+    var env: [String: String] = [:]
+
     private func script(_ path: String, _ body: String) {
         let url = sdk.appendingPathComponent(path)
         try? "#!/bin/sh\n\(body)\n".write(to: url, atomically: true, encoding: .utf8)
@@ -106,7 +120,7 @@ final class Sandbox {
     func ctl(_ args: String..., timeout: TimeInterval = 120) -> Output {
         let nemuctl = Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent("nemuctl")
         let env = ["HOME": home.path, "CFFIXED_USER_HOME": home.path, "ANDROID_SDK_ROOT": sdk.path,
-                   "JAVA_HOME": sdk.appendingPathComponent("java").path]
+                   "JAVA_HOME": sdk.appendingPathComponent("java").path].merging(env) { $1 }
         guard let r = try? Shell.run(nemuctl, args, env: env, timeout: timeout) else { return Output() }
         return Output(status: r.status, out: r.out, combined: r.combined)
     }

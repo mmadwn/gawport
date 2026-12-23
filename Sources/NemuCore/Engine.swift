@@ -155,10 +155,7 @@ public enum Engine {
     public static func boot(_ instance: Instance, headless: Bool = true,
                             cold: Bool = false,
                             snapshot: String? = nil) throws -> Int32 {
-        // NEMU_ENGINE_BIN lets the app boot with the locally built engine.
-        let env = ProcessInfo.processInfo.environment
-        let engineURL = env["NEMU_ENGINE_BIN"].map { URL(fileURLWithPath: $0) } ?? Sdk.emulator
-        guard let emulator = engineURL else { throw NemuError.missingTool("emulator") }
+        let engine = try EngineBinary.usable()
         guard EngineProcess.pid(of: instance) == nil else { throw NemuError.alreadyRunning }
 
         // The emulator registers with the adb server at launch; without a live
@@ -208,13 +205,7 @@ public enum Engine {
         // Frames already in display orientation; the player aspect-fits them.
         if childEnv["GFXSTREAM_DISPLAY_ORIENTED"] == nil { childEnv["GFXSTREAM_DISPLAY_ORIENTED"] = "1" }
         if let sdk = Sdk.root { childEnv["ANDROID_SDK_ROOT"] = sdk.path }
-        if let dyld = childEnv["NEMU_ENGINE_DYLD_LIBRARY_PATH"] { childEnv["DYLD_LIBRARY_PATH"] = dyld }
-        if childEnv["NEMU_ENGINE_BIN"] != nil, childEnv["ANDROID_EMULATOR_LAUNCHER_DIR"] == nil {
-            // Built engine lives at <objs>/qemu/<os>-<arch>/qemu-system-*; the
-            // launcher dir is <objs>.
-            let objs = emulator.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            childEnv["ANDROID_EMULATOR_LAUNCHER_DIR"] = objs.path
-        }
+        childEnv.merge(engine.environment) { mine, _ in mine }
 
         try NemuPaths.ensure()
         if portIsOpen(instance.grpcPort) {
@@ -222,11 +213,15 @@ public enum Engine {
             LifecycleStore.shared.fail(instance.avdName, .portInUse, message)
             throw NemuError.failed(message)
         }
+        // One log per run, so a failure is explained by its own output.
         let log = instance.logFile
+        let previous = log.deletingPathExtension().appendingPathExtension("previous.log")
+        try? FileManager.default.removeItem(at: previous)
+        try? FileManager.default.moveItem(at: log, to: previous)
         LifecycleStore.shared.begin(instance.avdName)
         let pid: Int32
         do {
-            pid = try spawnDetached(executable: emulator, arguments: args,
+            pid = try spawnDetached(executable: engine.url, arguments: args,
                                     environment: childEnv, log: log)
         } catch {
             LifecycleStore.shared.fail(instance.avdName, .spawn, "spawn failed: \(error.localizedDescription)")
@@ -420,7 +415,7 @@ public enum Engine {
             var adb: Adb?
             while Date() < deadline {
                 if EngineProcess.find(avd) == nil {
-                    LifecycleStore.shared.fail(avd, .engineExited, "engine exited during boot")
+                    LifecycleStore.shared.fail(avd, .engineExited, lastWords(instance))
                     return
                 }
                 if !grpcSeen, portIsOpen(instance.grpcPort) {
@@ -439,6 +434,19 @@ public enum Engine {
                 Thread.sleep(forTimeInterval: 1)
             }
             LifecycleStore.shared.fail(avd, .bootTimeout, "boot timed out after 240s")
+    }
+
+    /// Why the engine died, in its own words: the last errors in its log, or
+    /// simply its last lines.
+    static func lastWords(_ instance: Instance) -> String {
+        let log = (try? Data(contentsOf: instance.logFile)).map { String(decoding: $0.suffix(16_384), as: UTF8.self) }
+        let lines = (log ?? "").split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        let errors = lines.filter {
+            $0.range(of: "FATAL|ERROR|PANIC|dyld|abort", options: [.regularExpression, .caseInsensitive]) != nil
+        }
+        let words = (errors.isEmpty ? lines : errors).suffix(2).map { String($0.prefix(300)) }
+        return words.isEmpty ? "it left no output" : words.joined(separator: "\n")
     }
 
     /// True when the gRPC endpoint is accepting connections.

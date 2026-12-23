@@ -1,5 +1,35 @@
 # Performance notes
 
+## Official emulator or fork (2026-12-23)
+
+Official Android Emulator 37.3.10 against the fork (`tools/engine-fork`, 36.1
+base). Same AVD (Android 16, 720x1600, 4 vCPU, 4 GB), cold boot, headless, load
+average 4 to 9 on an M5 with 16 GB. FPS is what the Godot `3d/platformer` demo
+logs every 2 s; the median of 40 s.
+
+| | Official, KosmicKrisp | Official, MoltenVK | Fork, MoltenVK 1.4.3 |
+|---|---|---|---|
+| Cold boot of a settled AVD | 12 s | 11 s | 15 s |
+| Godot 4.3, 1600x720 | 60 | 60 | 60 |
+| Godot 4.3, 3840x2160 | 34 | 60 | 59 |
+| Godot 4.7.2, 1600x720 | 60 | scene shaders fail | scene shaders fail |
+| Godot 4.7.2, 3840x2160 | 39 | scene shaders fail | scene shaders fail |
+| Landscape game in the stream | 720x1600, every pixel | 720x1600, every pixel | 720x324 (20%) |
+| Stream | 60 FPS, p95 17.3 ms | 60 FPS, p95 18.1 ms | 60 FPS, p95 17.8 ms |
+
+- **Default: the official emulator.** It is as fast as the fork, sends the full
+  picture, and gets Google's fixes. The fork is retired.
+- **Driver: KosmicKrisp**, the emulator's own default on macOS 26. It runs
+  shaders that MoltenVK cannot compile (more than 16 samplers) and only falls
+  behind far above game resolutions. `ANDROID_EMU_VK_SELECT_ICD=moltenvk` picks
+  the other one; `ANDROID_EMU_VK_ICD` is overwritten by the emulator.
+- The minimum is 37.2.12: earlier versions can crash, or stop sending frames,
+  when they stream through shared memory on Apple silicon.
+- After a Vulkan game ran, the emulator skips the quick boot save and deletes
+  the old one, so the next boot is a cold one with the latest data on disk.
+
+Everything below was measured on the fork.
+
 ## Streaming pipeline
 
 - The engine streams either the composed display or a directly captured HWC

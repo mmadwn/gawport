@@ -12,7 +12,6 @@ It is a personal project and it is experimental. Every measurement in
 ## Status
 
 What works, with the evidence in `docs/PERFORMANCE.md` and the git history.
-The measurements were taken with the patched engine described below.
 
 - Create, boot, cold-boot, stop and delete instances. The disk of a deleted
   instance stays in the Trash until you empty it, and Undo restores the last
@@ -23,19 +22,17 @@ The measurements were taken with the patched engine described below.
   log viewer.
 - Keyboard-to-touch keymaps per instance, fullscreen, Android hardware buttons,
   screenshots.
-- Guest Vulkan through gfxstream and MoltenVK. The Godot 4.3 `3d/platformer`
-  demo holds 60 FPS at 180 draw calls, and 60 FPS up to 3840x2160.
+- Guest Vulkan through gfxstream, on KosmicKrisp (macOS 26) or MoltenVK. The
+  Godot 4.3 and 4.7 `3d/platformer` demos hold 60 FPS at 1600x720.
 
 What does not:
 
 - No uncapped frame rate. Vsync cannot be turned off on this stack, so games
   stop at 60 FPS (see "Why uncapped FPS is not reachable" in
   `docs/PERFORMANCE.md`).
-- The same demo built with Godot 4.7 fails on MoltenVK: its scene shader binds
-  17 samplers and Metal allows 16 per stage (godotengine/godot#123421).
+- Godot 4.7 games fail on MoltenVK, so they need macOS 26: their scene shader
+  binds 17 samplers and MoltenVK allows 16 (godotengine/godot#123421).
 - There is no prebuilt release and no signed app. You build it yourself.
-- The patched engine is not built or shipped from this repo. See
-  [The engine](#the-engine).
 
 ## Requirements
 
@@ -44,7 +41,7 @@ What does not:
   needed.
 - The Android SDK, found through `ANDROID_SDK_ROOT`, `ANDROID_HOME` or
   `~/Library/Android/sdk`, with:
-  - `emulator`, `platform-tools` and `cmdline-tools/latest`
+  - `emulator` 37.2.12 or later, `platform-tools` and `cmdline-tools/latest`
   - the system image `system-images;android-36.1;google_apis_playstore;arm64-v8a`
     (the default for new instances; install it with `sdkmanager`)
 - A Java runtime for `avdmanager`, found through `JAVA_HOME`, Android Studio's
@@ -84,49 +81,19 @@ State lives in `~/Library/Application Support/Nemu/` and logs in
 
 ## The engine
 
-By default Nemu launches the SDK's `emulator`. Some features depend on engine
-changes that stock builds do not have:
+Nemu runs Google's Android Emulator from your SDK, the newest version it finds.
+Settings (⌘,) or `nemuctl engine` shows which one is in use and lets you pick
+another, including a local build. Versions before 37.2.12 are refused because
+they can crash while streaming on Apple silicon.
 
-| Feature | Where the change lives |
-|---|---|
-| Stream the app's own HWC layer instead of the composed screen (`GFXSTREAM_CAPTURE_LAYER`) | gfxstream, proposed upstream as [google/gfxstream#254](https://github.com/google/gfxstream/pull/254) (open) |
-| Frames that arrive already in display orientation (`GFXSTREAM_DISPLAY_ORIENTED`) | `tools/engine-patches/display-oriented.sh` |
-| Keep the last quick-boot snapshot when a save is skipped | `tools/engine-patches/snapshot-skip-keep.sh` |
-
-Nemu sets both `GFXSTREAM_*` variables when it boots an instance. A stock
-engine ignores them.
-
-The qemu side of these patches is published as
-[mmadwn/nemu-qemu](https://github.com/mmadwn/nemu-qemu), a fork of AOSP
-`platform/external/qemu` at `emu-36-1-release`. Configuring the AOSP emulator
-tree itself is not documented here.
-
-With a configured tree at `../nemu-engine`:
-
-```sh
-./scripts/build-engine.sh
-```
-
-It applies the patch scripts (they are idempotent), builds the
-`install_prep/all` target and checks that the runtime files were staged.
-Building only `qemu-system-aarch64` is not enough: the dylibs, Qt, the Vulkan
-loader and `advancedFeatures.ini` are missing and the engine fails at launch.
-`build-engine.sh` reads `NEMU_ENGINE_DIR`, but the patch scripts always look
-for `../nemu-engine`, so keep the engine there. `display-oriented.sh` expects
-the gfxstream change from #254 to be applied first.
-
-Then point Nemu at the built binary:
-
-```sh
-NEMU_ENGINE_BIN=../nemu-engine/aosp/external/qemu/objs/qemu/darwin-aarch64/qemu-system-aarch64 \
-  build/Nemu.app/Contents/MacOS/NemuApp
-```
+A patched fork used to be the engine. The official emulator has caught up, so
+the fork is retired; its build scripts are kept in `tools/engine-fork/`.
 
 ## How it works
 
 ```
 NemuApp (AppKit) ──┐
-                   ├── NemuCore ── spawns emulator / qemu-system-aarch64 (-grpc <port>)
+                   ├── NemuCore ── spawns emulator / qemu-system-aarch64 (gRPC + token)
 nemuctl (CLI) ─────┘                    │
                                         │ gRPC: EmulatorController
 NemuGRPC ── streamScreenshot (MMAP) ────┘
@@ -153,10 +120,6 @@ percentiles every second, `NEMU_STREAM_WIDTH` overrides the stream width,
 
 ## Related
 
-- [mmadwn/nemu-qemu](https://github.com/mmadwn/nemu-qemu): the qemu fork the
-  engine builds from.
-- [google/gfxstream#254](https://github.com/google/gfxstream/pull/254): the
-  layer-capture change, proposed upstream.
 - `docs/MUMU-FLOW.md`: notes comparing Nemu's launch flow with MuMu Player Pro.
 
 ## License
@@ -169,6 +132,6 @@ licenses:
 - `Sources/NemuGRPC/Generated/` is generated from the Android emulator's
   `emulator_controller.proto` (Copyright The Android Open Source Project) and
   stays under the Apache License 2.0, as its header states.
-- `tools/engine-patches/` modifies files in the AOSP emulator, gfxstream and a
+- `tools/engine-fork/` modifies files in the AOSP emulator, gfxstream and a
   vendored JSON library, and quotes lines from them. Those changes fall under
   the license of each file they modify, not under MIT.

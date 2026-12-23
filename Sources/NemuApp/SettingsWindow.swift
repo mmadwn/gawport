@@ -1,0 +1,83 @@
+import AppKit
+import NemuCore
+import SwiftUI
+
+/// ⌘, — choices that hold for every instance.
+final class SettingsWindowController: NSWindowController {
+    init() {
+        let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView()))
+        window.styleMask = [.titled, .closable]
+        window.title = "Settings"
+        super.init(window: window)
+        window.center()
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+}
+
+private struct SettingsView: View {
+    @State private var settings = NemuSettings.load()
+    @State private var failure: String?
+
+    /// A picked binary stays listed even when it is not in an SDK.
+    private var engines: [EngineBinary] {
+        var list = EngineBinary.installed
+        if let path = settings.enginePath, !list.contains(where: { $0.url.path == path }) {
+            list.append(EngineBinary(url: URL(fileURLWithPath: path)))
+        }
+        return list
+    }
+
+    private var current: EngineBinary? {
+        settings.enginePath.map { EngineBinary(url: URL(fileURLWithPath: $0)) } ?? EngineBinary.installed.first
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Engine", selection: $settings.enginePath) {
+                    Text("Newest installed").tag(String?.none)
+                    Divider()
+                    ForEach(engines, id: \.url) { engine in
+                        Text(engine.label).tag(String?.some(engine.url.path))
+                    }
+                }
+                LabeledContent("In use") {
+                    if let current {
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(current.label)
+                            Text(current.url.path).font(.caption).foregroundStyle(.secondary)
+                                .textSelection(.enabled).lineLimit(1).truncationMode(.middle)
+                        }
+                    } else {
+                        Text("None found").foregroundStyle(.secondary)
+                    }
+                }
+                Button("Choose a local build…", action: choose)
+            } header: {
+                Text("Android Emulator")
+            } footer: {
+                if let current, !current.isSupported {
+                    Label("Version \(current.version ?? "") can crash while streaming. Nemu needs \(EngineBinary.minimumVersion) or later; run “sdkmanager emulator” to update it.",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                } else {
+                    Text("Changes apply the next time an instance boots.").foregroundStyle(.secondary)
+                }
+            }
+            if let failure { Text(failure).foregroundStyle(.red) }
+        }
+        .formStyle(.grouped)
+        .frame(width: 520)
+        .fixedSize(horizontal: false, vertical: true)
+        .onChange(of: settings) { new in
+            do { try new.save(); failure = nil } catch { failure = error.localizedDescription }
+        }
+    }
+
+    private func choose() {
+        let panel = NSOpenPanel()
+        panel.message = "Choose an emulator or qemu-system-aarch64 binary"
+        if panel.runModal() == .OK, let url = panel.url { settings.enginePath = url.path }
+    }
+}

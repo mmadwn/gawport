@@ -33,6 +33,7 @@ func printUsage() {
       nemuctl install <name> <app.apk>
       nemuctl apps <name>
       nemuctl launch <name> <package>
+      nemuctl engine [<path>|auto]    show or pick the emulator build
     """)
 }
 
@@ -256,6 +257,22 @@ case "launch":
     guard args.count >= 2, let inst = find(args[0]) else { exit(1) }
     let result = try? Actions.launch(inst, packageID: args[1])
     print(result?.combined ?? "launch failed")
+
+case "engine":
+    if let choice = args.first {
+        var settings = NemuSettings.load()
+        settings.enginePath = choice == "auto" ? nil : URL(fileURLWithPath: choice).standardizedFileURL.path
+        do { try settings.save() } catch {
+            FileHandle.standardError.write(Data("\(error.localizedDescription)\n".utf8))
+            exit(1)
+        }
+    }
+    let current = EngineBinary.current
+    for engine in EngineBinary.installed + [current].compactMap({ $0 }).filter({ !EngineBinary.installed.contains($0) }) {
+        let note = engine.isSupported ? "" : "  (too old, needs \(EngineBinary.minimumVersion))"
+        print("\(engine == current ? "*" : " ") \(engine.label)  \(engine.url.path)\(note)")
+    }
+    if current == nil { print("no engine installed") }
 
 default:
     printUsage()
