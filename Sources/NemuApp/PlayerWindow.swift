@@ -46,7 +46,6 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.contentView = surface
         window.initialFirstResponder = surface
-        window.acceptsMouseMovedEvents = true
         window.delegate = self
         shapeWindow()
         window.center()
