@@ -19,6 +19,13 @@ final class Setup: ObservableObject {
     private(set) var terms = ""
     private var work: Task<Void, Never>?
 
+    init() {}
+
+    /// Shows this and downloads nothing, for pictures of the view.
+    init(showing phase: Phase, packages: [SdkPackage] = [], terms: String = "") {
+        (self.phase, self.packages, self.terms) = (phase, packages, terms)
+    }
+
     var bytes: Int64 { packages.map(\.bytes).reduce(0, +) }
 
     /// Looks up what is missing, or the packages with these ids.
@@ -60,11 +67,16 @@ final class Setup: ObservableObject {
 
 /// What a new user sees first: what is needed, from whom, on which terms.
 struct SetupView: View {
-    @StateObject private var setup = Setup()
+    @StateObject private var setup: Setup
     /// Nil installs whatever is missing.
-    var only: [String]?
+    let only: [String]?
     let done: () -> Void
     @State private var accepted = false
+
+    init(only: [String]? = nil, setup: @autoclosure @escaping () -> Setup = Setup(), done: @escaping () -> Void) {
+        _setup = StateObject(wrappedValue: setup())
+        (self.only, self.done) = (only, done)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -93,7 +105,7 @@ struct SetupView: View {
             }
         }
         .frame(maxWidth: 560, alignment: .leading)
-        .onAppear { setup.load(only) }
+        .onAppear { if setup.phase == .loading { setup.load(only) } }
         .onChange(of: setup.phase) { if $0 == .done { done() } }
     }
 

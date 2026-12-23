@@ -9,7 +9,10 @@ Emulator (qemu + gfxstream) over gRPC. Public repo.
   per instance; the views are SwiftUI. A player is AppKit: `PlayerWindow` (connection, window shape),
   `PlayerSurface` (view), `FrameRenderer` (Metal). It is a library, so that tests can open its
   windows; `GawportMain` starts it.
+  `Brand.swift` holds every colour, type style and measure of the brand; `Port` and `DeviceFrame` are its
+  parts. Screens use those names, never a value of their own.
 - `gawport` — CLI over the same core. Unknown or malformed arguments are errors.
+- `GawportGallery` — pictures of every screen, with sample data. Not shipped.
 - `GawportCore` — instances, AVD config, engine choice and lifecycle, adb, display geometry.
 - `GawportInput` — keymap, and `PlayerInput`: mouse and keyboard to touches and keys, without AppKit.
 - `GawportGRPC` — emulator-controller client: frame stream (shared memory), input, clipboard.
@@ -27,6 +30,8 @@ The engine is the user's own SDK emulator, 37.2.12 or later; it is never bundled
 ./scripts/make-app.sh       # swift build release + assemble build/Gawport.app (ad-hoc signed)
 swift build                 # compile only
 swift run GawportTests      # unit checks (no XCTest: CLT-only machines)
+swift run GawportGallery <folder> [scene …]  # every screen as PNG: light, dark, English, Indonesian; no display needed
+swift scripts/make-icon.swift  # draws the app icon and the site's copies
 ./scripts/check.sh          # the merge gate; CI runs the same script
 ./scripts/make-dmg.sh       # gate, then the disk image; releases stay drafts until the owner says so
 python3 -m http.server -d site 8080   # the download page; a push to main that touches site/ publishes it
@@ -34,7 +39,8 @@ swift build -c release --product GawportApp
 ```
 
 `GawportTests` runs `gawport` against a throwaway home and a stand-in engine (`Sandbox`), so fixes in
-the core get a check there. `WindowTests` opens real player windows without showing them. What a
+the core get a check there. `WindowTests` opens real player windows without showing them. A change to
+a screen gets a look at its pictures from `GawportGallery`; a new state of a screen gets a scene. What a
 player shows still has to be seen in the running app.
 
 ## Rules that cost

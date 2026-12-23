@@ -78,7 +78,8 @@ final class AppModel: ObservableObject {
         }
     }
 
-    let list = InstanceListModel()
+    let list: InstanceListModel
+    let setup: Setup
     @Published private(set) var live: [String: Live] = [:]
     @Published private(set) var operations: [String: Operation] = [:]
     /// The outcome of the last operation, shown for a few seconds.
@@ -104,6 +105,8 @@ final class AppModel: ObservableObject {
     private var probing = false
 
     init() {
+        list = InstanceListModel()
+        setup = Setup()
         list.onChange = { [weak self] in self?.objectWillChange.send() }
         list.reload()
         relay.onOpen = { [weak self] id, package in
@@ -115,6 +118,18 @@ final class AppModel: ObservableObject {
             MainActor.assumeIsolated { self?.tick() }
         }
         tick()
+    }
+
+    /// Shows what it is given and never looks at an engine, for pictures of the views.
+    init(showing instances: [Instance], live: [String: Live] = [:], operations: [String: Operation] = [:],
+         results: [String: String] = [:], deleted: Engine.TrashRecord? = nil, isRestoring: Bool = false, setup: Setup? = nil) {
+        list = InstanceListModel { instances }
+        self.setup = setup ?? Setup()
+        (self.live, self.operations, self.results) = (live, operations, results)
+        (self.deleted, self.isRestoring, needsSetup) = (deleted, isRestoring, setup != nil)
+        probing = true
+        list.onChange = { [weak self] in self?.objectWillChange.send() }
+        list.reload()
     }
 
     private static var isIncomplete: Bool {

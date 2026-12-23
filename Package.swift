@@ -30,6 +30,8 @@ let package = Package(
         // The app is a library, so that the tests can open its real windows.
         .target(name: "GawportApp", dependencies: ["GawportCore", "GawportGRPC", "GawportInput"], swiftSettings: strict),
         .executableTarget(name: "GawportMain", dependencies: ["GawportApp"], swiftSettings: strict),
+        // Pictures of every screen, for reviews. Not part of the app.
+        .executableTarget(name: "GawportGallery", dependencies: ["GawportApp", "GawportCore", "GawportInput"], swiftSettings: strict),
         .executableTarget(name: "GawportTests", dependencies: ["GawportApp", "GawportCore", "GawportInput", "gawport"], swiftSettings: strict),
     ]
 )

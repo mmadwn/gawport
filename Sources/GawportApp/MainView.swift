@@ -9,7 +9,7 @@ struct MainView: View {
             Sidebar().navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 340)
         } detail: {
             if model.needsSetup {
-                ScrollView { SetupView { model.setupFinished() }.padding(32) }.frame(maxWidth: .infinity)
+                ScrollView { SetupView(setup: model.setup) { model.setupFinished() }.padding(32) }.frame(maxWidth: .infinity)
             } else if let instance = model.selected {
                 InstanceDetail(instance: instance, state: model.state(of: instance))
             } else {
