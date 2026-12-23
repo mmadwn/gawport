@@ -5,7 +5,7 @@ struct DeviceScreen: View {
     /// Of the panel, in pixels.
     let panel: CGSize
     let picture: NSImage?
-    /// Off, the last picture stays, faded.
+    /// Off, the last picture stays, dark and pale like a screen without its light.
     var isLit = true
     var isRaised = false
 
@@ -15,7 +15,10 @@ struct DeviceScreen: View {
             ZStack {
                 shape.fill(.screenOff)
                     .shadow(color: isRaised ? .deviceShadow : .clear, radius: 12, y: 4)
-                if let picture { Image(nsImage: picture).resizable().opacity(isLit ? 1 : 0.5).clipShape(shape) }
+                if let picture {
+                    Image(nsImage: picture).resizable().saturation(isLit ? 1 : 0.5).clipShape(shape)
+                    shape.fill(.black).opacity(isLit ? 0 : 0.65)
+                }
                 shape.strokeBorder(.ring, lineWidth: 1)
             }
         }

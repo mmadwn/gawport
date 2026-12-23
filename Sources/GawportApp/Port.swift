@@ -47,20 +47,23 @@ struct Port: View {
 
     var body: some View {
         if #available(macOS 14, *) {
-            OnSelection { isSelected in isSelected ? shape(light: .white, edge: .white, alarm: .white) : shape(light: light) }
+            OnSelection { isSelected in isSelected ? shape(light: .white, edge: .white, alarm: .white, isAlive: false) : shape(light: light) }
         } else {
             shape(light: light)
         }
     }
 
-    private func shape(light: Color, edge: Color = .portEdge, alarm: Color = .alarm) -> some View {
+    private func shape(light: Color, edge: Color = .portEdge, alarm: Color = .alarm, isAlive: Bool = true) -> some View {
         ZStack {
             switch state {
             case .stopped:
                 Capsule().strokeBorder(edge, lineWidth: line)
             case .filling(let part):
                 Capsule().strokeBorder(light, lineWidth: line)
-                Capsule().fill(light).padding(line * 2).frame(width: Self.fillWidth(part, in: size))
+                Capsule().fill(light)
+                    .overlay(alignment: .trailing) { if isAlive, !reduceMotion { Pulse().frame(maxWidth: size.height * 3) } }
+                    .clipShape(Capsule())
+                    .padding(line * 2).frame(width: Self.fillWidth(part, in: size))
                     .frame(maxWidth: .infinity, alignment: .leading)
             case .running:
                 Capsule().fill(light)
@@ -98,6 +101,19 @@ struct Port: View {
     private var percent: String {
         guard case .filling(let part) = state else { return "" }
         return part.formatted(.percent.precision(.fractionLength(0)))
+    }
+}
+
+/// A light that comes and goes at the end of the fill. A step of a start can take half a minute, and
+/// this says that it goes on without pretending to know how far it is.
+private struct Pulse: View {
+    @State private var isBright = false
+
+    var body: some View {
+        LinearGradient(colors: [.liveGlint.opacity(0), .liveGlint], startPoint: .leading, endPoint: .trailing)
+            .opacity(isBright ? 1 : 0)
+            .animation(.easeInOut(duration: 1.1).repeatForever(), value: isBright)
+            .onAppear { isBright = true }
     }
 }
 

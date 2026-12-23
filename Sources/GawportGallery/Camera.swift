@@ -1,4 +1,5 @@
 import AppKit
+import CoreImage
 import SwiftUI
 
 /// Draws a window that is never shown. macOS draws most of it by itself; glass has nothing to look
@@ -50,6 +51,7 @@ enum Camera {
         // Content fades out under a toolbar, by way of a copy that only a screen has.
         view.tree.filter { $0.className == "NSScrollPocket" }.forEach { $0.removeFromSuperview() }
 
+        view.layer.map(desaturate)
         let picture = bitmap(view.bounds.size)
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: picture)
@@ -109,6 +111,16 @@ enum Camera {
         context.setFillColor(colour.cgColor)
         context.fill(layer.bounds)
         layer.contents = picture.cgImage
+    }
+
+    /// `saturation` on a picture is work for the screen as well.
+    private static func desaturate(_ layer: CALayer) {
+        layer.sublayers?.forEach(desaturate)
+        guard let filter = layer.filters?.first(where: { "\($0)" == "colorSaturate" }) as? NSObject, let amount = filter.value(forKey: "inputAmount"),
+              let contents = layer.contents, CFGetTypeID(contents as CFTypeRef) == CGImage.typeID else { return }
+        let picture = CIImage(cgImage: contents as! CGImage)
+        layer.filters = nil
+        layer.contents = CIContext().createCGImage(picture.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: amount]), from: picture.extent)
     }
 
     private static func panes(in view: NSView) -> [NSView] {

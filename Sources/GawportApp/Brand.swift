@@ -9,6 +9,8 @@ extension NSColor {
     static let live = brand(light: 0x09736C, dark: 0x32D8CD)
     /// Teal for filled shapes. Too pale in light mode to carry text or to be text.
     static let liveFill = brand(light: 0x129A92, dark: 0x32D8CD)
+    /// The brightest moment of a port that fills. Never as pale as the stage, or the fill would seem to shrink.
+    static let liveGlint = brand(light: 0x32D8CD, dark: 0xD8FFFA)
     /// The one button that moves things on. macOS puts white or black on it, whichever reads better,
     /// but only since version 26. Before that it is white, which needs a deeper teal in dark mode.
     static let action: NSColor = {
@@ -50,6 +52,7 @@ extension NSColor {
 extension ShapeStyle where Self == Color {
     static var live: Color { Color(nsColor: .live) }
     static var liveFill: Color { Color(nsColor: .liveFill) }
+    static var liveGlint: Color { Color(nsColor: .liveGlint) }
     static var action: Color { Color(nsColor: .action) }
     static var alarm: Color { Color(nsColor: .alarm) }
     static var stage: Color { Color(nsColor: .stage) }
