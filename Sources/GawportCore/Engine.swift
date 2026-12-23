@@ -135,6 +135,8 @@ public enum Engine {
         wanted.write(to: &cfg)
         try cfg.write(to: instance.configFile)
         dropQuickBoot(instance)
+        // It has the shape of the old screen.
+        if (wanted.width, wanted.height) != (instance.width, instance.height) { LastPicture.forget(instance) }
         return InstanceStore.shared.update(instance.id) { $0 = wanted.applied(to: $0) } ?? instance
     }
 

@@ -198,6 +198,16 @@ func testLastPicture() async {
     model = desk.open()
     let isBack = await desk.wait { model.state(of: device).picture?.png == png }
     expect(isBack, "and is there when Gawport opens again")
+
+    var sharper = try! InstancePreferences.load(device)
+    sharper.cores = 2
+    try? model.updateHardware(of: device, to: sharper, driver: .automatic)
+    expect(model.state(of: device).picture != nil, "more power does not change how it looks")
+    let wide = FirstDevice.Shape.landscape.hardware
+    try? model.updateHardware(of: device, to: wide, driver: .automatic)
+    expect(model.state(of: device).picture == nil && model.instances.last?.width == 1600, "another screen does")
+    try? png.write(to: GawportPaths.support.appendingPathComponent("pictures/gawport_3.png"))
+
     model.delete(device)
     _ = await desk.wait { !model.isBusy(device) }
     let left = (try? FileManager.default.contentsOfDirectory(atPath: GawportPaths.support.appendingPathComponent("pictures").path)) ?? []

@@ -408,6 +408,7 @@ final class AppModel: ObservableObject {
 
     func updateHardware(of instance: Instance, to hardware: InstancePreferences, driver: GraphicsDriver) throws {
         try Engine.updateSettings(instance, to: hardware, driver: driver)
+        live[instance.id]?.picture = LastPicture.load(instance).flatMap(ScreenPicture.init)
         refresh()
     }
 
