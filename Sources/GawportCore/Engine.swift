@@ -140,10 +140,11 @@ public enum Engine {
 
     // MARK: - Boot / stop
 
+    /// Without `monitored` the caller has to see to `runBootMonitor`.
     @discardableResult
     public static func boot(_ instance: Instance, headless: Bool = true,
                             cold: Bool = false,
-                            snapshot: String? = nil) throws -> Int32 {
+                            snapshot: String? = nil, monitored: Bool = true) throws -> Int32 {
         let engine = try EngineBinary.usable()
         guard EngineProcess.pid(of: instance) == nil else { throw GawportError.alreadyRunning }
 
@@ -225,7 +226,7 @@ public enum Engine {
             LifecycleStore.shared.fail(instance.avdName, .spawn, "spawn failed: \(error.localizedDescription)")
             throw error
         }
-        monitorBoot(instance)
+        if monitored { monitorBoot(instance) }
 
         InstanceStore.shared.update(instance.id) { $0.lastPid = pid }
         return pid
@@ -427,6 +428,7 @@ public enum Engine {
                 if adb.isBooted() {
                     prepareGuest(adb)
                     LifecycleStore.shared.bootCompleted(avd)
+                    Wallpaper.giveOnce(to: instance.id, adb)
                     return
                 }
                 if !asked, adb.needsApproval {
@@ -513,6 +515,7 @@ public enum Engine {
         let iniTrash = try? moveToTrash(instance.avdIni)
         try? FileManager.default.removeItem(at: instance.logFile)
         LifecycleStore.shared.forget(instance.avdName)
+        GuestApps.forget(instance)
         InstanceStore.shared.remove(instance.id)
         progress?(tr("deleted"))
         return avdTrash.map { TrashRecord(instance: instance, avdTrash: $0, iniTrash: iniTrash) }
