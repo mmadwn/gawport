@@ -35,6 +35,12 @@ func testMissingEngineIsExplained() {
     expect(box.ctl("boot", "One").combined.contains("not installed"), "without an engine, boot says so")
 }
 
+/// CI stopped here with "adb needs 1.6 MB of free space" on an empty disk.
+func testFreeSpace() {
+    expect(SdkInstaller.free(0, 50) == 50, "0 means that macOS does not know, not that the disk is full")
+    expect(SdkInstaller.free(90, 50) == 90 && SdkInstaller.free(nil, 50) == 50, "what macOS can clear away counts as free")
+}
+
 /// The image without the Play Store was downloaded for 23 minutes and then
 /// "could not be unpacked". This is a small archive of the same make: sizes
 /// only behind the data, for one entry with 8 bytes, and no word of it in front.
