@@ -264,9 +264,9 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     /// Android's clock.
     private func setChromeAlpha(_ alpha: CGFloat) {
         chrome.animator().alphaValue = alpha
-        for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-            window?.standardWindowButton(button)?.animator().alphaValue = alpha
-        }
+        // Their bar, not the buttons: with those transparent, macOS neither
+        // closes nor minimizes the window, not even from the keyboard.
+        window?.standardWindowButton(.closeButton)?.superview?.animator().alphaValue = alpha
     }
 
     private func scheduleChromeHide() {
