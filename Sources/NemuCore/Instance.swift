@@ -17,6 +17,12 @@ public struct Instance: Codable, Identifiable, Sendable {
     public var lastPid: Int32
     /// Nil in lists from before there was a choice.
     public var graphicsDriver: GraphicsDriver?
+    /// The guest's cameras show this Mac's camera instead of a test scene.
+    public var usesMacCamera: Bool?
+    /// The guest's microphone hears this Mac's.
+    public var usesMacMicrophone: Bool?
+    /// Keeps `SharedFolder` in sync while the app runs.
+    public var sharesFolder: Bool?
 
     public init(id: String, name: String, avdName: String, port: Int,
                 cores: Int, memoryMB: Int, width: Int, height: Int, dpi: Int,

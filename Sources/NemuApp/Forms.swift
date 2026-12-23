@@ -10,6 +10,11 @@ struct InstanceForm: View {
     @State private var name = ""
     @State private var draft = HardwareDraft(.standard)
     @State private var driver = GraphicsDriver.automatic
+    @State private var image = Engine.playImage
+    @State private var images: [SystemImage] = []
+    /// Nil uses the numbers below instead of a real phone's screen.
+    @State private var device: String?
+    @State private var devices: [DeviceModel] = []
     @State private var failure: String?
     @State private var isWorking = false
 
@@ -22,20 +27,33 @@ struct InstanceForm: View {
             Form {
                 if instance == nil {
                     TextField("Name", text: $name)
-                }
-                Section("Display") {
-                    Picker("Resolution", selection: presetName) {
-                        if draft.preset == nil { Text("Custom").tag("") }
-                        ForEach(ResolutionPreset.all, id: \.name) { Text($0.label).tag($0.name) }
+                    Section {
+                        Picker("Android", selection: $image) {
+                            ForEach(images, id: \.id) { image in
+                                Text("\(image.release) · \(image.hasPlayStore ? "Play Store" : "root, no Play Store")").tag(image.id)
+                            }
+                        }
+                        Picker("Screen", selection: $device) {
+                            Text("Custom").tag(String?.none)
+                            ForEach(devices, id: \.id) { Text($0.name).tag(String?.some($0.id)) }
+                        }
                     }
-                    number("Width", $draft.width, InstancePreferences.widthRange)
-                    number("Height", $draft.height, InstancePreferences.heightRange)
-                    number("Density (DPI)", $draft.dpi, InstancePreferences.dpiRange)
-                    Picker("Refresh rate", selection: $draft.refreshRate) {
-                        ForEach(InstancePreferences.refreshRates, id: \.self) { Text("\($0) Hz").tag($0) }
+                }
+                if device == nil {
+                    Section("Display") {
+                        Picker("Resolution", selection: presetName) {
+                            if draft.preset == nil { Text("Custom").tag("") }
+                            ForEach(ResolutionPreset.all, id: \.name) { Text($0.label).tag($0.name) }
+                        }
+                        number("Width", $draft.width, InstancePreferences.widthRange)
+                        number("Height", $draft.height, InstancePreferences.heightRange)
+                        number("Density (DPI)", $draft.dpi, InstancePreferences.dpiRange)
                     }
                 }
                 Section("Performance") {
+                    Picker("Refresh rate", selection: $draft.refreshRate) {
+                        ForEach(InstancePreferences.refreshRates, id: \.self) { Text("\($0) Hz").tag($0) }
+                    }
                     LabeledContent("Profile") {
                         ForEach(PerformanceProfile.allCases, id: \.self) { profile in
                             Button(profile.title) { draft.apply(profile) }.help(profile.explanation)
@@ -75,7 +93,13 @@ struct InstanceForm: View {
                 driver = instance.graphicsDriver ?? .automatic
             } else {
                 name = "Instance \(model.instances.count + 1)"
+                images = SystemImage.installed
+                image = images.first?.id ?? Engine.playImage
             }
+        }
+        .task {
+            // avdmanager takes a second or two to list them.
+            if instance == nil { devices = (try? await offMain { try DeviceModel.installed() }) ?? [] }
         }
     }
 
@@ -97,7 +121,7 @@ struct InstanceForm: View {
                 if let instance {
                     try model.updateHardware(of: instance, to: hardware, driver: driver)
                 } else {
-                    try await model.create(name: name, hardware: hardware, driver: driver)
+                    try await model.create(name: name, hardware: hardware, driver: driver, image: image, device: device)
                 }
                 dismiss()
             } catch {

@@ -330,6 +330,10 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
             do { try Macro.delete(name) } catch { self?.flash(error.localizedDescription) }
         }
         menu.addItem(.separator())
+        menu.add("Shake Phone") { [weak self] in
+            guard let link = self?.link else { return }
+            Task { try? await link.shake() }
+        }
         menu.add("Mirror Input to Other Players", isOn: mirrors) { [weak self] in self?.mirrors.toggle() }
         return menu
     }
