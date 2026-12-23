@@ -246,7 +246,7 @@ func run(_ command: String, _ args: inout Arguments) async throws {
         let windowed = args.flag("--windowed"), cold = args.flag("--cold"), wait = args.flag("--wait")
         let snapshot = try args.option("--snapshot")
         try args.finish()
-        let pid = try Engine.boot(instance, headless: !windowed, cold: cold, snapshot: snapshot)
+        let pid = try Engine.boot(instance, headless: !windowed, cold: cold, snapshot: snapshot, monitored: false)
         print("booted pid \(pid) on \(instance.serial)")
         guard wait else { return try spawnMonitor(of: instance) }
         Engine.runBootMonitor(instance)

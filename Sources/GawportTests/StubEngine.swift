@@ -69,8 +69,13 @@ final class Sandbox: @unchecked Sendable {
         [ -e "$HOME/unapproved" ] && { echo "error: device unauthorized." >&2; exit 1; }
         [ -e "$HOME/offline" ] && { echo "adb: device offline" >&2; exit 1; }
         [ -e "$HOME/hung" ] && exec sleep 60
+        case "$*" in *app_process*)
+          [ -e "$HOME/helper-breaks" ] && { cat "$HOME/helper-breaks" >&2; exit 1; } ;;
+        esac
         case "$*" in
           *sys.boot_completed*) echo 1 ;;
+          *"Helper wallpaper"*) cat "$HOME/wallpaper-id" 2>/dev/null || echo 0 ;;
+          *"Helper set-wallpaper"*) cat > "$HOME/wallpaper.png" ;;
           *monkey*missing*) echo "No activities found to run, monkey aborted."; exit 252 ;;
           *"cmd game"*notes*) echo "Package com.example.notes is not of game type"; exit 255 ;;
           *install*bad.apk*) echo "Failure [INSTALL_PARSE_FAILED_NOT_APK]"; exit 1 ;;

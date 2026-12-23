@@ -25,6 +25,9 @@ public struct Instance: Codable, Identifiable, Sendable {
     public var sharesFolder: Bool?
     /// Shows the guest's notifications on the Mac while the app runs.
     public var forwardsNotifications: Bool?
+    /// Gawport's wallpaper was set, or left out for one that somebody chose.
+    /// Never undone: whatever is there now is that person's choice.
+    public var hasWallpaper: Bool?
 
     public init(id: String, name: String, avdName: String, port: Int,
                 cores: Int, memoryMB: Int, width: Int, height: Int, dpi: Int,
