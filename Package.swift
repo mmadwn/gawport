@@ -43,7 +43,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "NemuTests",
-            dependencies: ["NemuCore", "NemuInput"],
+            dependencies: ["NemuCore", "NemuInput", "nemuctl"],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
     ]

@@ -988,7 +988,7 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
             bootButton.toolTip = "Cancel before the files are removed"
             let name = inst.name
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                let deleted = (try? Engine.delete(inst, progress: { phase in
+                let result = Result { try Engine.delete(inst, progress: { phase in
                     DispatchQueue.main.async {
                         guard let self, self.activeOp == "deleting \(name)" else { return }
                         self.opPhase = phase
@@ -1000,12 +1000,12 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
                     }
                 }, shouldCancel: { [weak self] in
                     self?.shouldCancelDelete() ?? false
-                }))
+                }) }
                 DispatchQueue.main.async {
                     guard let self else { return }
                     self.finishOperation()
                     self.bootButton.toolTip = nil
-                    if let record = deleted {
+                    if let record = try? result.get() {
                         self.lastTrash = record
                         self.undoButton.isHidden = false
                         self.undoButton.isEnabled = true
@@ -1024,7 +1024,12 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
                         if let live = InstanceStore.shared.get(inst.id) {
                             self.select(live)
                         }
-                        self.setStatus("delete cancelled", hold: 4)
+                        if case .failure(let error) = result {
+                            self.setStatus("delete failed", hold: 4)
+                            self.alert("Delete failed", error.localizedDescription)
+                        } else {
+                            self.setStatus("delete cancelled", hold: 4)
+                        }
                     }
                 }
             }
@@ -1071,19 +1076,24 @@ final class MainController: NSObject, NSTableViewDataSource, NSTableViewDelegate
         statusLabel.stringValue = "restoring…"
         undoButton.isEnabled = false
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let restored = (try? Engine.restore(record)) ?? false
+            let result = Result { try Engine.restore(record) }
             DispatchQueue.main.async {
                 guard let self else { return }
-                if restored {
+                switch result {
+                case .success(true):
                     self.clearUndo()
                     self.refreshList()
                     if let live = InstanceStore.shared.get(record.instance.id) {
                         self.select(live)
                     }
                     self.setStatus("restored \(record.instance.name)", hold: 4)
-                } else {
+                case .success(false):
                     self.undoButton.isEnabled = true
                     self.setStatus("restore failed: instance already exists", hold: 4)
+                case .failure(let error):
+                    self.undoButton.isEnabled = true
+                    self.setStatus("restore failed", hold: 4)
+                    self.alert("Restore failed", error.localizedDescription)
                 }
             }
         }

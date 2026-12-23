@@ -140,8 +140,13 @@ case "stop":
 
 case "delete":
     guard let inst = find(args[0]) else { exit(1) }
-    try? Engine.delete(inst)
-    print("deleted \(inst.name)")
+    do {
+        try Engine.delete(inst)
+        print("deleted \(inst.name)")
+    } catch {
+        FileHandle.standardError.write(Data("delete failed: \(error.localizedDescription)\n".utf8))
+        exit(1)
+    }
 
 case "snapshot-save":
     guard args.count >= 2, let inst = find(args[0]) else { printUsage(); exit(1) }

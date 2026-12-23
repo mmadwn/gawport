@@ -197,6 +197,80 @@ func testShell() {
     expect(pid > 0 && kill(pid, 0) != 0, "a timed-out command is killed")
 }
 
+/// Leaves the process pointed at a throwaway home without adb, so run it last.
+func testDelete() {
+    let fm = FileManager.default
+    let home = fm.temporaryDirectory.appendingPathComponent("nemu-home-\(UUID().uuidString)")
+    defer { try? fm.removeItem(at: home) }
+    try? fm.createDirectory(at: home, withIntermediateDirectories: true)
+    let env = ["CFFIXED_USER_HOME": home.path, "ANDROID_SDK_ROOT": home.path]
+    for (key, value) in env { setenv(key, value, 1) }
+    guard fm.homeDirectoryForCurrentUser.path == home.path,
+          [NemuPaths.instances, NemuPaths.logs, NemuPaths.avdRoot, Sdk.adb]
+              .allSatisfy({ $0?.path.hasPrefix(home.path) == true }) else {
+        expect(false, "paths are redirected to the throwaway home")
+        return
+    }
+
+    let store = InstanceStore.shared
+    func instance(_ id: String, withFiles: Bool = true) -> Instance {
+        let avd = "nemu_test-\(UUID().uuidString)"
+        let inst = Instance(id: id, name: avd, avdName: avd, port: 5690,
+                            cores: 4, memoryMB: 4096, width: 720, height: 1600, dpi: 320,
+                            systemImage: "img", device: "phone",
+                            createdAt: Date(timeIntervalSince1970: 0), lastPid: 0)
+        if withFiles {
+            try? fm.createDirectory(at: inst.avdDir, withIntermediateDirectories: true)
+            try? Data().write(to: inst.avdIni)
+        }
+        store.upsert(inst)
+        return inst
+    }
+    func fails(_ body: () throws -> Void) -> Bool {
+        do { try body(); return false } catch { return true }
+    }
+
+    let broken = instance("1", withFiles: false)
+    expect(fails { try Engine.delete(broken) } && store.get("1") != nil,
+           "a failed delete throws and keeps the instance")
+
+    let kept = instance("2")
+    var record: Engine.TrashRecord?
+    expect(!fails { record = try Engine.delete(kept, shouldCancel: { true }) } && record == nil,
+           "a cancelled delete returns no record")
+    expect(store.get("2") != nil && fm.fileExists(atPath: kept.avdDir.path),
+           "a cancelled delete keeps the instance and its files")
+
+    record = try? Engine.delete(kept)
+    expect(store.get("2") == nil && !fm.fileExists(atPath: kept.avdDir.path)
+           && record.map { fm.fileExists(atPath: $0.avdTrash.path) } == true,
+           "delete moves the AVD to the Trash")
+    if let record {
+        expect((try? Engine.restore(record)) == true && store.get("2") != nil
+               && fm.fileExists(atPath: kept.avdDir.path) && fm.fileExists(atPath: kept.avdIni.path),
+               "undo brings the instance and its files back")
+        expect((try? Engine.restore(record)) == false, "undo refuses to replace an existing instance")
+    }
+    if let again = try? Engine.delete(kept) {
+        try? fm.removeItem(at: again.avdTrash)
+        expect(fails { try Engine.restore(again) }, "undo without the Trash entry throws")
+    }
+
+    let nemuctl = Bundle.main.executableURL?.deletingLastPathComponent()
+        .appendingPathComponent("nemuctl") ?? home
+    func cli(_ args: String...) -> CommandResult? {
+        try? Shell.run(nemuctl, args, env: env, timeout: 30)
+    }
+    let refused = cli("delete", broken.name)
+    expect(refused?.status == 1 && refused?.out == ""
+           && refused?.err.hasPrefix("delete failed: ") == true,
+           "nemuctl reports a failed delete and exits 1")
+    let fine = instance("3")
+    let deleted = cli("delete", fine.name)
+    expect(deleted?.status == 0 && deleted?.out == "deleted \(fine.name)"
+           && !fm.fileExists(atPath: fine.avdDir.path), "nemuctl deletes and exits 0")
+}
+
 func testKeymap() {
     let base = Keymap()
     expect(base.stick?.up == "w" && base.stick?.down == "s"
@@ -281,6 +355,7 @@ testPresets()
 testSnapshotInfo()
 testAdbParsing()
 testShell()
+testDelete()
 
 print("\(checks) checks, \(failures) failure(s)")
 if failures > 0 { exit(1) }
