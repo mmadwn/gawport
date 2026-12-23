@@ -60,6 +60,10 @@ func testPerformanceSettings() {
     box.ctl("engine", "auto")
 
     expect(!box.ctl("fps", "One", "com.example.game", "75").ok, "an unsupported frame rate is refused")
+    let notes = box.ctl("fps", "One", "com.example.notes", "30")
+    let kept = (try? String(contentsOf: box.support.appendingPathComponent("settings.json"), encoding: .utf8)) ?? ""
+    expect(!notes.ok && notes.combined.contains("games") && !kept.contains("notes"),
+           "an app that is no game is refused, not remembered: \(notes.combined)")
     expect(!box.ctl("config", "One", "--driver", "metal").ok, "an unknown driver is refused")
     let high = box.ctl("config", "One", "--profile", "high", "--cores", "3", "--driver", "moltenvk")
     expect(high.out.contains("3c/") && high.out.contains("120Hz") && high.out.contains("720x1600"),
@@ -91,4 +95,26 @@ func testCreatedFiles() {
     let ini = (try? String(contentsOf: box.avdRoot.appendingPathComponent("nemu_1.ini"), encoding: .utf8)) ?? ""
     expect(ini.contains("target=android-36.1\n") && ini.contains("nemu_1.avd\n"),
            "the engine is told the release, or it would emulate the processor: \(ini)")
+}
+
+/// Left open by #3: a command that never reached Android counted as done, so
+/// `apps` listed nothing and airplane mode was reported as switched.
+func testUnreachableGuest() {
+    let box = Sandbox()
+    box.addInstance(1, name: "One")
+    box.file("offline")
+    for command in [["apps", "One"], ["airplane", "One", "on"], ["proxy", "One", "off"], ["notifications", "One"]] {
+        let result = box.run(command)
+        expect(result.status == 1 && result.combined.contains("offline"),
+               "\(command[0]) says that Android was not reached: \(result.status) \(result.combined)")
+    }
+}
+
+/// Left open by #3: an adb server that hangs held up every boot for good.
+func testHungAdbServer() {
+    let box = Sandbox()
+    box.addInstance(1, name: "One")
+    box.file("hung")
+    let boot = box.ctl("boot", "One", timeout: 40)
+    expect(!boot.ok && boot.combined.contains("adb"), "a boot that gets no answer from adb says so: \(boot.combined)")
 }

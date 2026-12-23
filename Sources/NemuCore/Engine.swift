@@ -149,9 +149,7 @@ public enum Engine {
 
         // The emulator registers with the adb server at launch; without a live
         // server it comes up unreachable (no console port, no adb device).
-        if let adb = Sdk.adb {
-            _ = try? Shell.run(adb, ["start-server"])
-        }
+        if let adb = Sdk.adb { try Shell.run(adb, ["start-server"], timeout: Adb.probeTimeout) }
 
         // A killed engine can leave its AVD lock behind.
         removeLocks(instance)
@@ -527,13 +525,14 @@ public enum Engine {
               !fm.fileExists(atPath: instance.avdDir.path) else { return false }
         progress?(tr("restoring files"))
         try fm.moveItem(at: record.avdTrash, to: instance.avdDir)
-        if let ini = record.iniTrash, fm.fileExists(atPath: ini.path),
-           !fm.fileExists(atPath: instance.avdIni.path) {
-            try? fm.moveItem(at: ini, to: instance.avdIni)
-        }
         var restored = instance
         restored.lastPid = 0
         InstanceStore.shared.add(restored)
+        if !fm.fileExists(atPath: instance.avdIni.path) {
+            if let ini = record.iniTrash { try? fm.moveItem(at: ini, to: instance.avdIni) }
+            // The engine knows an AVD by this file, wherever the old one went.
+            if !fm.fileExists(atPath: instance.avdIni.path) { try writeIni(of: instance) }
+        }
         progress?(tr("restored"))
         return true
     }

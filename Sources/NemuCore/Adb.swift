@@ -20,8 +20,14 @@ public struct Adb: Sendable {
         try Shell.run(exe, base(args), timeout: timeout)
     }
 
+    /// Runs a command in the guest and returns what it prints. Throws when it
+    /// fails, or never gets there.
     public func shell(_ command: String, timeout: TimeInterval? = nil) throws -> String {
-        try run(["shell", command], timeout: timeout).out
+        let result = try run(["shell", command], timeout: timeout)
+        guard result.ok else {
+            throw NemuError.failed(result.combined.isEmpty ? tr("Android did not accept the command.") : result.combined)
+        }
+        return result.out
     }
 
     public func shellData(_ command: String, timeout: TimeInterval? = nil) throws -> Data {
@@ -41,7 +47,7 @@ public struct Adb: Sendable {
 
     /// The size before rotation (`wm size`) and the rotation in quarter turns.
     public func displayState() -> (size: PixelSize, rotation: Int)? {
-        guard let out = try? shell("wm size; dumpsys window | grep -m1 'Display{#0'", timeout: Self.probeTimeout)
+        guard let out = try? shell("wm size; dumpsys window | grep -m1 'Display{#0'; true", timeout: Self.probeTimeout)
         else { return nil }
         return Self.displayState(from: out)
     }
