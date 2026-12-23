@@ -85,6 +85,8 @@ public struct LifecycleSnapshot: Codable, Equatable, Sendable {
     public var milestones: BootMilestones
     public var failure: LaunchFailure?
     public var updatedAt: Date
+    /// This boot is a cold one, because the run before it saved no state.
+    public var lostState: Bool?
 
     public init(avd: String, phase: InstancePhase, milestones: BootMilestones,
                 failure: LaunchFailure? = nil, updatedAt: Date = Date()) {
@@ -100,6 +102,11 @@ public struct LifecycleSnapshot: Codable, Equatable, Sendable {
         let base = milestones.spawnedAt ?? updatedAt
         let elapsed = now.timeIntervalSince(base)
         func seconds(_ s: Double) -> String { String(format: "%.1f s", s) }
+        // In place of the times: the line has little room.
+        if lostState == true, [.spawning, .booting, .ready].contains(phase) {
+            let reason = tr("cold boot: last state not saved")
+            return phase == .ready ? tr("ready") + " · " + reason : reason
+        }
         switch phase {
         case .spawning:
             return tr("starting… \(seconds(elapsed))")
@@ -147,9 +154,10 @@ public final class LifecycleStore: @unchecked Sendable {
         return loadLocked(avd)
     }
 
-    public func begin(_ avd: String) {
+    public func begin(_ avd: String, lostState: Bool = false) {
         mutate(avd) { snap in
             snap.phase = .spawning
+            snap.lostState = lostState
             snap.failure = nil
             snap.milestones = BootMilestones(spawnedAt: Date())
         }
