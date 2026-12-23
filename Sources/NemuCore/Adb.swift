@@ -86,6 +86,8 @@ public struct Adb: Sendable {
             .sorted()
     }
 
+    public func uninstall(package: String) throws -> CommandResult { try run(["uninstall", package], timeout: 60) }
+
     public func launch(package: String) throws -> CommandResult {
         try run(["shell", "monkey", "-p", package, "-c", "android.intent.category.LAUNCHER", "1"])
     }

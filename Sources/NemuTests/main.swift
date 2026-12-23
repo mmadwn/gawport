@@ -35,6 +35,7 @@ testCrashReasonIsShown()
 testBadArguments()
 testLeftoversCanBeDeleted()
 testFailuresReachTheShell()
+testPerformanceSettings()
 testDelete()
 
 print("\(checks) checks, \(failures) failure(s)")

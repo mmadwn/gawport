@@ -33,7 +33,7 @@ public enum Engine {
 
     public static let playImage = "system-images;android-36.1;google_apis_playstore;arm64-v8a"
 
-    public static func create(name: String, hardware: InstancePreferences = .standard,
+    public static func create(name: String, hardware: InstancePreferences = .standard, driver: GraphicsDriver = .automatic,
                               systemImage: String = playImage, device: String = "medium_phone") throws -> Instance {
         let name = try validName(name)
         try hardware.validate()
@@ -101,7 +101,7 @@ public enum Engine {
             cores: hardware.cores, memoryMB: hardware.memoryMB,
             width: hardware.width, height: hardware.height, dpi: hardware.dpi,
             systemImage: systemImage, device: device,
-            createdAt: Date(), lastPid: 0
+            createdAt: Date(), lastPid: 0, graphicsDriver: driver
         )
         InstanceStore.shared.add(instance)
         return instance
@@ -121,24 +121,23 @@ public enum Engine {
     /// next boot. The quick boot state no longer fits and is dropped; named
     /// snapshots stay, and load again once the same hardware is set.
     @discardableResult
-    public static func updateSettings(_ instance: Instance, to wanted: InstancePreferences) throws -> Instance {
+    public static func updateSettings(_ instance: Instance, to wanted: InstancePreferences,
+                                      driver: GraphicsDriver? = nil) throws -> Instance {
         if EngineProcess.pid(of: instance) != nil {
             throw NemuError.failed("Stop \(instance.name) before changing hardware settings.")
         }
         try wanted.validate()
-        guard try wanted != InstancePreferences.load(instance) else { return instance }
+        if let driver, driver != instance.graphicsDriver ?? .automatic {
+            InstanceStore.shared.update(instance.id) { $0.graphicsDriver = driver }
+            // The saved state holds the other driver's objects.
+            dropQuickBoot(instance)
+        }
+        guard try wanted != InstancePreferences.load(instance) else { return InstanceStore.shared.get(instance.id) ?? instance }
         var cfg = try ConfigFile(url: instance.configFile)
         wanted.write(to: &cfg)
         try cfg.write(to: instance.configFile)
         dropQuickBoot(instance)
         return InstanceStore.shared.update(instance.id) { $0 = wanted.applied(to: $0) } ?? instance
-    }
-
-    /// Android 15 and later hold games at 60 FPS whatever the display can do.
-    /// Lifts that to the instance's refresh rate; does nothing for other apps.
-    public static func matchFrameRate(_ instance: Instance, of package: String) {
-        guard let rate = try? InstancePreferences.load(instance).refreshRate, rate > 60 else { return }
-        _ = try? adb(instance)?.shell("cmd game set --fps \(rate) \(package)", timeout: Adb.probeTimeout)
     }
 
     // MARK: - Boot / stop
@@ -195,6 +194,7 @@ public enum Engine {
         var childEnv = ProcessInfo.processInfo.environment
         if let sdk = Sdk.root { childEnv["ANDROID_SDK_ROOT"] = sdk.path }
         childEnv.merge(engine.environment) { mine, _ in mine }
+        childEnv.merge(instance.graphicsDriver?.environment ?? [:]) { $1 }
 
         try NemuPaths.ensure()
         if portIsOpen(instance.grpcPort) {

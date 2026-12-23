@@ -13,6 +13,9 @@ struct NemuApp: App {
                 .environmentObject(model)
                 .frame(minWidth: 760, minHeight: 480)
                 .onAppear(perform: openRequestedPlayer)
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+                    model.restorePriorities()
+                }
         }
         .defaultSize(width: 1020, height: 680)
         .commands { NemuCommands(model: model) }

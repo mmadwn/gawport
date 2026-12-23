@@ -15,10 +15,13 @@ public struct Instance: Codable, Identifiable, Sendable {
     public var device: String
     public var createdAt: Date
     public var lastPid: Int32
+    /// Nil in lists from before there was a choice.
+    public var graphicsDriver: GraphicsDriver?
 
     public init(id: String, name: String, avdName: String, port: Int,
                 cores: Int, memoryMB: Int, width: Int, height: Int, dpi: Int,
-                systemImage: String, device: String, createdAt: Date, lastPid: Int32) {
+                systemImage: String, device: String, createdAt: Date, lastPid: Int32,
+                graphicsDriver: GraphicsDriver? = nil) {
         self.id = id
         self.name = name
         self.avdName = avdName
@@ -32,6 +35,7 @@ public struct Instance: Codable, Identifiable, Sendable {
         self.device = device
         self.createdAt = createdAt
         self.lastPid = lastPid
+        self.graphicsDriver = graphicsDriver
     }
 
     public var serial: String { "emulator-\(port)" }

@@ -6,10 +6,11 @@ import NemuInput
 /// One running instance in a window: connects to its engine, keeps the stream
 /// matched to the window, and keeps the window matched to the guest's screen.
 final class PlayerWindowController: NSWindowController, NSWindowDelegate {
-    private let instance: Instance
+    let instance: Instance
     private let surface: PlayerSurface
     private let chrome: PlayerChrome
     var onClose: (() -> Void)?
+    var onFocusChange: (() -> Void)?
 
     private var link: EmulatorLink?
     private var watcher: GuestWatcher?
@@ -125,7 +126,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     private func matchStreamToWindow() {
         resizeStream?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            guard let self, let link = self.link else { return }
+            guard let self, let link = self.link, self.isVisible else { return }
             let view = self.surface.convertToBacking(self.surface.bounds).size
             let size = self.surface.geometry.streamSize(filling: view.width, view.height)
             guard size != self.stream else { return }
@@ -411,9 +412,28 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         shapeWindow()
     }
 
-    func windowDidBecomeKey(_ notification: Notification) { Gamepads.shared.receiver = surface }
+    /// On screen, not minimized and not covered by other windows.
+    private var isVisible: Bool { window?.occlusionState.contains(.visible) ?? false }
 
-    func windowDidResignKey(_ notification: Notification) { surface.input.releaseAll() }
+    /// Copying frames nobody sees costs the guest speed.
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        if isVisible {
+            matchStreamToWindow()
+        } else {
+            link?.pause()
+            stream = nil
+        }
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        Gamepads.shared.receiver = surface
+        onFocusChange?()
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        surface.input.releaseAll()
+        onFocusChange?()
+    }
 
     func windowWillClose(_ notification: Notification) {
         closed = true

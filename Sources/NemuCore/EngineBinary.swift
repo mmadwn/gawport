@@ -66,25 +66,3 @@ public struct EngineBinary: Equatable, Sendable {
                     .map { objs.appendingPathComponent($0).path }.joined(separator: ":")]
     }
 }
-
-/// Choices that hold for every instance, shared by the app and `nemuctl`.
-public struct NemuSettings: Codable, Equatable, Sendable {
-    /// Nil picks the newest installed engine.
-    public var enginePath: String?
-
-    private static var file: URL { NemuPaths.support.appendingPathComponent("settings.json") }
-
-    public init() {}
-
-    public static func load() -> NemuSettings {
-        guard let data = try? Data(contentsOf: file) else { return NemuSettings() }
-        return (try? JSONDecoder().decode(NemuSettings.self, from: data)) ?? NemuSettings()
-    }
-
-    public func save() throws {
-        try NemuPaths.ensure()
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try encoder.encode(self).write(to: Self.file, options: .atomic)
-    }
-}

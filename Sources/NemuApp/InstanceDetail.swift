@@ -183,10 +183,24 @@ private struct AppList: View {
                         Spacer()
                         Button("Open") { model.launch(app, on: instance) }.controlSize(.small)
                     }
+                    .contextMenu { actions(for: app) }
                 }
                 .scrollContentBackground(.hidden)
             }
         }
         .frame(minWidth: 220, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    @ViewBuilder
+    private func actions(for app: String) -> some View {
+        let chosen = NemuSettings.load().frameRates[app]
+        Button("Open") { model.launch(app, on: instance) }
+        Button("Close") { model.closeApp(app, on: instance) }
+        Picker("Frame Rate", selection: Binding { chosen } set: { model.setFrameRate($0, of: app, on: instance) }) {
+            Text("Match Display").tag(Int?.none)
+            ForEach(Engine.frameRates(at: (try? InstancePreferences.load(instance).refreshRate) ?? 60), id: \.self) { Text("\($0) FPS").tag(Int?.some($0)) }
+        }
+        Divider()
+        Button("Uninstall…", role: .destructive) { model.confirmation = .uninstall(instance, app) }
     }
 }

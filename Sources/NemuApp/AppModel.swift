@@ -61,13 +61,14 @@ final class AppModel: ObservableObject {
     }
 
     enum Confirmation: Identifiable {
-        case delete(Instance), forceStop(Instance), deleteSnapshot(Instance, String), emptyTrash
+        case delete(Instance), forceStop(Instance), deleteSnapshot(Instance, String), uninstall(Instance, String), emptyTrash
 
         var id: String {
             switch self {
             case .delete(let i): return "delete\(i.id)"
             case .forceStop(let i): return "force\(i.id)"
             case .deleteSnapshot(let i, let name): return "snapshot\(i.id)\(name)"
+            case .uninstall(let i, let app): return "app\(i.id)\(app)"
             case .emptyTrash: return "trash"
             }
         }
@@ -84,6 +85,8 @@ final class AppModel: ObservableObject {
     @Published var confirmation: Confirmation?
 
     private(set) var players: [String: PlayerWindowController] = [:]
+    /// Instances that were told to give way.
+    private var slowed = Set<String>()
     private var logs: [String: LogWindowController] = [:]
     private var timer: Timer?
     private var ticks = 0
@@ -134,7 +137,25 @@ final class AppModel: ObservableObject {
             probing = false
             // Publishing redraws the window, so only do it for news.
             if let seen, seen != live { live = seen }
+            matchPriorities()
         }
+    }
+
+    /// The instance being played gets the Mac; the others give way, if wanted.
+    func matchPriorities() {
+        let isOn = NemuSettings.load().slowsBackground, played = keyPlayer?.instance.id
+        for instance in instances {
+            let slow = isOn && live[instance.id]?.isRunning == true && instance.id != played
+            guard slow != slowed.contains(instance.id) else { continue }
+            if slow { slowed.insert(instance.id) } else { slowed.remove(instance.id) }
+            Task { try? await background { try Engine.setBackground(instance, slow) } }
+        }
+    }
+
+    /// Nothing would speed the instances up again once the app is gone.
+    func restorePriorities() {
+        for instance in instances where slowed.contains(instance.id) { try? Engine.setBackground(instance, false) }
+        slowed.removeAll()
     }
 
     private nonisolated static func look(at instance: Instance, before: Live?, closely: Bool, turn: Int) -> Live {
@@ -225,14 +246,14 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func create(name: String, hardware: InstancePreferences) async throws {
-        let instance = try await background { try Engine.create(name: name, hardware: hardware) }
+    func create(name: String, hardware: InstancePreferences, driver: GraphicsDriver) async throws {
+        let instance = try await background { try Engine.create(name: name, hardware: hardware, driver: driver) }
         list.reload()
         selection = instance.id
     }
 
-    func updateHardware(of instance: Instance, to hardware: InstancePreferences) throws {
-        try Engine.updateSettings(instance, to: hardware)
+    func updateHardware(of instance: Instance, to hardware: InstancePreferences, driver: GraphicsDriver) throws {
+        try Engine.updateSettings(instance, to: hardware, driver: driver)
         refresh()
     }
 
@@ -277,6 +298,38 @@ final class AppModel: ObservableObject {
                 openPlayer(instance)
             } catch {
                 problem = Problem(title: "Could not open \(package)", message: error.localizedDescription)
+            }
+        }
+    }
+
+    func freeUp(_ instance: Instance) {
+        perform("closing background apps and clearing caches", on: instance, failure: "Could not free anything up") { _ in
+            let freed = try Actions.freeUp(instance)
+            return "freed \(freed.memoryMB) MB of memory and \(freed.diskMB) MB of storage"
+        }
+    }
+
+    func setFrameRate(_ rate: Int?, of package: String, on instance: Instance) {
+        objectWillChange.send()
+        run("Could not set the frame rate") { try Actions.setFrameRate(rate, of: package, on: instance) }
+    }
+
+    func closeApp(_ package: String, on instance: Instance) {
+        run("Could not close \(package)") { try Actions.closeApp(instance, packageID: package) }
+    }
+
+    func uninstall(_ package: String, from instance: Instance) {
+        perform("uninstalling \(package)", on: instance, failure: "Could not uninstall \(package)") { _ in
+            try Actions.uninstall(instance, packageID: package)
+            return "uninstalled \(package)"
+        }
+    }
+
+    /// Short work that needs no progress, only a word if it fails.
+    private func run(_ failure: String, _ work: @escaping @Sendable () throws -> Void) {
+        Task {
+            do { try await background(work) } catch {
+                problem = Problem(title: failure, message: error.localizedDescription)
             }
         }
     }
@@ -336,7 +389,11 @@ final class AppModel: ObservableObject {
     func openPlayer(_ instance: Instance) {
         if let player = players[instance.id] { return player.show() }
         let player = PlayerWindowController(instance: instance)
-        player.onClose = { [weak self] in self?.players[instance.id] = nil }
+        player.onClose = { [weak self] in
+            self?.players[instance.id] = nil
+            self?.matchPriorities()
+        }
+        player.onFocusChange = { [weak self] in DispatchQueue.main.async { self?.matchPriorities() } }
         player.otherPlayers = { [weak self, weak player] in self?.players.values.filter { $0 !== player } ?? [] }
         players[instance.id] = player
         player.show()
