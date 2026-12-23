@@ -421,6 +421,7 @@ public enum Engine {
                     adb = Adb(serial: instance.serial)
                 }
                 if grpcSeen, let adb, adb.isBooted() {
+                    prepareGuest(adb)
                     LifecycleStore.shared.bootCompleted(avd)
                     return
                 }
@@ -431,6 +432,17 @@ public enum Engine {
                 Thread.sleep(forTimeInterval: 1)
             }
             LifecycleStore.shared.fail(avd, .bootTimeout, "boot timed out after 240s")
+    }
+
+    /// Settings that keep a fresh Android from getting in the way of a player:
+    /// the screen stays on, games go full screen without a lesson, and the
+    /// keyboard does not open a stylus tutorial over the text field.
+    private static func prepareGuest(_ adb: Adb) {
+        _ = try? adb.shell("""
+        settings put global stay_on_while_plugged_in 7; \
+        settings put secure immersive_mode_confirmations confirmed; \
+        settings put secure stylus_handwriting_enabled 0
+        """, timeout: Adb.probeTimeout)
     }
 
     /// Why the engine died, in its own words: the last errors in its log, or
