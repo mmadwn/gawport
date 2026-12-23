@@ -197,6 +197,23 @@ func testShell() {
     expect(pid > 0 && kill(pid, 0) != 0, "a timed-out command is killed")
 }
 
+func testRunningEnginePid() {
+    // A shell that only carries an engine-like command line.
+    let name = "nemu_\(UUID().uuidString)"
+    let engine = Process()
+    engine.executableURL = URL(fileURLWithPath: "/bin/sh")
+    engine.arguments = ["-c", "read _", "qemu-system-aarch64", "-avd", "\(name)2", "-port", "1"]
+    let input = Pipe()
+    engine.standardInput = input
+    guard (try? engine.run()) != nil else { return expect(false, "the stand-in engine starts") }
+    defer {
+        try? input.fileHandleForWriting.close()
+        engine.waitUntilExit()
+    }
+    expect(Engine.runningEnginePid("\(name)2") == engine.processIdentifier, "a running engine is found")
+    expect(Engine.runningEnginePid(name) == nil, "an instance does not match a longer name")
+}
+
 /// Leaves the process pointed at a throwaway home without adb, so run it last.
 func testDelete() {
     let fm = FileManager.default
@@ -355,6 +372,7 @@ testPresets()
 testSnapshotInfo()
 testAdbParsing()
 testShell()
+testRunningEnginePid()
 testDelete()
 
 print("\(checks) checks, \(failures) failure(s)")

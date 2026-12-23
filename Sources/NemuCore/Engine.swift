@@ -281,9 +281,11 @@ public enum Engine {
 
     /// PID of the actual qemu process for an AVD. The SDK `emulator` wrapper
     /// exits after spawning qemu, so its PID cannot be used for liveness.
+    /// The name must match whole: `stop` kills this PID, and nemu_1 is a prefix
+    /// of nemu_12.
     public static func runningEnginePid(_ avdName: String) -> Int32? {
         let result = try? Shell.run(URL(fileURLWithPath: "/usr/bin/pgrep"),
-                                    ["-f", "qemu-system-aarch64.*-avd \(avdName)"])
+                                    ["-f", "qemu-system-aarch64.*-avd \(avdName)( |$)"])
         guard let out = result?.out else { return nil }
         for line in out.split(separator: "\n") {
             if let pid = Int32(line.trimmingCharacters(in: .whitespaces)), pid > 0 {
