@@ -52,8 +52,7 @@ final class Sandbox: @unchecked Sendable {
         home = fm.temporaryDirectory.resolvingSymlinksInPath()
             .appendingPathComponent("nemu-sandbox-\(UUID().uuidString)")
         sdk = home.appendingPathComponent("sdk")
-        for dir in ["emulator", "platform-tools", "cmdline-tools/latest/bin",
-                    "system-images/android-36.1/google_apis_playstore/arm64-v8a", "java/bin"] {
+        for dir in ["emulator", "platform-tools", "system-images"] {
             try? fm.createDirectory(at: sdk.appendingPathComponent(dir), withIntermediateDirectories: true)
         }
         try? fm.createDirectory(at: avdRoot, withIntermediateDirectories: true)
@@ -62,18 +61,10 @@ final class Sandbox: @unchecked Sendable {
             try? fm.copyItem(at: me, to: sdk.appendingPathComponent("emulator/emulator"))
         }
         setEngineVersion("37.3.10")
-        script("java/bin/java", "exit 0")
-        // `avdmanager create avd -n NAME ...` as Nemu depends on it.
-        script("cmdline-tools/latest/bin/avdmanager", """
-        [ "$1" = create ] || exit 0
-        root="$CFFIXED_USER_HOME/.android/avd"
-        case "$*" in *--force*) ;; *) [ -e "$root/$4.avd" ] && exit 1 ;; esac
-        mkdir -p "$root/$4.avd"
-        printf 'hw.lcd.vsync=60\\nimage.sysdir.1=system-images/android-36.1/google_apis_playstore/arm64-v8a/\\n' > "$root/$4.avd/config.ini"
-        printf 'path=%s\\ntarget=android-0\\n' "$root/$4.avd" > "$root/$4.ini"
-        """)
+        file("sdk/system-images/android-36.1/google_apis_playstore/arm64-v8a/system.img")
         // A booted guest; `emu kill` ends the engine the way the console does.
         script("platform-tools/adb", """
+        echo "$*" >> "$HOME/adb-log"
         case "$*" in
           *sys.boot_completed*) echo 1 ;;
           *monkey*missing*) echo "No activities found to run, monkey aborted."; exit 252 ;;
@@ -123,8 +114,7 @@ final class Sandbox: @unchecked Sendable {
     @discardableResult
     func ctl(_ args: String..., timeout: TimeInterval = 120) -> Output {
         let nemuctl = Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent("nemuctl")
-        let env = ["HOME": home.path, "CFFIXED_USER_HOME": home.path, "ANDROID_SDK_ROOT": sdk.path, "ANDROID_HOME": sdk.path,
-                   "JAVA_HOME": sdk.appendingPathComponent("java").path].merging(env) { $1 }
+        let env = ["HOME": home.path, "CFFIXED_USER_HOME": home.path, "ANDROID_SDK_ROOT": sdk.path, "ANDROID_HOME": sdk.path].merging(env) { $1 }
         guard let r = try? Shell.run(nemuctl, args, env: env, timeout: timeout) else { return Output() }
         return Output(status: r.status, out: r.out, combined: r.combined)
     }

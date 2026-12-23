@@ -7,9 +7,9 @@ let usage = """
 nemuctl — Android emulator instance manager
 
   nemuctl list
-  nemuctl create <name> [hardware] [--image ID] [--device ID]
+  nemuctl create <name> [hardware] [--image ID] [--device ID] [--storage GB]
   nemuctl images                  Android images installed on this Mac
-  nemuctl devices                 phones and tablets to choose from
+  nemuctl devices                 screens of real phones and tablets
   nemuctl config <name> [hardware] [--preset NAME]
       hardware: --cores N --ram MB --width W --height H --dpi D --hz 60|90|120
                 --profile economy|balanced|high --driver automatic|kosmickrisp|moltenvk
@@ -19,12 +19,17 @@ nemuctl — Android emulator instance manager
   nemuctl stop <name>
   nemuctl delete <name>
   nemuctl rename <name> <new name>
+  nemuctl clone <name> <new name>
+  nemuctl backup <name> <file>
+  nemuctl restore <file> [<new name>]
   nemuctl status <name>
   nemuctl snapshots <name>
   nemuctl snapshot-save <name> <snapshot>
   nemuctl snapshot-delete <name> <snapshot>
   nemuctl shot <name> <out.png>
-  nemuctl install <name> <app.apk>
+  nemuctl record <name> <out.mp4> [--seconds N]
+  nemuctl notifications <name>
+  nemuctl install <name> <file>   .apk, .apks, .apkm or .xapk
   nemuctl apps <name>
   nemuctl launch <name> <package>
   nemuctl uninstall <name> <package>
@@ -163,12 +168,18 @@ func run(_ command: String, _ args: inout Arguments) async throws {
 
     case "create":
         let name = try args.word("name")
-        let base = try args.choice("--profile", PerformanceProfile.self)?.applied(to: .standard) ?? .standard
+        var base = try args.choice("--profile", PerformanceProfile.self)?.applied(to: .standard) ?? .standard
+        if let id = try args.option("--device") {
+            guard let device = DeviceModel.all.first(where: { $0.id == id }) else {
+                throw NemuError.failed("Unknown device \(id). Use nemuctl devices.")
+            }
+            base = device.applied(to: base)
+        }
         let hardware = try SettingsRequest(explicit: args.hardware()).resolve(over: base).preferences
         let driver = try args.choice("--driver", GraphicsDriver.self) ?? .automatic
-        let image = try args.option("--image") ?? Engine.playImage, device = try args.option("--device")
+        let image = try args.option("--image") ?? Engine.playImage, storage = try args.number("--storage") ?? 16
         try args.finish()
-        let i = try Engine.create(name: name, hardware: hardware, driver: driver, systemImage: image, device: device)
+        let i = try Engine.create(name: name, hardware: hardware, driver: driver, systemImage: image, storageGB: storage)
         print("created \(i.id) \(i.name) (\(i.avdName)), port \(i.port)")
 
     case "presets":
@@ -239,6 +250,37 @@ func run(_ command: String, _ args: inout Arguments) async throws {
         try args.finish()
         print("renamed \(instance.name) -> \(try Engine.rename(instance, to: name).name)")
 
+    case "clone":
+        let instance = try args.instance(), name = try args.word("new name")
+        try args.finish()
+        let copy = try Engine.clone(instance, named: name)
+        print("cloned \(instance.name) -> \(copy.name) (\(copy.avdName)), port \(copy.port)")
+
+    case "backup":
+        let instance = try args.instance(), file = URL(fileURLWithPath: try args.word("backup file"))
+        try args.finish()
+        try Engine.backUp(instance, to: file)
+        print("backed up \(instance.name) to \(file.path)")
+
+    case "restore":
+        let file = URL(fileURLWithPath: try args.word("backup file")), name = args.optionalWord()
+        try args.finish()
+        let i = try Engine.restoreBackup(file, named: name)
+        print("restored \(i.name) (\(i.avdName)), port \(i.port)")
+
+    case "record":
+        let instance = try args.instance(), file = URL(fileURLWithPath: try args.word("output file"))
+        let seconds = try args.number("--seconds") ?? 10
+        try args.finish()
+        guard (1...3600).contains(seconds) else { throw NemuError.failed("--seconds runs from 1 to 3600.") }
+        try Actions.record(instance, seconds: seconds, to: file)
+        print("recorded \(seconds) s to \(file.path)")
+
+    case "notifications":
+        let instance = try args.instance()
+        try args.finish()
+        for n in try Actions.notifications(instance) { print("\(n.package)\t\(n.title)\t\(n.text)") }
+
     case "status":
         let instance = try args.instance()
         try args.finish()
@@ -269,7 +311,7 @@ func run(_ command: String, _ args: inout Arguments) async throws {
     case "install":
         let instance = try args.instance(), file = try args.word("app file")
         try args.finish()
-        try Actions.install(instance, apk: URL(fileURLWithPath: file))
+        try AppPackage.install(URL(fileURLWithPath: file), on: instance)
         print("installed \(URL(fileURLWithPath: file).lastPathComponent)")
 
     case "apps":
@@ -315,7 +357,7 @@ func run(_ command: String, _ args: inout Arguments) async throws {
 
     case "devices":
         try args.finish()
-        for device in try DeviceModel.installed() { print("\(device.id)\t\(device.name)") }
+        for device in DeviceModel.all { print("\(device.id)\t\(device.name)") }
 
     case "gps":
         let instance = try args.instance()
@@ -469,6 +511,9 @@ func spawnMonitor(of instance: Instance) throws {
     process.standardError = FileHandle.nullDevice
     try process.run()
 }
+
+// Inside Nemu.app the CLI would answer in the Mac's language; scripts read it.
+UserDefaults.standard.setVolatileDomain(["AppleLanguages": ["en"]], forName: UserDefaults.argumentDomain)
 
 var words = Array(CommandLine.arguments.dropFirst())
 do {

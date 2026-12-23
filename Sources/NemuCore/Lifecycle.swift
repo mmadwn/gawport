@@ -69,12 +69,12 @@ public struct LaunchFailure: Codable, Sendable, Equatable {
 
     public var title: String {
         switch kind {
-        case .spawn: return "Engine failed to start"
-        case .portInUse: return "gRPC port is busy"
-        case .engineExited: return "Engine exited during boot"
-        case .bootTimeout: return "Boot timed out"
-        case .adbUnavailable: return "adb is unavailable"
-        case .unknown: return "Launch failed"
+        case .spawn: return tr("Engine failed to start")
+        case .portInUse: return tr("gRPC port is busy")
+        case .engineExited: return tr("Engine exited during boot")
+        case .bootTimeout: return tr("Boot timed out")
+        case .adbUnavailable: return tr("adb is unavailable")
+        case .unknown: return tr("Launch failed")
         }
     }
 }
@@ -99,25 +99,26 @@ public struct LifecycleSnapshot: Codable, Equatable, Sendable {
     public func statusLine(now: Date = Date()) -> String {
         let base = milestones.spawnedAt ?? updatedAt
         let elapsed = now.timeIntervalSince(base)
+        func seconds(_ s: Double) -> String { String(format: "%.1f s", s) }
         switch phase {
         case .spawning:
-            return String(format: "spawning… %.1fs", elapsed)
+            return tr("starting… \(seconds(elapsed))")
         case .booting:
             if let g = milestones.seconds(from: milestones.spawnedAt, to: milestones.grpcReadyAt) {
-                return String(format: "booting · gRPC ready at %.1fs", g)
+                return tr("booting · engine ready after \(seconds(g))")
             }
-            return String(format: "booting… %.1fs", elapsed)
+            return tr("booting… \(seconds(elapsed))")
         case .ready:
             if let b = milestones.seconds(from: milestones.spawnedAt, to: milestones.bootCompletedAt) {
-                return String(format: "ready · booted in %.1fs", b)
+                return tr("ready · booted in \(seconds(b))")
             }
-            return "ready"
+            return tr("ready")
         case .stopping:
-            return "stopping…"
+            return tr("stopping…")
         case .failed:
-            return failure.map { "failed · \($0.title) · \($0.message)" } ?? "failed"
+            return failure.map { tr("failed") + " · \($0.title) · \($0.message)" } ?? tr("failed")
         case .stopped:
-            return "stopped"
+            return tr("stopped")
         }
     }
 }

@@ -46,7 +46,7 @@ struct SettingsView: View {
                 Text("Android Emulator")
             } footer: {
                 if let current, !current.isSupported {
-                    Label("Version \(current.version ?? "") can crash while streaming. Nemu needs \(EngineBinary.minimumVersion) or later; run “sdkmanager emulator” to update it.",
+                    Label("Version \(current.version ?? "") can crash while streaming. Nemu needs \(EngineBinary.minimumVersion) or later.",
                           systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
                 } else {
@@ -73,7 +73,7 @@ struct SettingsView: View {
 
     private func choose() {
         let panel = NSOpenPanel()
-        panel.message = "Choose an emulator or qemu-system-aarch64 binary"
+        panel.message = tr("Choose an emulator or qemu-system-aarch64 binary")
         if panel.runModal() == .OK, let url = panel.url { settings.enginePath = url.path }
     }
 }

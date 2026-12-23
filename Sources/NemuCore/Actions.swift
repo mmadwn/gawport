@@ -12,11 +12,6 @@ public enum Actions {
         return adb
     }
 
-    public static func install(_ instance: Instance, apk: URL) throws {
-        let result = try adb(for: instance).install(apk: apk)
-        guard result.ok else { throw NemuError.failed(result.combined) }
-    }
-
     public static func uninstall(_ instance: Instance, packageID: String) throws {
         let result = try adb(for: instance).uninstall(package: packageID)
         guard result.ok, result.out.contains("Success") else { throw NemuError.failed(result.combined) }
@@ -28,12 +23,12 @@ public enum Actions {
 
     public static func launch(_ instance: Instance, packageID: String) throws {
         let result = try adb(for: instance).launch(package: packageID)
-        guard result.ok else { throw NemuError.failed("\(packageID) has no app to open.") }
+        guard result.ok else { throw NemuError.failed(tr("\(packageID) has no app to open.")) }
     }
 
     public static func screenshotPNG(_ instance: Instance) throws -> Data {
         let data = try adb(for: instance).screenshotPNG()
-        guard !data.isEmpty else { throw NemuError.failed("screencap returned no data") }
+        guard !data.isEmpty else { throw NemuError.failed(tr("screencap returned no data")) }
         return data
     }
 
@@ -59,12 +54,16 @@ public enum Screenshots {
         let folder = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Pictures/Nemu Screenshots")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appendingPathComponent(fileName(name, "png"))
+        try png.write(to: url)
+        return url
+    }
+
+    /// "Pixel-20261223-101500.png"
+    public static func fileName(_ name: String, _ type: String) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd-HHmmss"
-        let file = "\(name.replacingOccurrences(of: "/", with: "-"))-\(formatter.string(from: Date())).png"
-        let url = folder.appendingPathComponent(file)
-        try png.write(to: url)
-        return url
+        return "\(name.replacingOccurrences(of: "/", with: "-"))-\(formatter.string(from: Date())).\(type)"
     }
 }

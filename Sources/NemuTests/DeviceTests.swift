@@ -26,19 +26,6 @@ func testDeviceInput() {
     expect((try? Coordinate("91, 0")) == nil && (try? Coordinate("Jakarta")) == nil && (try? Coordinate("1,2,3")) == nil,
            "a place that is none is refused")
 
-    let list = """
-    id: 26 or "pixel_7"
-        Name: Pixel 7
-        OEM : Google
-    ---------
-    id: 44 or "tv_1080p"
-        Name: Television (1080p)
-        Tag : android-tv
-    ---------
-    id: 1 or "Galaxy Nexus"
-        Name: Galaxy Nexus
-    """
-    expect(DeviceModel.parse(list).map(\.name) == ["Pixel 7"], "only current phones and tablets are offered")
     expect(SystemImage(id: "system-images;android-36.1;google_apis;arm64-v8a")?.allowsRoot == true
            && SystemImage(id: Engine.playImage)?.allowsRoot == false && SystemImage(id: "platforms;android-36") == nil,
            "only images without the Play Store allow root")

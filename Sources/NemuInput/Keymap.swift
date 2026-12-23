@@ -152,11 +152,11 @@ public struct Keymap: Codable, Equatable, Sendable {
 
     /// How a key is called on screen.
     public static func displayName(_ key: String) -> String {
-        let names = ["space": "Space", "return": "↩", "tab": "⇥", "delete": "⌫", "esc": "Esc", "shift": "⇧",
+        let names = ["space": tr("Space"), "return": "↩", "tab": "⇥", "delete": "⌫", "esc": "Esc", "shift": "⇧",
                      "ctrl": "⌃", "alt": "⌥", "up": "↑", "down": "↓", "left": "←", "right": "→",
-                     "mouse.left": "Left Click", "mouse.right": "Right Click", "mouse.middle": "Middle Click",
-                     "mouse.back": "Mouse Back", "mouse.forward": "Mouse Forward",
-                     "mouse.scrollUp": "Scroll Up", "mouse.scrollDown": "Scroll Down"]
+                     "mouse.left": tr("Left Click"), "mouse.right": tr("Right Click"), "mouse.middle": tr("Middle Click"),
+                     "mouse.back": tr("Mouse Back"), "mouse.forward": tr("Mouse Forward"),
+                     "mouse.scrollUp": tr("Scroll Up"), "mouse.scrollDown": tr("Scroll Down")]
         if let name = names[key] { return name }
         return key.hasPrefix("pad.") ? "Pad " + key.dropFirst(4).uppercased() : key.uppercased()
     }

@@ -42,6 +42,8 @@ struct InstanceActions: View {
         Divider()
         Button("Hardware…") { model.sheet = .hardware(instance) }.keyboardShortcut("i").disabled(!isStopped)
         Button("Rename…") { model.sheet = .rename(instance) }.keyboardShortcut("r")
+        Button("Duplicate…") { model.sheet = .clone(instance) }.keyboardShortcut("d").disabled(!isStopped)
+        Button("Back Up…") { model.backUp(instance) }.disabled(!isStopped)
         Button("Show Log") { model.showLog(instance) }.keyboardShortcut("l")
         Divider()
         Button("Delete…", role: .destructive) { model.confirmation = .delete(instance) }.disabled(isBusy)

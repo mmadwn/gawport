@@ -90,7 +90,7 @@ extension Actions {
             let out = try adb.shell("grep MemAvailable /proc/meminfo; df -k /data | tail -1", timeout: Adb.probeTimeout)
             let lines = out.split(separator: "\n").map { $0.split(separator: " ") }
             guard lines.count == 2, lines[0].count > 1, lines[1].count > 3,
-                  let memory = Int(lines[0][1]), let disk = Int(lines[1][3]) else { throw NemuError.failed("Unexpected answer: \(out)") }
+                  let memory = Int(lines[0][1]), let disk = Int(lines[1][3]) else { throw NemuError.failed(tr("Unexpected answer: \(out)")) }
             return (memory / 1024, disk / 1024)
         }
         let before = try free()

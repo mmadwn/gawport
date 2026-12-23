@@ -1,4 +1,5 @@
 import AppKit
+import NemuCore
 
 /// Rounded icon button with hover and press feedback for the player chrome.
 final class ChromeButton: NSButton {
@@ -69,20 +70,21 @@ final class ChromeButton: NSButton {
 }
 
 enum PlayerControl: Int, CaseIterable {
-    case back, home, recents, volumeDown, volumeUp, screenshot, power, rotate, gameControls, fullscreen
+    case back, home, recents, volumeDown, volumeUp, screenshot, record, power, rotate, gameControls, fullscreen
 
     var label: String {
         switch self {
-        case .back: return "Back"
-        case .home: return "Home"
-        case .recents: return "Recents"
-        case .volumeDown: return "Volume Down"
-        case .volumeUp: return "Volume Up"
-        case .screenshot: return "Screenshot"
-        case .power: return "Power"
-        case .rotate: return "Rotate"
-        case .gameControls: return "Game Controls"
-        case .fullscreen: return "Fullscreen (⌃⌘F)"
+        case .back: return tr("Back")
+        case .home: return tr("Home")
+        case .recents: return tr("Recents")
+        case .volumeDown: return tr("Volume Down")
+        case .volumeUp: return tr("Volume Up")
+        case .screenshot: return tr("Screenshot")
+        case .record: return tr("Record Screen")
+        case .power: return tr("Power")
+        case .rotate: return tr("Rotate")
+        case .gameControls: return tr("Game Controls")
+        case .fullscreen: return tr("Fullscreen (⌃⌘F)")
         }
     }
 
@@ -94,6 +96,7 @@ enum PlayerControl: Int, CaseIterable {
         case .volumeDown: return "speaker.minus"
         case .volumeUp: return "speaker.plus"
         case .screenshot: return "camera"
+        case .record: return "record.circle"
         case .power: return "power"
         case .rotate: return "rotate.right"
         case .gameControls: return "gamecontroller"
@@ -156,7 +159,7 @@ final class PlayerChrome: NSVisualEffectView {
 
         let nav = group([.back, .home, .recents])
         let sound = group([.volumeDown, .volumeUp])
-        let tools = group([.gameControls, .screenshot, .rotate, .power])
+        let tools = group([.gameControls, .screenshot, .record, .rotate, .power])
         let fullscreen = group([.fullscreen])
 
         // A portrait phone is narrow: rather than widen the window, the row
@@ -222,7 +225,13 @@ final class PlayerChrome: NSVisualEffectView {
     func setFullscreen(_ active: Bool) {
         buttons[.fullscreen]?.show(
             symbol: active ? "arrow.down.right.and.arrow.up.left" : PlayerControl.fullscreen.symbol,
-            label: active ? "Exit Fullscreen (Esc)" : PlayerControl.fullscreen.label)
+            label: active ? tr("Exit Fullscreen (Esc)") : PlayerControl.fullscreen.label)
+    }
+
+    func setRecording(_ isOn: Bool) {
+        buttons[.record]?.show(symbol: isOn ? "stop.circle.fill" : PlayerControl.record.symbol,
+                               label: isOn ? tr("Stop Recording") : PlayerControl.record.label)
+        buttons[.record]?.contentTintColor = isOn ? .systemRed : nil
     }
 
     /// Opens a menu above one of the buttons.
@@ -233,7 +242,7 @@ final class PlayerChrome: NSVisualEffectView {
 
     func setGameControls(on: Bool) {
         buttons[.gameControls]?.show(symbol: on ? "gamecontroller.fill" : "gamecontroller",
-                                     label: on ? "Game Controls: on, keys play" : "Game Controls: off, keys type")
+                                     label: on ? tr("Game Controls: on, keys play") : tr("Game Controls: off, keys type"))
         buttons[.gameControls]?.contentTintColor = on ? .controlAccentColor : nil
     }
 }

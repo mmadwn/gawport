@@ -8,41 +8,14 @@ public enum Sdk {
             + [FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Android/sdk")]
     }
 
-    public static var root: URL? {
-        roots.first { FileManager.default.fileExists(atPath: $0.path) }
+    /// The SDK that has this image; the engine needs it whole.
+    static func root(with image: SystemImage) -> URL? {
+        roots.first { FileManager.default.fileExists(atPath: $0.appendingPathComponent(image.path).path) }
     }
 
     public static var adb: URL? {
-        root?.appendingPathComponent("platform-tools/adb")
-    }
-
-    public static var avdmanager: URL? {
-        root?.appendingPathComponent("cmdline-tools/latest/bin/avdmanager")
-    }
-
-    public static var systemImages: URL? {
-        root?.appendingPathComponent("system-images")
-    }
-
-    public static var javaHome: URL? {
-        let env = ProcessInfo.processInfo.environment
-        var candidates: [URL] = []
-        if let jh = env["JAVA_HOME"] { candidates.append(URL(fileURLWithPath: jh)) }
-        candidates.append(URL(fileURLWithPath: "/Applications/Android Studio.app/Contents/jbr/Contents/Home"))
-        candidates.append(URL(fileURLWithPath: "/opt/homebrew/opt/openjdk/bin/.."))
-        if let path = env["PATH"] {
-            for dir in path.split(separator: ":") {
-                let bin = URL(fileURLWithPath: String(dir)).appendingPathComponent("java")
-                candidates.append(bin)
-            }
-        }
-        for c in candidates {
-            let java = c.lastPathComponent == "java" ? c : c.appendingPathComponent("bin/java")
-            if FileManager.default.isExecutableFile(atPath: java.path) {
-                return java.lastPathComponent == "java" ? java.deletingLastPathComponent().deletingLastPathComponent() : c
-            }
-        }
-        return nil
+        roots.map { $0.appendingPathComponent("platform-tools/adb") }
+            .first { FileManager.default.isExecutableFile(atPath: $0.path) }
     }
 }
 

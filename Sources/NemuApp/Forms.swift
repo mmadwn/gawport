@@ -13,8 +13,8 @@ struct InstanceForm: View {
     @State private var image = Engine.playImage
     @State private var images: [SystemImage] = []
     /// Nil uses the numbers below instead of a real phone's screen.
-    @State private var device: String?
-    @State private var devices: [DeviceModel] = []
+    @State private var device: DeviceModel?
+    @State private var storage = 16
     @State private var failure: String?
     @State private var isWorking = false
 
@@ -30,12 +30,15 @@ struct InstanceForm: View {
                     Section {
                         Picker("Android", selection: $image) {
                             ForEach(images, id: \.id) { image in
-                                Text("\(image.release) · \(image.hasPlayStore ? "Play Store" : "root, no Play Store")").tag(image.id)
+                                Text(verbatim: "\(image.release) · " + (image.hasPlayStore ? "Play Store" : tr("root, no Play Store"))).tag(image.id)
                             }
                         }
                         Picker("Screen", selection: $device) {
-                            Text("Custom").tag(String?.none)
-                            ForEach(devices, id: \.id) { Text($0.name).tag(String?.some($0.id)) }
+                            Text("Custom").tag(DeviceModel?.none)
+                            ForEach(DeviceModel.all, id: \.id) { Text($0.name).tag(DeviceModel?.some($0)) }
+                        }
+                        Picker("Storage", selection: $storage) {
+                            ForEach(Engine.storageSizes, id: \.self) { Text(verbatim: "\($0) GB").tag($0) }
                         }
                     }
                 }
@@ -52,7 +55,7 @@ struct InstanceForm: View {
                 }
                 Section("Performance") {
                     Picker("Refresh rate", selection: $draft.refreshRate) {
-                        ForEach(InstancePreferences.refreshRates, id: \.self) { Text("\($0) Hz").tag($0) }
+                        ForEach(InstancePreferences.refreshRates, id: \.self) { Text(verbatim: "\($0) Hz").tag($0) }
                     }
                     LabeledContent("Profile") {
                         ForEach(PerformanceProfile.allCases, id: \.self) { profile in
@@ -80,7 +83,7 @@ struct InstanceForm: View {
                 if isWorking { ProgressView().controlSize(.small) }
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(instance == nil ? "Create" : "Save Changes", action: save)
+                Button(instance == nil ? tr("Create") : tr("Save Changes"), action: save)
                     .keyboardShortcut(.defaultAction).disabled(isWorking)
             }
             .padding(16)
@@ -92,22 +95,19 @@ struct InstanceForm: View {
                 draft = HardwareDraft((try? InstancePreferences.load(instance)) ?? .standard)
                 driver = instance.graphicsDriver ?? .automatic
             } else {
-                name = "Instance \(model.instances.count + 1)"
+                name = tr("Instance \(model.instances.count + 1)")
                 images = SystemImage.installed
                 image = images.first?.id ?? Engine.playImage
             }
         }
-        .task {
-            // avdmanager takes a second or two to list them.
-            if instance == nil { devices = (try? await offMain { try DeviceModel.installed() }) ?? [] }
-        }
+
     }
 
     /// The allowed range is part of the label, before anyone gets it wrong.
-    private func number(_ title: String, _ text: Binding<String>, _ range: ClosedRange<Int>) -> some View {
+    private func number(_ title: LocalizedStringKey, _ text: Binding<String>, _ range: ClosedRange<Int>) -> some View {
         TextField(text: text) {
             Text(title)
-            Text(verbatim: "\(range.lowerBound) to \(range.upperBound)")
+            Text(verbatim: "\(range.lowerBound)–\(range.upperBound)")
         }
     }
 
@@ -117,11 +117,12 @@ struct InstanceForm: View {
         Task {
             defer { isWorking = false }
             do {
-                let hardware = try draft.parsed()
+                var hardware = try draft.parsed()
+                if let device { hardware = device.applied(to: hardware) }
                 if let instance {
                     try model.updateHardware(of: instance, to: hardware, driver: driver)
                 } else {
-                    try await model.create(name: name, hardware: hardware, driver: driver, image: image, device: device)
+                    try await model.create(name: name, hardware: hardware, driver: driver, image: image, storageGB: storage)
                 }
                 dismiss()
             } catch {
@@ -134,17 +135,17 @@ struct InstanceForm: View {
 private extension PerformanceProfile {
     var title: String {
         switch self {
-        case .economy: return "Economy"
-        case .balanced: return "Balanced"
-        case .high: return "High"
+        case .economy: return tr("Economy")
+        case .balanced: return tr("Balanced")
+        case .high: return tr("High")
         }
     }
 
     var explanation: String {
         switch self {
-        case .economy: return "For several instances at once: 2 cores, 2 GB"
-        case .balanced: return "For most apps and games: 4 cores, 4 GB"
-        case .high: return "For one demanding game: more cores and memory, 120 Hz"
+        case .economy: return tr("For several instances at once: 2 cores, 2 GB")
+        case .balanced: return tr("For most apps and games: 4 cores, 4 GB")
+        case .high: return tr("For one demanding game: more cores and memory, 120 Hz")
         }
     }
 }
@@ -152,17 +153,17 @@ private extension PerformanceProfile {
 private extension GraphicsDriver {
     var title: String {
         switch self {
-        case .automatic: return "Automatic"
-        case .kosmickrisp: return "KosmicKrisp"
-        case .moltenvk: return "MoltenVK"
+        case .automatic: return tr("Automatic")
+        case .kosmickrisp: return tr("KosmicKrisp")
+        case .moltenvk: return tr("MoltenVK")
         }
     }
 
     var explanation: String {
         switch self {
-        case .automatic: return "KosmicKrisp on macOS 26 and later, MoltenVK before."
-        case .kosmickrisp: return "Runs more games. Needs macOS 26."
-        case .moltenvk: return "Faster at 4K, but some newer games do not start with it."
+        case .automatic: return tr("KosmicKrisp on macOS 26 and later, MoltenVK before.")
+        case .kosmickrisp: return tr("Runs more games. Needs macOS 26.")
+        case .moltenvk: return tr("Faster at 4K, but some newer games do not start with it.")
         }
     }
 }

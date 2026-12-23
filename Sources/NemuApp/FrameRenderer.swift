@@ -49,7 +49,9 @@ final class FrameRenderer {
     private(set) var hasFrame = false
     var onFirstFrame: (() -> Void)?
 
-    private let device = MTLCreateSystemDefaultDevice()
+    let device = MTLCreateSystemDefaultDevice()
+    /// Called after each frame, for a recording.
+    var onDraw: (() -> Void)?
     private var queue: MTLCommandQueue?
     private var pipeline: MTLRenderPipelineState?
 
@@ -115,16 +117,30 @@ final class FrameRenderer {
     }
 
     private func draw() {
-        guard let frame = inbox.take(), let pipeline, let texture = texture(for: frame),
-              let drawable = layer.nextDrawable(),
-              let commands = queue?.makeCommandBuffer() else { return }
+        guard let frame = inbox.take(), let drawable = layer.nextDrawable(),
+              render(frame, to: drawable.texture, then: { $0.present(drawable) }) else { return }
+        if !hasFrame {
+            hasFrame = true
+            onFirstFrame?()
+        }
+        onDraw?()
+    }
 
+    /// Draws the current frame into any texture and reports when it is there.
+    func draw(into target: MTLTexture, _ done: @escaping @Sendable () -> Void) {
+        guard let frame = inbox.take() else { return }
+        _ = render(frame, to: target) { $0.addCompletedHandler { _ in done() } }
+    }
+
+    /// Fits the picture into `target`. `then` gets the commands before they run.
+    private func render(_ frame: EmulatorLink.Frame, to target: MTLTexture, then: (MTLCommandBuffer) -> Void) -> Bool {
+        guard let pipeline, let texture = texture(for: frame), let commands = queue?.makeCommandBuffer() else { return false }
         let pass = MTLRenderPassDescriptor()
-        pass.colorAttachments[0].texture = drawable.texture
+        pass.colorAttachments[0].texture = target
         pass.colorAttachments[0].loadAction = .clear
         pass.colorAttachments[0].storeAction = .store
-        guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
-        let area = Self.picture(geometry.upright, in: layer.drawableSize)
+        guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return false }
+        let area = Self.picture(geometry.upright, in: CGSize(width: target.width, height: target.height))
         encoder.setViewport(MTLViewport(originX: area.minX, originY: area.minY, width: area.width,
                                         height: area.height, znear: 0, zfar: 1))
         encoder.setRenderPipelineState(pipeline)
@@ -139,12 +155,9 @@ final class FrameRenderer {
         // The GPU still reads the mapping after this function returns.
         let mapped = frame.mapped
         commands.addCompletedHandler { _ in withExtendedLifetime(mapped) {} }
-        commands.present(drawable)
+        then(commands)
         commands.commit()
-        if !hasFrame {
-            hasFrame = true
-            onFirstFrame?()
-        }
+        return true
     }
 
     /// The largest centered rectangle with the picture's shape.

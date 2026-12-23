@@ -21,7 +21,7 @@ public struct EngineBinary: Equatable, Sendable {
         version.map { $0.compare(Self.minimumVersion, options: .numeric) != .orderedAscending } ?? true
     }
 
-    public var label: String { version.map { "Android Emulator \($0)" } ?? "Local build" }
+    public var label: String { version.map { "Android Emulator \($0)" } ?? tr("Local build") }
 
     /// Every engine found on this Mac, newest first.
     public static var installed: [EngineBinary] {
@@ -43,15 +43,12 @@ public struct EngineBinary: Equatable, Sendable {
 
     /// `current`, or an error that says how to get an engine that works.
     static func usable() throws -> EngineBinary {
-        guard let engine = current, FileManager.default.isExecutableFile(atPath: engine.url.path) else {
-            throw NemuError.failed(current.map { "The chosen engine is gone: \($0.url.path). Pick another one in Settings." }
-                ?? "No Android Emulator found. Install it with: sdkmanager emulator")
+        guard let engine = current else { throw NemuError.failed(tr("The Android Emulator is not installed.")) }
+        guard FileManager.default.isExecutableFile(atPath: engine.url.path) else {
+            throw NemuError.failed(tr("The chosen engine is gone: \(engine.url.path). Pick another one in Settings."))
         }
         guard engine.isSupported else {
-            throw NemuError.failed("""
-            Android Emulator \(engine.version ?? "") is too old: it can crash while streaming. \
-            Nemu needs \(minimumVersion) or later. Update it with: sdkmanager emulator
-            """)
+            throw NemuError.failed(tr("Android Emulator \(engine.version ?? "") is too old: it can crash while streaming. Nemu needs \(minimumVersion) or later."))
         }
         return engine
     }

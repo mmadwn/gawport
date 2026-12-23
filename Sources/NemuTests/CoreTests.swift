@@ -274,11 +274,11 @@ func testDelete() {
     let home = fm.temporaryDirectory.appendingPathComponent("nemu-home-\(UUID().uuidString)")
     defer { try? fm.removeItem(at: home) }
     try? fm.createDirectory(at: home, withIntermediateDirectories: true)
-    let env = ["CFFIXED_USER_HOME": home.path, "ANDROID_SDK_ROOT": home.path]
+    let env = ["CFFIXED_USER_HOME": home.path, "ANDROID_SDK_ROOT": home.path, "ANDROID_HOME": home.path]
     for (key, value) in env { setenv(key, value, 1) }
     guard fm.homeDirectoryForCurrentUser.path == home.path,
-          [NemuPaths.instances, NemuPaths.logs, NemuPaths.avdRoot, Sdk.adb]
-              .allSatisfy({ $0?.path.hasPrefix(home.path) == true }) else {
+          [NemuPaths.instances, NemuPaths.logs, NemuPaths.avdRoot].allSatisfy({ $0.path.hasPrefix(home.path) }),
+          Sdk.adb == nil else {
         expect(false, "paths are redirected to the throwaway home")
         return
     }

@@ -1,4 +1,5 @@
 import AppKit
+import NemuCore
 
 /// A menu item that runs a closure.
 private final class ActionItem: NSMenuItem {
@@ -50,8 +51,8 @@ extension NSAlert {
         field.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
         alert.accessoryView = field
         alert.window.initialFirstResponder = field
-        alert.addButton(withTitle: "Save")
-        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: tr("Save"))
+        alert.addButton(withTitle: tr("Cancel"))
         return alert.runModal() == .alertFirstButtonReturn ? field.stringValue : nil
     }
 }

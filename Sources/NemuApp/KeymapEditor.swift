@@ -1,4 +1,5 @@
 import AppKit
+import NemuCore
 import NemuInput
 import SwiftUI
 import UniformTypeIdentifiers
@@ -36,10 +37,10 @@ final class KeymapDraft: ObservableObject {
     func add(_ kind: Keymap.Control.Kind) {
         let control: Keymap.Control
         switch kind {
-        case .button: control = .init(.button, label: "Button", keys: [], x: 0.5, y: 0.5)
+        case .button: control = .init(.button, label: tr("Button"), keys: [], x: 0.5, y: 0.5)
         case .stick: control = .init(.stick, keys: ["w", "a", "s", "d"], x: 0.15, y: 0.7, radius: 0.12)
-        case .skill: control = .init(.skill, label: "Skill", keys: [], x: 0.8, y: 0.7, radius: 0.12)
-        case .aim: control = .init(.aim, label: "Aim", keys: ["`"], x: 0.65, y: 0.45, radius: 0.25)
+        case .skill: control = .init(.skill, label: tr("Skill"), keys: [], x: 0.8, y: 0.7, radius: 0.12)
+        case .aim: control = .init(.aim, label: tr("Aim"), keys: ["`"], x: 0.65, y: 0.45, radius: 0.25)
         }
         keymap.controls.append(control)
         selected = control.id
@@ -112,8 +113,8 @@ struct KeymapEditor: View {
             if let selected {
                 ControlInspector(draft: draft, control: $draft.keymap.controls[selected])
             } else {
-                Text(draft.keymap.controls.isEmpty ? "Add a control, then drag it onto the game's own button."
-                                                   : "Pick a control to change it, or drag it into place.")
+                (draft.keymap.controls.isEmpty ? Text("Add a control, then drag it onto the game's own button.")
+                                               : Text("Pick a control to change it, or drag it into place."))
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -139,7 +140,7 @@ struct KeymapEditor: View {
     private func exportFile() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
-        panel.nameFieldStringValue = "Game Controls"
+        panel.nameFieldStringValue = tr("Game Controls")
         guard panel.runModal() == .OK, let file = panel.url else { return }
         do { try draft.keymap.write(to: file) } catch { NSAlert(error: error).runModal() }
     }
@@ -147,7 +148,7 @@ struct KeymapEditor: View {
 
 private struct NemuFileError: LocalizedError {
     let file: URL
-    var errorDescription: String? { "“\(file.lastPathComponent)” does not contain Nemu game controls." }
+    var errorDescription: String? { tr("“\(file.lastPathComponent)” does not contain Nemu game controls.") }
 }
 
 private struct ControlMark: View {
@@ -185,19 +186,19 @@ private extension Keymap.Control {
 private extension Keymap.Control.Kind {
     var title: String {
         switch self {
-        case .button: return "Button"
-        case .stick: return "Stick"
-        case .skill: return "Aimed Skill"
-        case .aim: return "Camera"
+        case .button: return tr("Button")
+        case .stick: return tr("Stick")
+        case .skill: return tr("Aimed Skill")
+        case .aim: return tr("Camera")
         }
     }
 
     var explanation: String {
         switch self {
-        case .button: return "Touches this spot while the key is held."
-        case .stick: return "Drags from the middle in the direction of the keys, or of a gamepad's left stick."
-        case .skill: return "Hold the key, aim with the pointer, let go to cast."
-        case .aim: return "The key locks the pointer; moving the mouse then turns the view. Press it again to get the pointer back."
+        case .button: return tr("Touches this spot while the key is held.")
+        case .stick: return tr("Drags from the middle in the direction of the keys, or of a gamepad's left stick.")
+        case .skill: return tr("Hold the key, aim with the pointer, let go to cast.")
+        case .aim: return tr("The key locks the pointer; moving the mouse then turns the view. Press it again to get the pointer back.")
         }
     }
 }
@@ -213,7 +214,7 @@ private struct ControlInspector: View {
                 .fixedSize(horizontal: false, vertical: true)
             if control.kind == .stick {
                 HStack {
-                    ForEach(Array(["Up", "Left", "Down", "Right"].enumerated()), id: \.offset) { slot, name in
+                    ForEach(Array([tr("Up"), tr("Left"), tr("Down"), tr("Right")].enumerated()), id: \.offset) { slot, name in
                         VStack(spacing: 2) {
                             keyButton(Keymap.displayName(control.keys[slot]), slot: slot)
                             Text(name).font(.caption2).foregroundStyle(.secondary)
@@ -229,13 +230,13 @@ private struct ControlInspector: View {
                         }
                         .help("Remove this key")
                     }
-                    keyButton(control.keys.isEmpty ? "Set Key" : "+", slot: nil)
+                    keyButton(control.keys.isEmpty ? tr("Set Key") : "+", slot: nil)
                 }
             }
             slider("Size", $control.radius, 0.02...0.4)
             if control.kind == .button {
                 slider("Taps per second", $control.tapsPerSecond, 0...20, step: 1,
-                       text: control.tapsPerSecond == 0 ? "Hold" : "\(Int(control.tapsPerSecond))")
+                       text: control.tapsPerSecond == 0 ? tr("Hold") : "\(Int(control.tapsPerSecond))")
             }
             if control.kind == .aim {
                 slider("Speed", $control.sensitivity, 0.2...4, text: String(format: "%.1f×", control.sensitivity))
@@ -250,7 +251,7 @@ private struct ControlInspector: View {
 
     private func keyButton(_ title: String, slot: Int?) -> some View {
         let isWaiting = draft.binding.map { $0.id == control.id && $0.slot == slot } ?? false
-        return Menu(isWaiting ? "Press a key…" : title) {
+        return Menu(isWaiting ? tr("Press a key…") : title) {
             // A left click cannot be asked for by clicking, and a wheel does not press.
             ForEach(["mouse.left", "mouse.right", "mouse.middle", "mouse.scrollUp", "mouse.scrollDown"], id: \.self) { key in
                 Button(Keymap.displayName(key)) {
@@ -265,7 +266,7 @@ private struct ControlInspector: View {
         .help("Click, then press a key, a mouse button or a gamepad button")
     }
 
-    private func slider(_ title: String, _ value: Binding<Double>, _ range: ClosedRange<Double>,
+    private func slider(_ title: LocalizedStringKey, _ value: Binding<Double>, _ range: ClosedRange<Double>,
                         step: Double? = nil, text: String? = nil) -> some View {
         HStack {
             Text(title).frame(width: 100, alignment: .leading)

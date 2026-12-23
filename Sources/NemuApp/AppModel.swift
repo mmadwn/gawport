@@ -45,16 +45,20 @@ final class AppModel: ObservableObject {
         let id = UUID()
         let title: String
         let message: String
+
+        init(_ title: String.LocalizationValue, _ message: String) { (self.title, self.message) = (tr(title), message) }
+        init(_ title: String.LocalizationValue, _ error: Error) { self.init(title, error.localizedDescription) }
     }
 
     enum Sheet: Identifiable {
-        case create, hardware(Instance), rename(Instance), saveSnapshot(Instance)
+        case create, hardware(Instance), rename(Instance), clone(Instance), saveSnapshot(Instance)
 
         var id: String {
             switch self {
             case .create: return "create"
             case .hardware(let i): return "hardware\(i.id)"
             case .rename(let i): return "rename\(i.id)"
+            case .clone(let i): return "clone\(i.id)"
             case .saveSnapshot(let i): return "snapshot\(i.id)"
             }
         }
@@ -80,6 +84,7 @@ final class AppModel: ObservableObject {
     /// The outcome of the last operation, shown for a few seconds.
     @Published private(set) var results: [String: String] = [:]
     @Published private(set) var deleted: Engine.TrashRecord?
+    @Published private(set) var isRestoring = false
     @Published var problem: Problem?
     @Published var sheet: Sheet?
     @Published var confirmation: Confirmation?
@@ -87,6 +92,7 @@ final class AppModel: ObservableObject {
     private(set) var players: [String: PlayerWindowController] = [:]
     /// Instances that were told to give way.
     private var slowed = Set<String>()
+    private let relay = NotificationRelay()
     private var syncing = Set<String>()
     private var syncFailures = Set<String>()
     private var logs: [String: LogWindowController] = [:]
@@ -97,6 +103,10 @@ final class AppModel: ObservableObject {
     init() {
         list.onChange = { [weak self] in self?.objectWillChange.send() }
         list.reload()
+        relay.onOpen = { [weak self] id, package in
+            guard let self, let instance = instances.first(where: { $0.id == id }) else { return }
+            launch(package, on: instance)
+        }
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
@@ -140,7 +150,10 @@ final class AppModel: ObservableObject {
             // Publishing redraws the window, so only do it for news.
             if let seen, seen != live { live = seen }
             matchPriorities()
-            if turn % 5 == 0 { syncFolders() }
+            if turn % 5 == 0 {
+                syncFolders()
+                relayNotifications()
+            }
         }
     }
 
@@ -196,10 +209,10 @@ final class AppModel: ObservableObject {
 
     /// Runs blocking work on an instance and shows its progress, then its
     /// result or what went wrong.
-    private func perform(_ title: String, on instance: Instance, cancel: CancelFlag? = nil,
-                         failure: String, _ work: @escaping @Sendable (_ progress: @escaping (String) -> Void) throws -> String?) {
+    private func perform(_ title: String.LocalizationValue, on instance: Instance, cancel: CancelFlag? = nil,
+                         failure: String.LocalizationValue, _ work: @escaping @Sendable (_ progress: @escaping (String) -> Void) throws -> String?) {
         guard operations[instance.id] == nil else { return }
-        operations[instance.id] = Operation(title: title, cancel: cancel)
+        operations[instance.id] = Operation(title: tr(title), cancel: cancel)
         results[instance.id] = nil
         let id = instance.id
         Task {
@@ -213,7 +226,7 @@ final class AppModel: ObservableObject {
                 if let result { show(result, for: id) }
             } catch {
                 operations[id] = nil
-                problem = Problem(title: failure, message: error.localizedDescription)
+                problem = Problem(failure, error)
             }
             refresh()
         }
@@ -231,7 +244,7 @@ final class AppModel: ObservableObject {
 
     func cancel(_ instance: Instance) {
         operations[instance.id]?.cancel?.isSet = true
-        operations[instance.id]?.title = "cancelling"
+        operations[instance.id]?.title = tr("cancelling")
     }
 
     func boot(_ instance: Instance, cold: Bool = false, snapshot: String? = nil) {
@@ -245,13 +258,13 @@ final class AppModel: ObservableObject {
         let cancel = CancelFlag()
         perform("stopping", on: instance, cancel: discard ? nil : cancel, failure: "Could not stop \(instance.name)") { progress in
             Engine.stop(instance, progress: progress, discardState: discard, shouldCancel: { cancel.isSet })
-            return discard ? "force stopped" : "stopped"
+            return discard ? tr("force stopped") : tr("stopped")
         }
     }
 
-    func create(name: String, hardware: InstancePreferences, driver: GraphicsDriver, image: String, device: String?) async throws {
+    func create(name: String, hardware: InstancePreferences, driver: GraphicsDriver, image: String, storageGB: Int) async throws {
         let instance = try await offMain {
-            try Engine.create(name: name, hardware: hardware, driver: driver, systemImage: image, device: device)
+            try Engine.create(name: name, hardware: hardware, driver: driver, systemImage: image, storageGB: storageGB)
         }
         list.reload()
         selection = instance.id
@@ -270,14 +283,14 @@ final class AppModel: ObservableObject {
     func saveSnapshot(of instance: Instance, name: String) {
         perform("saving snapshot", on: instance, failure: "Could not save the snapshot") { progress in
             try Engine.saveSnapshot(instance, name: name, progress: progress)
-            return "saved snapshot \(name)"
+            return tr("saved snapshot \(name)")
         }
     }
 
     func deleteSnapshot(_ name: String, of instance: Instance) {
         perform("deleting snapshot", on: instance, failure: "Could not delete the snapshot") { progress in
             try Engine.deleteSnapshot(instance, name: name, progress: progress)
-            return "deleted snapshot \(name)"
+            return tr("deleted snapshot \(name)")
         }
     }
 
@@ -285,8 +298,8 @@ final class AppModel: ObservableObject {
         guard let file = files.first else { return }
         perform("installing \(file.lastPathComponent)", on: instance,
                 failure: "Could not install \(file.lastPathComponent)") { _ in
-            try Actions.install(instance, apk: file)
-            return "installed \(file.lastPathComponent)"
+            try AppPackage.install(file, on: instance)
+            return tr("installed \(file.lastPathComponent)")
         }
     }
 
@@ -302,7 +315,7 @@ final class AppModel: ObservableObject {
                 try await offMain { try Actions.launch(instance, packageID: package) }
                 openPlayer(instance)
             } catch {
-                problem = Problem(title: "Could not open \(package)", message: error.localizedDescription)
+                problem = Problem("Could not open \(package)", error)
             }
         }
     }
@@ -310,7 +323,7 @@ final class AppModel: ObservableObject {
     func freeUp(_ instance: Instance) {
         perform("closing background apps and clearing caches", on: instance, failure: "Could not free anything up") { _ in
             let freed = try Actions.freeUp(instance)
-            return "freed \(freed.memoryMB) MB of memory and \(freed.diskMB) MB of storage"
+            return tr("freed \(freed.memoryMB) MB of memory and \(freed.diskMB) MB of storage")
         }
     }
 
@@ -326,15 +339,15 @@ final class AppModel: ObservableObject {
     func uninstall(_ package: String, from instance: Instance) {
         perform("uninstalling \(package)", on: instance, failure: "Could not uninstall \(package)") { _ in
             try Actions.uninstall(instance, packageID: package)
-            return "uninstalled \(package)"
+            return tr("uninstalled \(package)")
         }
     }
 
     /// Short work that needs no progress, only a word if it fails.
-    private func run(_ failure: String, _ work: @escaping @Sendable () throws -> Void) {
+    private func run(_ failure: String.LocalizationValue, _ work: @escaping @Sendable () throws -> Void) {
         Task {
             do { try await offMain(work) } catch {
-                problem = Problem(title: failure, message: error.localizedDescription)
+                problem = Problem(failure, error)
             }
         }
     }
@@ -366,7 +379,7 @@ final class AppModel: ObservableObject {
                 do { _ = try await offMain { try SharedFolder.sync(instance) } } catch {
                     // Told once: it would come back every few seconds.
                     if syncFailures.insert(instance.id).inserted {
-                        problem = Problem(title: "The shared folder of \(instance.name) stopped", message: error.localizedDescription)
+                        problem = Problem("The shared folder of \(instance.name) stopped", error)
                         change(instance) { $0.sharesFolder = false }
                     }
                 }
@@ -375,15 +388,72 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func setForwarding(_ instance: Instance, _ isOn: Bool) {
+        relay.forget(instance)
+        guard isOn else { return change(instance) { $0.forwardsNotifications = false } }
+        Task {
+            guard await relay.allow() else {
+                problem = Problem("macOS does not let Nemu show notifications", tr("Allow it in System Settings › Notifications › Nemu, then switch this on again."))
+                return
+            }
+            change(instance) { $0.forwardsNotifications = true }
+        }
+    }
+
+    private func relayNotifications() {
+        for instance in instances where instance.forwardsNotifications == true {
+            guard let state = live[instance.id], state.isRunning, state.life.phase == .ready else {
+                relay.forget(instance)
+                continue
+            }
+            Task {
+                guard let now = try? await offMain({ try Actions.notifications(instance) }) else { return }
+                relay.update(instance, now)
+            }
+        }
+    }
+
+    func clone(_ instance: Instance, named name: String) {
+        perform("duplicating", on: instance, failure: "Could not duplicate \(instance.name)") { _ in
+            let copy = try Engine.clone(instance, named: name)
+            return tr("created \(copy.name)")
+        }
+    }
+
+    func backUp(_ instance: Instance) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = Screenshots.fileName(instance.name, "nemubackup")
+        guard panel.runModal() == .OK, let file = panel.url else { return }
+        perform("backing up", on: instance, failure: "Could not back up \(instance.name)") { _ in
+            try Engine.backUp(instance, to: file)
+            return tr("backed up to \(file.lastPathComponent)")
+        }
+    }
+
+    func chooseBackupToRestore() {
+        let panel = NSOpenPanel()
+        panel.message = tr("Choose a Nemu backup. It becomes a new instance.")
+        guard panel.runModal() == .OK, let file = panel.url else { return }
+        isRestoring = true
+        Task {
+            defer { isRestoring = false }
+            do {
+                let instance = try await offMain { try Engine.restoreBackup(file) }
+                list.reload()
+                selection = instance.id
+            } catch { problem = Problem("Could not restore \(file.lastPathComponent)", error) }
+        }
+    }
+
     /// Apps are installed, anything else goes to the guest's Downloads.
     func take(_ files: [URL], on instance: Instance) {
         let apps = InstallableApp.filter(files), others = files.filter { !apps.contains($0) }
         if !apps.isEmpty { install(apps, on: instance) }
         guard !others.isEmpty else { return }
-        let what = others.count == 1 ? others[0].lastPathComponent : "\(others.count) files"
+        let what = others.count == 1 ? others[0].lastPathComponent : tr("\(others.count) files")
         perform("copying \(what)", on: instance, failure: "Could not copy \(what)") { _ in
             try Actions.send(others, to: instance)
-            return "copied \(what) to Downloads"
+            return tr("copied \(what) to Downloads")
         }
     }
 
@@ -418,12 +488,12 @@ final class AppModel: ObservableObject {
         Task {
             do {
                 guard try await offMain({ try Engine.restore(record) }) else {
-                    throw NemuError.failed("Another instance took its place. The files are still in the Trash.")
+                    throw NemuError.failed(tr("Another instance took its place. The files are still in the Trash."))
                 }
                 refresh()
                 selection = record.instance.id
             } catch {
-                problem = Problem(title: "Could not restore \(record.instance.name)", message: error.localizedDescription)
+                problem = Problem("Could not restore \(record.instance.name)", error)
             }
         }
     }
@@ -432,7 +502,7 @@ final class AppModel: ObservableObject {
         deleted = nil
         Task {
             do { _ = try await offMain { try Engine.emptyTrash() } } catch {
-                problem = Problem(title: "Could not empty the Trash", message: error.localizedDescription)
+                problem = Problem("Could not empty the Trash", error)
             }
         }
     }

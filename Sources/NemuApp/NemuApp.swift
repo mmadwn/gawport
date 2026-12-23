@@ -47,6 +47,7 @@ private struct NemuCommands: Commands {
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
             Button("New Instance…") { model.sheet = .create }.keyboardShortcut("n")
+            Button("Restore from Backup…") { model.chooseBackupToRestore() }.disabled(model.isRestoring)
         }
         CommandMenu("Instance") {
             if let instance = model.selected {

@@ -20,16 +20,16 @@ public enum NemuError: LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .missingTool(let tool): return "Missing \(tool). Install Android SDK cmdline-tools / emulator."
+        case .missingTool(let tool): return tr("\(tool) is not installed.")
         case .failed(let msg): return msg
-        case .alreadyRunning: return "Instance is already running."
-        case .timedOut(let tool, let limit): return "\(tool) did not finish within \(Int(limit)) s."
+        case .alreadyRunning: return tr("Instance is already running.")
+        case .timedOut(let tool, let limit): return tr("\(tool) did not finish within \(Int(limit)) s.")
         }
     }
 }
 
 public enum Shell {
-    /// `timeout` is opt-in: install and avdmanager have no useful upper bound.
+    /// `timeout` is opt-in: an install has no useful upper bound.
     /// A command that exceeds it is killed and `NemuError.timedOut` is thrown.
     @discardableResult
     public static func run(
