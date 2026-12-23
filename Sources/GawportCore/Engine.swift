@@ -210,7 +210,7 @@ public enum Engine {
 
         try GawportPaths.ensure()
         if portIsOpen(instance.grpcPort) {
-            let message = tr("gRPC port \(String(instance.grpcPort)) is already in use")
+            let message = tr("Port \(String(instance.grpcPort)) of this Mac is used by another program")
             LifecycleStore.shared.fail(instance.avdName, .portInUse, message)
             throw GawportError.failed(message)
         }
@@ -448,12 +448,12 @@ public enum Engine {
                     asked = true
                     deadline = Date().addingTimeInterval(1800)
                     LifecycleStore.shared.fail(avd, .adbUnavailable,
-                                               tr("Android asks whether this Mac may control it. Open the player and choose Allow."))
+                                               tr("Android asks whether this Mac may control it. Open the device in Gawport and choose Allow."))
                 }
             }
             Thread.sleep(forTimeInterval: 1)
         }
-        if !asked { LifecycleStore.shared.fail(avd, .bootTimeout, tr("boot timed out after 240 s")) }
+        if !asked { LifecycleStore.shared.fail(avd, .bootTimeout, tr("Android was not ready after 4 minutes")) }
     }
 
     /// Settings that keep a fresh Android from getting in the way of a player:
@@ -640,7 +640,7 @@ public enum Engine {
                                       progress: ((String) -> Void)? = nil) throws {
         let name = try validateSnapshotName(raw)
         guard Engine.refresh(instance).isRunning else {
-            throw GawportError.failed(tr("Boot the instance first: snapshots are deleted through the emulator console"))
+            throw GawportError.failed(tr("Start the device first. Its snapshots can only be deleted while it is running."))
         }
         progress?(tr("deleting snapshot"))
         let text = try consoleCommand(instance, "avd snapshot del \(name)")

@@ -110,7 +110,7 @@ struct Arguments {
     }
 
     mutating func instance() throws -> Instance {
-        try Engine.refresh(InstanceStore.shared.find(word("instance name")))
+        try Engine.refresh(InstanceStore.shared.find(word("device name")))
     }
 
     mutating func hardware() throws -> PreferencesPatch {

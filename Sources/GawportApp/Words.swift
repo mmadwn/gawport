@@ -60,7 +60,7 @@ extension LaunchFailure {
         case .bootTimeout: return tr("Android was not ready after 4 minutes. Try again first. If that does not help, start it fresh: apps and accounts stay.")
         case .adbUnavailable:
             return Sdk.adb == nil ? tr("A part of Google's tools is missing. Quit Gawport and open it again to download it.")
-                : tr("Android asks whether this Mac may control it. Open the device and choose Allow.")
+                : tr("Android asks whether this Mac may control it. Open the device in Gawport and choose Allow.")
         case .spawn, .unknown: return tr("This Mac could not start Android. Try again, or look at the log for the reason.")
         }
     }

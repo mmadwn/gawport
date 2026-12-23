@@ -112,8 +112,7 @@ struct InstanceDetail: View {
     @ViewBuilder
     private func header(isBeside: Bool) -> some View {
         let name = VStack(alignment: .leading, spacing: 4) {
-            Text(instance.name).font(.deviceName).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                .help(instance.name).accessibilityAddTraits(.isHeader)
+            DeviceTitle(name: instance.name)
             status.foregroundStyle(.quiet).lineLimit(2)
         }
         VStack(alignment: .leading, spacing: 16) {
@@ -171,7 +170,7 @@ struct InstanceDetail: View {
             Text("Apps").tag(Tab.apps)
             Text("Phone").tag(Tab.phone)
         }
-        .pickerStyle(.segmented).labelsHidden().fixedSize()
+        .pickerStyle(.segmented).labelsHidden().fixedSize().tint(.chosen)
     }
 
     private var install: some View {
@@ -205,6 +204,16 @@ struct InstanceDetail: View {
             HStack(spacing: 0) { tabs; Spacer(minLength: 8); Button { model.chooseAppToInstall(on: instance) } label: { Label("Install App…", systemImage: "plus") }
                 .labelStyle(.iconOnly).disabled(!isReady || operation != nil).help("Install App…") }
         }
+    }
+}
+
+/// Two lines at most. The whole name is in the tooltip.
+struct DeviceTitle: View {
+    let name: String
+
+    var body: some View {
+        Text(name).font(.deviceName).lineLimit(2).truncationMode(.tail).fixedSize(horizontal: false, vertical: true)
+            .help(name).accessibilityAddTraits(.isHeader)
     }
 }
 

@@ -63,7 +63,7 @@ player shows still has to be seen in the running app.
   guest without virtualization. `Engine.writeIni` is the only writer.
 - **In the app's windows an instance is a "device"** (Indonesian: "gawai"), it is started and stopped,
   and "36.1" is "Android 16" (`Words.swift`). Engine names, ports and packages stay in details, menus
-  and the CLI, which keeps its own words.
+  and the CLI, whose commands keep their names. Errors are shared by both, so they say "device" too.
 - **Every text people see goes through `tr` or a SwiftUI literal** and has an entry in
   `Resources/id.lproj`; `testTranslations` fails otherwise.
 - **The guest helper uses calls that Android hides**, and a new Android may close them. Whatever it

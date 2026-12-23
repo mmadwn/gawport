@@ -52,5 +52,6 @@ func testBrandContrast() {
         }
         let label = max(contrast(.action, .white, look), contrast(.action, .black, look))
         expect(label >= 4.5, "the label of the primary button in \(look.rawValue): \(label)")
+        expect(contrast(.chosen, .white, look) >= 4.5, "the label of the chosen tab in \(look.rawValue): \(contrast(.chosen, .white, look))")
     }
 }

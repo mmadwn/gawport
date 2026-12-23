@@ -372,15 +372,14 @@
 "Android quit while it was starting. Try again first. If that does not help, start it fresh: apps and accounts stay." = "Android berhenti saat sedang menyala. Coba lagi dulu. Kalau tetap gagal, nyalakan dari awal: aplikasi dan akun tidak hilang.";
 "Android was not ready after 4 minutes. Try again first. If that does not help, start it fresh: apps and accounts stay." = "Setelah 4 menit Android belum siap. Coba lagi dulu. Kalau tetap gagal, nyalakan dari awal: aplikasi dan akun tidak hilang.";
 "A part of Google's tools is missing. Quit Gawport and open it again to download it." = "Ada bagian dari alat Google yang hilang. Tutup Gawport, lalu buka lagi untuk mengunduhnya.";
-"Android asks whether this Mac may control it. Open the device and choose Allow." = "Android bertanya apakah Mac ini boleh mengendalikannya. Buka gawainya, lalu pilih Allow.";
+"Android asks whether this Mac may control it. Open the device in Gawport and choose Allow." = "Android bertanya apakah Mac ini boleh mengendalikannya. Buka gawainya di Gawport, lalu pilih Allow.";
 "This Mac could not start Android. Try again, or look at the log for the reason." = "Mac ini tidak bisa menyalakan Android. Coba lagi, atau lihat sebabnya di log.";
 "adb is not installed." = "adb belum terpasang.";
-"Android asks whether this Mac may control it. Open the player and choose Allow." = "Android bertanya apakah Mac ini boleh mengendalikannya. Buka player, lalu pilih Allow.";
-"boot timed out after 240 s" = "tidak menyala dalam 240 detik";
+"Android was not ready after 4 minutes" = "Setelah 4 menit Android belum siap";
 "it left no output" = "tidak ada catatan yang tertinggal";
-"gRPC port %@ is already in use" = "Port gRPC %@ sudah dipakai";
+"Port %@ of this Mac is used by another program" = "Port %@ di Mac ini dipakai program lain";
 "posix_spawn failed: %@" = "posix_spawn gagal: %@";
-"Instance is already running." = "Gawai ini sudah menyala.";
+"This device is already running." = "Gawai ini sudah menyala.";
 "%@ is not installed." = "%@ belum terpasang.";
 "%@ did not finish within %lld s." = "%@ tidak selesai dalam %lld detik.";
 "%@ is not running." = "%@ tidak sedang berjalan.";
@@ -395,10 +394,10 @@
 "The archive could not be read." = "Arsip tidak bisa dibaca.";
 "Stop %@ first: a disk that is in use cannot be copied safely." = "Matikan %@ dulu: disk yang sedang dipakai tidak bisa disalin dengan aman.";
 "Stop %@ before changing hardware settings." = "Matikan %@ sebelum mengubah hardware.";
-"This instance needs the Android image %@, which is not installed." = "Gawai ini perlu image Android %@, yang belum terpasang.";
+"This device needs the Android image %@, which is not installed." = "Gawai ini perlu image Android %@, yang belum terpasang.";
 "The Android image %@ is not installed." = "Image Android %@ belum terpasang.";
 "The Android image of %@ is not installed: %@" = "Image Android untuk %@ belum terpasang: %@";
-"%@ runs an image with the Play Store, which Google keeps locked. Create an instance with an image without it for root." = "%@ memakai Android dengan Play Store, yang dikunci Google. Untuk root, buat gawai dengan Android tanpa Play Store.";
+"%@ has the Play Store, and Google keeps such images locked. For root, create a device without it." = "%@ memakai Play Store, dan Google mengunci image seperti itu. Untuk root, buat gawai tanpa Play Store.";
 "Android did not change the user of its shell." = "Android tidak mengganti pengguna shell-nya.";
 "A proxy looks like 192.168.1.10:8080, not “%@”." = "Proxy ditulis seperti 192.168.1.10:8080, bukan “%@”.";
 "Latitude runs from -90 to 90 and longitude from -180 to 180." = "Lintang antara -90 dan 90, bujur antara -180 dan 180.";
@@ -407,7 +406,7 @@
 "%@ has no snapshot named %@." = "%@ tidak punya snapshot bernama %@.";
 "Snapshot %@ was saved with other hardware settings. Restore them to use it." = "Snapshot %@ disimpan dengan hardware lain. Kembalikan setelannya untuk memakainya.";
 "Snapshot name may only contain letters, digits, dot, dash and underscore" = "Nama snapshot hanya boleh huruf, angka, titik, strip, dan garis bawah";
-"Boot the instance first: snapshots are deleted through the emulator console" = "Nyalakan gawainya dulu: snapshot dihapus lewat konsol emulator";
+"Start the device first. Its snapshots can only be deleted while it is running." = "Nyalakan gawainya dulu. Snapshot hanya bisa dihapus saat gawai menyala.";
 "Emulator console auth token not found" = "Token konsol emulator tidak ditemukan";
 "No response from the emulator console" = "Konsol emulator tidak menjawab";
 "Name cannot be empty" = "Nama tidak boleh kosong";
@@ -471,4 +470,4 @@
 "%@ needs %@ of free space." = "%@ perlu ruang kosong %@.";
 "%@ arrived damaged. Try again." = "%@ rusak saat diunduh. Coba lagi.";
 "%@ could not be unpacked: %@" = "%@ tidak bisa dibuka: %@";
-"Stop all instances first, then update." = "Matikan semua gawai dulu, lalu perbarui.";
+"Stop all devices first, then update." = "Matikan semua gawai dulu, lalu perbarui.";

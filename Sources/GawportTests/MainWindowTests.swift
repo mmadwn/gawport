@@ -1,6 +1,7 @@
 import AppKit
+import SwiftUI
 @testable import GawportApp
-import GawportCore
+@testable import GawportCore
 
 func testAndroidNames() {
     func image(_ release: String, _ kind: String = "google_apis_playstore") -> SystemImage { SystemImage(id: "system-images;android-\(release);\(kind);arm64-v8a")! }
@@ -12,10 +13,10 @@ func testAndroidNames() {
     expect(ResolutionPreset.all.allSatisfy { $0.title != $0.label && !$0.title.contains("720x") }, "every screen has a name for people")
 }
 
-private func app(_ name: String, _ package: String, isSystem: Bool = false, isGame: Bool = false, version: String = "1") -> GuestApp {
-    try! JSONDecoder().decode(GuestApp.self, from: JSONSerialization.data(withJSONObject: [
-        "package": package, "name": name, "version": version, "isSystem": isSystem, "isGame": isGame,
-    ]))
+private func app(_ name: String, _ package: String, isSystem: Bool = false, isGame: Bool? = false) -> GuestApp {
+    var fields: [String: Any] = ["package": package, "name": name, "version": "1", "isSystem": isSystem]
+    fields["isGame"] = isGame
+    return try! JSONDecoder().decode(GuestApp.self, from: JSONSerialization.data(withJSONObject: fields))
 }
 
 @MainActor
@@ -35,7 +36,8 @@ func testAppActions() {
     let game = app("Game", "com.ex.game", isGame: true), notes = app("Notes", "com.ex.notes"), clock = app("Clock", "com.android.clock", isSystem: true)
     expect(AppGrid.actions(for: game, isReady: true) == [.open, .close, .frameRate, .copyPackage, .uninstall], "a game has them all")
     expect(!AppGrid.actions(for: notes, isReady: true).contains(.frameRate), "Android sets the frame rate of games only")
-    expect(AppGrid.actions(for: app("com.ex.x", "com.ex.x", version: ""), isReady: true).contains(.frameRate), "but it is offered while nobody knows")
+    let unknown = app("Unknown", "com.ex.unknown", isGame: nil)
+    expect(AppGrid.actions(for: unknown, isReady: true).contains(.frameRate), "but it is offered for all while nobody knows which are games")
     expect(!AppGrid.actions(for: clock, isReady: true).contains(.uninstall), "what came with Android cannot be uninstalled")
     expect(AppGrid.actions(for: game, isReady: false) == [.open, .copyPackage], "a stopped device can only be opened with it")
 }
@@ -58,6 +60,53 @@ func testStagePlan() {
             expect(plan.isBeside ? area.width - plan.size.width > 220 : area.height - plan.size.height > 220, "and leaves room in \(area): \(plan)")
         }
     }
+}
+
+/// The main window with these devices, laid out and never shown.
+@MainActor
+private func window(_ model: AppModel) -> NSWindow {
+    NSApplication.shared.setActivationPolicy(.prohibited)
+    let host = NSHostingController(rootView: MainView().environmentObject(model)), window = NSWindow(contentViewController: host)
+    window.isReleasedWhenClosed = false
+    window.setContentSize(CGSize(width: 760, height: 480))
+    window.layoutIfNeeded()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+    return window
+}
+
+private func device(_ id: Int, _ name: String) -> Instance {
+    Instance(id: String(id), name: name, avdName: "gawport_\(id)", port: 5570 + 2 * id, cores: 4, memoryMB: 4096, width: 720, height: 1600, dpi: 320,
+             systemImage: "", device: "", createdAt: Date(), lastPid: 0)
+}
+
+/// Two lines are enough to tell devices apart, and the rest is one hover away.
+@MainActor
+func testLongNames() {
+    func height(_ name: String) -> CGFloat { NSHostingView(rootView: DeviceTitle(name: name).frame(width: 360)).fittingSize.height }
+    let one = height("Pixel"), long = String(repeating: "Second account for the weekend raid ", count: 6)
+    expect(height(long) > one * 1.5 && height(long) < one * 2.5, "a long name takes two lines: \(height(long)), one is \(one)")
+    expect(height(String(repeating: "Pneumonoultramicroscopic", count: 9)) == height(long), "a long word too")
+}
+
+/// The note about a deleted device lies on top of the list, so the list has to end above it.
+@MainActor
+func testEveryRowCanBeReached() {
+    let many = (1...30).map { device($0, "Device \($0)") }
+    /// How far above the window's lower edge the last row ends once the list is scrolled down.
+    func room(_ deleted: Engine.TrashRecord?) -> CGFloat? {
+        func find(_ view: NSView) -> NSTableView? { view as? NSTableView ?? view.subviews.lazy.compactMap(find).first }
+        let window = window(AppModel(showing: many, deleted: deleted))
+        defer { window.close() }
+        guard let list = find(window.contentView!), list.numberOfRows > 30 else { return nil }
+        // The heights of rows further down are only a guess until they were seen.
+        for _ in 0..<8 {
+            list.scrollToEndOfDocument(nil)
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        }
+        return list.convert(list.rect(ofRow: list.numberOfRows - 1), to: nil).minY
+    }
+    let without = room(nil), with = room(Engine.TrashRecord(instance: device(31, "Gone"), avdTrash: URL(fileURLWithPath: "/"), iniTrash: nil))
+    expect(without != nil && with ?? 0 >= 50, "the last row ends above the note: \(String(describing: with)), without one \(String(describing: without))")
 }
 
 // MARK: The real model with a stand-in engine

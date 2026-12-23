@@ -7,7 +7,7 @@ func testBadArguments() {
     box.addInstance(1, name: "One")
     for command in ["prefs", "config", "boot", "stop", "delete", "status", "apps", "launch", "shot", "install"] {
         let result = box.ctl(command)
-        expect(result.status == 1 && result.combined.contains("instance name"),
+        expect(result.status == 1 && result.combined.contains("device name"),
                "\(command) without a name explains itself: \(result.status) \(result.combined.prefix(80))")
     }
     let word = box.ctl("config", "One", "--ram", "lots")

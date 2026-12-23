@@ -124,8 +124,8 @@ public final class InstanceStore: @unchecked Sendable {
     public func find(_ text: String) throws -> Instance {
         let all = all, named = all.filter { $0.name == text }
         if let instance = all.first(where: { $0.id == text }) ?? (named.count == 1 ? named[0] : nil) { return instance }
-        throw GawportError.failed(named.isEmpty ? "No instance named \(text)" :
-            "\(named.count) instances are named \(text). Say which by its number: \(named.map(\.id).joined(separator: ", "))")
+        throw GawportError.failed(named.isEmpty ? "No device named \(text)" :
+            "\(named.count) devices are named \(text). Say which by its number: \(named.map(\.id).joined(separator: ", "))")
     }
 
     /// Without a list yet, the one that is rebuilt from the disk already has
@@ -230,7 +230,7 @@ public final class InstanceStore: @unchecked Sendable {
             let image = (cfg["image.sysdir.1"] ?? "").split(separator: "/").joined(separator: ";")
             func setting(_ key: String, _ fallback: Int) -> Int { cfg[key].flatMap(Int.init) ?? fallback }
             found.append(Instance(
-                id: String(id), name: cfg["avd.ini.displayname"] ?? "Instance \(id)", avdName: avd,
+                id: String(id), name: cfg["avd.ini.displayname"] ?? "Device \(id)", avdName: avd,
                 port: port ?? Engine.allocatePort(excluding: Set(found.map(\.port))),
                 cores: setting("hw.cpu.ncore", 4), memoryMB: setting("hw.ramSize", 3072),
                 width: setting("hw.lcd.width", 720), height: setting("hw.lcd.height", 1600),

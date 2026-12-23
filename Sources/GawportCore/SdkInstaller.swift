@@ -151,7 +151,7 @@ public enum SdkInstaller {
         try Task.checkCancellation()
         if fm.fileExists(atPath: target.path) {
             // Its files are in use by every running instance.
-            guard EngineProcess.running().isEmpty else { throw GawportError.failed(tr("Stop all instances first, then update.")) }
+            guard EngineProcess.running().isEmpty else { throw GawportError.failed(tr("Stop all devices first, then update.")) }
             _ = try fm.replaceItemAt(target, withItemAt: content)
         } else {
             try fm.moveItem(at: content, to: target)

@@ -53,6 +53,14 @@ extension NSWindow {
         field.sendAction(field.action, to: field.target)
     }
 
+    /// Down to the last row. The heights of rows further down are only a guess until they were seen.
+    func scrollListToEnd() {
+        for _ in 0..<8 {
+            frameView.find(NSTableView.self)?.scrollToEndOfDocument(nil)
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        }
+    }
+
     /// Picks a segment the way a click does.
     func pick(segment: Int) {
         guard let tabs = frameView.find(NSSegmentedControl.self) else { return }

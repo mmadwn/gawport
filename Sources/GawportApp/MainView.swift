@@ -147,7 +147,9 @@ private struct Sidebar: View {
                     Button("Undo") { model.undoDelete() }
                 }
                 .padding(10)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                // Solid, because rows scroll by behind it.
+                .background(.background, in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.ring))
                 .padding(10)
             }
         }

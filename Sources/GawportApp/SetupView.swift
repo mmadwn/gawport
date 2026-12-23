@@ -135,7 +135,7 @@ struct Agreement: View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Android comes straight from Google, under Google's terms.").fixedSize(horizontal: false, vertical: true)
-                Button("Read Google's Terms") { showsTerms = true }.buttonStyle(.link)
+                Button("Read Google's Terms") { showsTerms = true }.textLink()
                 Toggle("I have read Google's terms and accept them", isOn: $isAccepted).padding(.top, 4)
             }
             Button("Download") { setup.install() }.primaryAction().controlSize(.large).keyboardShortcut(.defaultAction).disabled(!isAccepted)

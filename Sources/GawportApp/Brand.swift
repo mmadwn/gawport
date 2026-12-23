@@ -21,6 +21,8 @@ extension NSColor {
     static let alarm = brand(light: 0xBE2323, dark: 0xFA6863)
     /// Text that steps back. The system's own grey is only 4 to 1 on paper.
     static let quiet = brand(light: 0x6B675E, dark: 0x9AA0A8, strong: (0x4A473F, 0xC2C8D0))
+    /// The chosen one of several tabs. Without colour, so that teal stays the only accent; macOS writes on it in white.
+    static let chosen = brand(light: 0x746F66, dark: 0x5B6169)
     /// What a device stands on: warm paper, or cool graphite.
     static let stage = brand(light: 0xFCFAF6, dark: 0x121417)
     /// The outline of an empty port.
@@ -58,6 +60,7 @@ extension ShapeStyle where Self == Color {
     static var action: Color { Color(nsColor: .action) }
     static var alarm: Color { Color(nsColor: .alarm) }
     static var quiet: Color { Color(nsColor: .quiet) }
+    static var chosen: Color { Color(nsColor: .chosen) }
     static var stage: Color { Color(nsColor: .stage) }
     static var portEdge: Color { Color(nsColor: .portEdge) }
     static var screenOff: Color { Color(nsColor: .screenOff) }
@@ -98,4 +101,7 @@ extension Animation {
 extension View {
     /// The one button of a view that moves things on.
     func primaryAction() -> some View { buttonStyle(.borderedProminent).tint(.action) }
+
+    /// A button that opens something to read, inside of text.
+    func textLink() -> some View { buttonStyle(.link).foregroundStyle(.live) }
 }
