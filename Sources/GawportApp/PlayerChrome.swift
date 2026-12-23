@@ -207,7 +207,7 @@ final class PlayerChrome: NSVisualEffectView {
         playerParts.forEach { $0.isHidden = isEditing }
         editorParts.forEach { $0.isHidden = !isEditing }
         if isEditing {
-            if !fits() { hint.isHidden = true }
+            if !hasControls || !fits() { hint.isHidden = true }
             return
         }
         buttons.values.forEach { $0.isHidden = false }
@@ -231,6 +231,8 @@ final class PlayerChrome: NSVisualEffectView {
 
     /// The game controls are being edited.
     var isEditing = false { didSet { fit() } }
+    /// There is one to pick; until then the picture itself says what to do.
+    var hasControls = false { didSet { if hasControls != oldValue { fit() } } }
 
     func setKeys(play: Bool) {
         keys.selectedSegment = play ? 1 : 0

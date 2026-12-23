@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import GawportCore
 import GawportGRPC
 import GawportInput
@@ -28,6 +29,8 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     private var recorder: ScreenRecorder?
     private var playing: Task<Void, Never>?
     private var mirrors = false
+    /// Tells the bar about the controls while they are edited.
+    private var controlsSeen: AnyCancellable?
     var otherPlayers: () -> [PlayerWindowController] = { [] }
     private let stats = FrameStats()
     private let guestQueue = DispatchQueue(label: "gawport.player.guest")
@@ -361,6 +364,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
             if isFirst { view.say(tr("Keys now play. To type, switch them in the bar.")) }
         } else {
             surface.editControls()
+            controlsSeen = surface.draft?.$keymap.sink { [weak self] in self?.chrome.hasControls = !$0.controls.isEmpty }
         }
         chrome.isEditing = surface.isEditingControls
         view.keepsBar = !surface.renderer.hasFrame || surface.isEditingControls

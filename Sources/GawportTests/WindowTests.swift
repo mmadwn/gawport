@@ -278,6 +278,12 @@ func testKeysPlayOrType() {
         controller.toggleControlsEditor()
     }
     expect(!player.showsPlay && !player.surface.keysPlay, "a new device has no controls, so keys type")
+    edit { draft in
+        expect(!player.chrome.hasControls, "the bar does not ask to pick one of none")
+        draft.add(.stick)
+        expect(player.chrome.hasControls, "but does once there is one")
+        draft.removeAll()
+    }
     edit()
     expect(!player.showsPlay && !FileManager.default.fileExists(atPath: file.path), "a look into the editor changes nothing")
 
