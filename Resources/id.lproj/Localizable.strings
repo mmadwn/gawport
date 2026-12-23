@@ -336,6 +336,7 @@
 "%@ is not installed." = "%@ belum terpasang.";
 "%@ did not finish within %lld s." = "%@ tidak selesai dalam %lld detik.";
 "%@ is not running." = "%@ tidak sedang berjalan.";
+"Android only sets the frame rate of games, and %@ does not call itself one." = "Android hanya mengatur frame rate game, dan %@ tidak terdaftar sebagai game.";
 "Android did not accept the command." = "Android menolak perintah itu.";
 "%@ has no app to open." = "%@ tidak punya aplikasi untuk dibuka.";
 "screencap returned no data" = "screencap tidak memberi data";

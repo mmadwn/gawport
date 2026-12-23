@@ -71,9 +71,14 @@ extension Actions {
         if let rate, !possible.contains(rate) {
             throw NemuError.failed("This display can show \(possible.map(String.init).joined(separator: ", ")) FPS, not \(rate).")
         }
+        do {
+            _ = try adb(for: instance).shell(rate.map { "cmd game set --fps \($0) \(package)" } ?? "cmd game reset \(package)",
+                                             timeout: Adb.probeTimeout)
+        } catch let error where error.localizedDescription.contains("not of game type") {
+            throw NemuError.failed(tr("Android only sets the frame rate of games, and \(package) does not call itself one."))
+        }
         try NemuSettings.update { $0.frameRates[package] = rate }
-        if rate == nil { _ = try adb(for: instance).shell("cmd game reset \(package)", timeout: Adb.probeTimeout) }
-        Engine.matchFrameRate(instance, of: package)
+        if rate == nil { Engine.matchFrameRate(instance, of: package) }
     }
 
     public struct Freed: Sendable {

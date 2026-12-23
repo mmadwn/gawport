@@ -71,6 +71,7 @@ final class Sandbox: @unchecked Sendable {
         case "$*" in
           *sys.boot_completed*) echo 1 ;;
           *monkey*missing*) echo "No activities found to run, monkey aborted."; exit 252 ;;
+          *"cmd game"*notes*) echo "Package com.example.notes is not of game type"; exit 255 ;;
           *install*bad.apk*) echo "Failure [INSTALL_PARSE_FAILED_NOT_APK]"; exit 1 ;;
           *"emu kill"*) kill "$(cat "$HOME/engine-pid")" ;;
         esac

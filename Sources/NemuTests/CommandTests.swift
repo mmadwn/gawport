@@ -60,6 +60,10 @@ func testPerformanceSettings() {
     box.ctl("engine", "auto")
 
     expect(!box.ctl("fps", "One", "com.example.game", "75").ok, "an unsupported frame rate is refused")
+    let notes = box.ctl("fps", "One", "com.example.notes", "30")
+    let kept = (try? String(contentsOf: box.support.appendingPathComponent("settings.json"), encoding: .utf8)) ?? ""
+    expect(!notes.ok && notes.combined.contains("games") && !kept.contains("notes"),
+           "an app that is no game is refused, not remembered: \(notes.combined)")
     expect(!box.ctl("config", "One", "--driver", "metal").ok, "an unknown driver is refused")
     let high = box.ctl("config", "One", "--profile", "high", "--cores", "3", "--driver", "moltenvk")
     expect(high.out.contains("3c/") && high.out.contains("120Hz") && high.out.contains("720x1600"),
