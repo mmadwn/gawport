@@ -151,7 +151,7 @@ struct DeviceFrame: View {
 
     var body: some View {
         DeviceBody(shape: shape, picture: picture, light: light ?? ScreenLight(state))
-            .offset(y: isUp ? 0 : (shape.size.height * Metrics.sunk).rounded())
+            .modifier(Lowered(by: isUp ? 0 : (shape.size.height * Metrics.sunk).rounded()))
             // Without motion, the device in its new place fades in over the old one.
             .id(reduceMotion ? isUp : true)
             .transition(.opacity)
@@ -167,6 +167,17 @@ struct DeviceFrame: View {
             .padding(.bottom, Metrics.portStage)
             .animation(reduceMotion ? .easeInOut(duration: 0.2) : .dock, value: state)
     }
+}
+
+/// Moves what is drawn already. `offset` draws the body anew in every step of the way.
+private struct Lowered: GeometryEffect {
+    var by: CGFloat
+    var animatableData: CGFloat {
+        get { by }
+        set { by = newValue }
+    }
+
+    func effectValue(size: CGSize) -> ProjectionTransform { ProjectionTransform(CGAffineTransform(translationX: 0, y: by)) }
 }
 
 /// Everything but what is below the middle of the port, with room around it for the shadow.
