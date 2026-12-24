@@ -2,7 +2,8 @@ import AppKit
 import GawportCore
 import SwiftUI
 
-/// The apps of a device as its launcher shows them. The ones somebody installed come first.
+/// The apps of a device: the ones that somebody installed, then the few of Android's own that people need.
+/// The rest of what came with Android is behind one row.
 struct AppGrid: View {
     @EnvironmentObject private var model: AppModel
     let instance: Instance
@@ -16,17 +17,30 @@ struct AppGrid: View {
     static let fewApps = 12
     private static let tile: CGFloat = 92, icon: CGFloat = 60
 
-    /// By name or package, in both groups.
-    static func groups(_ apps: [GuestApp], matching filter: String) -> (own: [GuestApp], system: [GuestApp]) {
-        let words = filter.trimmingCharacters(in: .whitespaces)
-        let found = words.isEmpty ? apps : apps.filter { $0.name.localizedStandardContains(words) || $0.package.localizedStandardContains(words) }
-        return (found.filter { !$0.isSystem }, found.filter(\.isSystem))
+    struct Groups: Equatable {
+        var own: [GuestApp] = [], needed: [GuestApp] = [], rest: [GuestApp] = []
+        var isEmpty: Bool { own.isEmpty && needed.isEmpty && rest.isEmpty }
+    }
+
+    /// The store, the browser, the files and the settings, in this order. The one for files has another
+    /// package on images without Google's apps.
+    static let needed = [["com.android.vending"], ["com.android.chrome"],
+                         ["com.google.android.documentsui", "com.android.documentsui", "com.google.android.apps.nbu.files"], ["com.android.settings"]]
+
+    /// By name or package, in every group.
+    static func groups(_ apps: [GuestApp], matching filter: String) -> Groups {
+        let words = filter.trimmingCharacters(in: .whitespaces), system = apps.filter(\.isSystem)
+        let needed = needed.compactMap { packages in packages.lazy.compactMap { package in system.first { $0.package == package } }.first }
+        func found(_ apps: [GuestApp]) -> [GuestApp] {
+            words.isEmpty ? apps : apps.filter { $0.name.localizedStandardContains(words) || $0.package.localizedStandardContains(words) }
+        }
+        return Groups(own: found(apps.filter { !$0.isSystem }), needed: found(needed), rest: found(system.filter { !needed.contains($0) }))
     }
 
     var body: some View {
         // A filter that nobody can see must not hide anything.
-        let filter = apps.count > Self.fewApps ? filter : ""
-        let (own, system) = Self.groups(apps, matching: filter)
+        let filter = apps.count > Self.fewApps ? filter.trimmingCharacters(in: .whitespaces) : ""
+        let groups = Self.groups(apps, matching: filter)
         if model.isListingApps(of: instance) {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
@@ -36,13 +50,13 @@ struct AppGrid: View {
         } else if apps.isEmpty {
             note(isReady ? tr("No apps yet. Drop an APK file here, or open the device and get apps from the Play Store.")
                  : tr("Its apps appear here once the device has started."))
-        } else if own.isEmpty, system.isEmpty {
+        } else if groups.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 note(tr("No app matches “\(filter)”."))
                 Button("Clear Filter") { self.filter = "" }
             }
         } else {
-            GeometryReader { area in grid(own, system, in: area.size.width) }
+            GeometryReader { area in grid(groups, isFiltered: !filter.isEmpty, in: area.size.width) }
         }
     }
 
@@ -52,21 +66,37 @@ struct AppGrid: View {
 
     // MARK: Tiles
 
-    private func grid(_ own: [GuestApp], _ system: [GuestApp], in width: CGFloat) -> some View {
+    /// Whether the row is open. Without any of the apps that people need, the others are all there is to see.
+    private func isOpen(_ groups: Groups) -> Bool { instance.showsAllApps ?? groups.needed.isEmpty }
+
+    /// Where the arrow keys are when they are on the row, which no package is called.
+    private static let row = "…"
+
+    private func grid(_ groups: Groups, isFiltered: Bool, in width: CGFloat) -> some View {
         // Icons, not their wider tiles, line up with the text above.
         let bleed = (Self.tile - Self.icon) / 2, room = width + 2 * bleed
         let columns = max(Int((room + 4) / (Self.tile + 4)), 1)
         let gap = columns > 1 ? min((room - CGFloat(columns) * Self.tile) / CGFloat(columns - 1), 20) : 0
         let items = Array(repeating: GridItem(.fixed(Self.tile), spacing: gap, alignment: .top), count: columns)
+        // What somebody looks for is shown wherever it is.
+        let first = groups.own + groups.needed + (isFiltered ? groups.rest : []), rest = isFiltered ? [] : groups.rest, isOpen = isOpen(groups)
+        let steps = [first.map(\.id), rest.isEmpty ? [] : [Self.row], isOpen ? rest.map(\.id) : []]
+        let opens = Binding { isOpen } set: { isOpen in model.change(instance) { $0.showsAllApps = isOpen } }
         return ScrollViewReader { scroller in
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    if own.isEmpty, filter.isEmpty, isReady {
+                    if groups.own.isEmpty, !isFiltered, isReady {
                         note(tr("Drop an APK file here to install it, or get apps from the Play Store.")).padding(.horizontal, bleed)
                     }
-                    if !own.isEmpty { LazyVGrid(columns: items, alignment: .leading, spacing: 12) { ForEach(own, content: tile) } }
-                    if !own.isEmpty, !system.isEmpty { Text("Came with Android").foregroundStyle(.quiet).accessibilityAddTraits(.isHeader).padding(.horizontal, bleed) }
-                    if !system.isEmpty { LazyVGrid(columns: items, alignment: .leading, spacing: 12) { ForEach(system, content: tile) } }
+                    if !first.isEmpty { LazyVGrid(columns: items, alignment: .leading, spacing: 12) { ForEach(first, content: tile) } }
+                    if !rest.isEmpty {
+                        MoreRows(title: tr("Came with Android"), isOpen: opens)
+                            .focusable(false)
+                            .padding(.vertical, 6).padding(.horizontal, bleed)
+                            .overlay { if isFocused, selected == Self.row { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.action, lineWidth: 3) } }
+                            .id(Self.row)
+                        if isOpen { LazyVGrid(columns: items, alignment: .leading, spacing: 12) { ForEach(rest, content: tile) } }
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.bottom, 28)
@@ -74,13 +104,15 @@ struct AppGrid: View {
             .focusable()
             .focused($isFocused)
             .modifier(OwnFocusRing())
-            .onMoveCommand { move($0, own, system, columns, scroller) }
+            .onMoveCommand { move($0, steps, columns, scroller) }
             .background {
-                // Return opens the app that the arrow keys are on.
-                Button("Open") { (own + system).first { $0.id == selected }.map { model.open($0, on: instance) } }
-                    .keyboardShortcut(.return, modifiers: []).disabled(!isFocused || selected == nil).opacity(0).accessibilityHidden(true)
+                // Return opens the app that the arrow keys are on, or the row.
+                Button("Open") {
+                    if selected == Self.row { opens.wrappedValue.toggle() } else { apps.first { $0.id == selected }.map { model.open($0, on: instance) } }
+                }
+                .keyboardShortcut(.return, modifiers: []).disabled(!isFocused || selected == nil).opacity(0).accessibilityHidden(true)
             }
-            .onChange(of: isFocused) { if $0, selected == nil { selected = (own + system).first?.id } }
+            .onChange(of: isFocused) { if $0, selected == nil { selected = steps.joined().first } }
         }
         .frame(width: room)
         .offset(x: -bleed)
@@ -142,7 +174,7 @@ struct AppGrid: View {
 
     // MARK: Keyboard
 
-    private func move(_ direction: MoveCommandDirection, _ own: [GuestApp], _ system: [GuestApp], _ columns: Int, _ scroller: ScrollViewProxy) {
+    private func move(_ direction: MoveCommandDirection, _ steps: [[String]], _ columns: Int, _ scroller: ScrollViewProxy) {
         let step: GridStep
         switch direction {
         case .left: step = .left
@@ -151,9 +183,9 @@ struct AppGrid: View {
         case .down: step = .down
         @unknown default: return
         }
-        let all = own + system, now = all.firstIndex { $0.id == selected } ?? 0
+        let all = Array(steps.joined()), now = all.firstIndex { $0 == selected } ?? 0
         guard !all.isEmpty else { return }
-        selected = all[step.from(now, groups: [own.count, system.count], columns: columns)].id
+        selected = all[step.from(now, groups: steps.map(\.count), columns: columns)]
         scroller.scrollTo(selected)
     }
 }

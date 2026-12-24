@@ -28,6 +28,8 @@ public struct Instance: Codable, Identifiable, Sendable {
     /// False for a new one that is still to get Gawport's wallpaper, true once it was set or left out for
     /// one that somebody chose. Nil for those from before there was one: what they show is a choice too.
     public var hasWallpaper: Bool?
+    /// Whether the app shows everything that came with Android. Nil until somebody opens or closes it.
+    public var showsAllApps: Bool?
 
     public init(id: String, name: String, avdName: String, port: Int,
                 cores: Int, memoryMB: Int, width: Int, height: Int, dpi: Int,

@@ -42,7 +42,8 @@ alone. If you already have an SDK, it uses what is there.
   a file, save named snapshots. Deleted ones go to the Trash. A stopped device keeps
   its last picture. A new device comes with Gawport's wallpaper; older ones keep theirs
   until you choose Use Gawport's Wallpaper in the device's menu.
-- **Apps:** the apps of a device with their real names and icons. A click opens one in
+- **Apps:** the apps of a device with their real names and icons: yours first, then the
+  few of Android's own that you need, and the rest behind one row. A click opens one in
   the device's window, and starts the device first if it is off.
 - **The device's window** has the shape of its screen. A bar sits under the picture,
   not on it: back, home and recents, screenshots, recording, rotation, and whether

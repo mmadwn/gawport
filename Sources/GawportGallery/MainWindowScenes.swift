@@ -41,6 +41,11 @@ private let small = CGSize(width: 760, height: 480)
     main("running-apps-landscape") { three(Samples.racing, Samples.running(Samples.racing, Samples.game)) },
     main("running-apps-tablet") { three(Samples.tablet, Samples.running(Samples.tablet, Samples.homeTablet)) },
     main("running-apps-turned") { three(Samples.pixel, Samples.running(Samples.pixel, Samples.game)) },
+    main("running-apps-open") {
+        var device = Samples.pixel
+        device.showsAllApps = true
+        return three(device, Samples.running(device, Samples.home720))
+    },
     main("running-apps-system") { three(Samples.pixel, Samples.running(Samples.pixel, Samples.home720, Samples.apps.filter(\.isSystem))) },
     main("running-apps-none") { three(Samples.pixel, Samples.running(Samples.pixel, Samples.home720, [])) },
     main("running-apps-worst") { crowd(Samples.running(Samples.twelve[0], Samples.home720, Samples.fortyApps)) },

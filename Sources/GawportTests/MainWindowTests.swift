@@ -20,15 +20,33 @@ private func app(_ name: String, _ package: String, isSystem: Bool = false, isGa
 }
 
 @MainActor
+func testAppGroups() {
+    func system(_ packages: String...) -> [GuestApp] { packages.map { app($0, $0, isSystem: true) } }
+    func names(_ apps: [GuestApp]) -> [String] { apps.map(\.package) }
+    let google = system("com.android.chrome", "com.android.settings", "com.android.vending", "com.google.android.documentsui", "com.google.android.gm", "com.google.android.youtube")
+    let all = AppGrid.groups([app("Balap", "com.ex.racing")] + google, matching: "")
+    expect(names(all.own) == ["com.ex.racing"], "what somebody installed comes first: \(names(all.own))")
+    expect(names(all.needed) == ["com.android.vending", "com.android.chrome", "com.google.android.documentsui", "com.android.settings"], "then the store, the browser, the files and the settings: \(names(all.needed))")
+    expect(names(all.rest) == ["com.google.android.gm", "com.google.android.youtube"], "and the rest of Android's own is apart: \(names(all.rest))")
+
+    let plain = AppGrid.groups(system("com.android.documentsui", "com.android.gallery3d", "com.android.settings"), matching: "")
+    expect(names(plain.needed) == ["com.android.documentsui", "com.android.settings"] && names(plain.rest) == ["com.android.gallery3d"], "an image without the Play Store has fewer: \(names(plain.needed))")
+    let two = AppGrid.groups(system("com.google.android.apps.nbu.files", "com.google.android.documentsui"), matching: "")
+    expect(names(two.needed) == ["com.google.android.documentsui"] && names(two.rest) == ["com.google.android.apps.nbu.files"], "of two for files, one is enough: \(names(two.needed))")
+    let own = AppGrid.groups([app("Chrome", "com.android.chrome")], matching: "")
+    expect(own.needed.isEmpty && names(own.own) == ["com.android.chrome"], "a browser that somebody installed is theirs")
+}
+
+@MainActor
 func testAppFilter() {
-    let apps = [app("Balap", "com.ex.racing"), app("Kamera", "com.ex.camera", isSystem: true), app("Café", "com.ex.food")]
+    let apps = [app("Balap", "com.ex.racing"), app("Kamera", "com.ex.camera", isSystem: true), app("Café", "com.ex.food"), app("Setelan", "com.android.settings", isSystem: true)]
     let all = AppGrid.groups(apps, matching: " ")
-    expect(all.own.map(\.name) == ["Balap", "Café"] && all.system.map(\.name) == ["Kamera"], "what somebody installed is apart from Android's own")
+    expect(all.own.map(\.name) == ["Balap", "Café"] && all.needed.map(\.name) == ["Setelan"] && all.rest.map(\.name) == ["Kamera"], "without words, everything is there")
     expect(AppGrid.groups(apps, matching: "CAFE").own.map(\.name) == ["Café"], "capitals and accents do not matter")
     let camera = AppGrid.groups(apps, matching: "camera")
-    expect(camera.own.isEmpty && camera.system.map(\.name) == ["Kamera"], "the package counts too, for a name in another language")
-    let none = AppGrid.groups(apps, matching: "chess")
-    expect(none.own.isEmpty && none.system.isEmpty, "and nothing is found when nothing fits")
+    expect(camera.own.isEmpty && camera.needed.isEmpty && camera.rest.map(\.name) == ["Kamera"], "the package counts too, for a name in another language")
+    expect(AppGrid.groups(apps, matching: "setel").needed.map(\.name) == ["Setelan"], "and every group is searched")
+    expect(AppGrid.groups(apps, matching: "chess").isEmpty, "and nothing is found when nothing fits")
 }
 
 @MainActor
@@ -43,7 +61,12 @@ func testAppActions() {
 }
 
 func testArrowKeysInTheGrid() {
-    // Five of one's own and three of Android's, in rows of four:  0 1 2 3 / 4 / 5 6 7
+    // Five apps, and three behind a row that is open, in rows of four:  0 1 2 3 / 4 / 5 / 6 7 8
+    func open(_ step: GridStep, _ from: Int) -> Int { step.from(from, groups: [5, 1, 3], columns: 4) }
+    expect(open(.down, 4) == 5 && open(.down, 5) == 6 && open(.up, 8) == 5, "the row that opens the rest is a stop on the way")
+    let closed = GridStep.down.from(4, groups: [5, 1, 0], columns: 4), edge = GridStep.down.from(5, groups: [5, 1, 0], columns: 4)
+    expect(closed == 5 && edge == 5, "and the last one while it is closed")
+    // Without the row, as in a filtered list:  0 1 2 3 / 4 / 5 6 7
     func go(_ step: GridStep, _ from: Int) -> Int { step.from(from, groups: [5, 3], columns: 4) }
     expect(go(.down, 2) == 4 && go(.down, 4) == 5 && go(.up, 7) == 4 && go(.up, 4) == 0, "up and down go through both groups")
     expect(go(.right, 3) == 4 && go(.left, 5) == 4, "left and right go on in the next row")
@@ -180,9 +203,45 @@ func testVoiceOverOnTheStage() {
 
 @MainActor
 func testVoiceOverOnTheApps() {
-    let grid = AppGrid(instance: device(1, "Pixel"), apps: [app("Balap", "com.ex.racing"), app("Clock", "com.android.clock", isSystem: true)], isReady: true, filter: .constant(""))
-    let found = spoken(grid.environmentObject(AppModel(showing: [])))
-    expect(found == ["Button: Balap", "Heading: Came with Android", "Button: Clock"], "apps have their names, and Android's own a heading: \(found)")
+    let apps = [app("Balap", "com.ex.racing"), app("Clock", "com.android.clock", isSystem: true), app("Settings", "com.android.settings", isSystem: true)]
+    func found(_ apps: [GuestApp], filter: String = "") -> [String] {
+        spoken(AppGrid(instance: device(1, "Pixel"), apps: apps, isReady: true, filter: .constant(filter)).environmentObject(AppModel(showing: [])))
+    }
+    expect(found(apps) == ["Button: Balap", "Button: Settings", "Button: Came with Android, collapsed"], "apps have their names, and Android's own are behind a row: \(found(apps))")
+    let bare = found([apps[1]])
+    expect(bare.contains("Button: Clock") && bare.contains("Button: Came with Android, expanded"), "the row is open when there is nothing else to see: \(bare)")
+    let many = apps + (1...12).map { app("App \($0)", "com.ex.app\($0)") }
+    expect(found(many, filter: "clock") == ["Button: Clock"], "the filter finds what is behind the row: \(found(many, filter: "clock"))")
+}
+
+/// Opened once, the row stays open for that device and for no other.
+@MainActor
+func testTheRowOfAppsIsRemembered() async {
+    let desk = Desk()
+    for id in [11, 12] {
+        desk.box.addInstance(id, name: "Device \(id)")
+        desk.box.file("Library/Application Support/Gawport/apps/gawport_\(id)/apps.json", """
+        {"state": "", "apps": [{"package": "com.android.settings", "name": "Settings", "version": "1", "isSystem": true},
+                               {"package": "com.android.clock", "name": "Clock", "version": "1", "isSystem": true}]}
+        """)
+    }
+    var model = desk.open()
+    func look(_ id: String, pressing names: [String] = []) -> (before: [String], after: [String]) {
+        var after: [String] = []
+        model.selection = id
+        let before = spoken(MainView().environmentObject(model), pressing: names, then: { after = $0 })
+        return (before, after)
+    }
+    let first = look("11", pressing: ["Came with Android"])
+    expect(first.before.contains("Button: Settings") && !first.before.contains("Button: Clock"), "a clock is not in the way: \(first.before)")
+    expect(first.after.contains("Button: Clock") && first.after.contains("Button: Came with Android, expanded"), "a press opens the row in place: \(first.after)")
+    model = desk.open()
+    expect(look("11").before.contains("Button: Clock"), "it is open when Gawport opens again")
+    expect(!look("12").before.contains("Button: Clock"), "and closed for another device")
+    _ = look("11", pressing: ["Came with Android"])
+    model = desk.open()
+    expect(!look("11").before.contains("Button: Clock"), "closed again, it stays closed")
+    await desk.leave(model)
 }
 
 /// The picture of the first run is a progress bar while something is on its way.

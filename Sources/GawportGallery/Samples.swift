@@ -25,10 +25,16 @@ enum Samples {
     // MARK: Apps
 
     static let apps = [
-        app("Blocks", "org.example.puzzle.blocks", isGame: true), app("Camera", "com.example.camera", isSystem: true), app("Chess", "com.example.chess"),
-        app("Files", "com.example.files", isSystem: true), app("Notes", "org.example.notes"), app("Phone", "com.example.phone", isSystem: true),
-        app("Podcasts", "org.example.podcasts"), app("Racing Dash", "org.example.racing.dash"), app("Settings", "com.example.settings", isSystem: true),
-        app("Somegame", "com.example.verylongpublisher.somegame.global"),
+        app("Blocks", "org.example.puzzle.blocks", isGame: true), app("Browser", "com.android.chrome", isSystem: true),
+        app("Calendar", "com.example.calendar", isSystem: true),
+        app("Camera", "com.example.camera", isSystem: true), app("Chess", "com.example.chess"),
+        app("Clock", "com.example.clock", isSystem: true), app("Contacts", "com.example.contacts", isSystem: true),
+        // The four that are always in view are found by their real packages.
+        app("Files", "com.android.documentsui", isSystem: true), app("Mail", "com.example.mail", isSystem: true), app("Maps", "com.example.maps", isSystem: true),
+        app("Notes", "org.example.notes"), app("Phone", "com.example.phone", isSystem: true), app("Photos", "com.example.photos", isSystem: true),
+        app("Podcasts", "org.example.podcasts"), app("Racing Dash", "org.example.racing.dash"), app("Settings", "com.android.settings", isSystem: true),
+        app("Somegame", "com.example.verylongpublisher.somegame.global"), app("Store", "com.android.vending", isSystem: true),
+        app("Videos", "com.example.videos", isSystem: true),
     ]
 
     /// Long names, other scripts, a name twice, one that is only known by its package, and some without an icon.
