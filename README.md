@@ -44,9 +44,9 @@ alone. If you already have an SDK, it uses what is there.
   that you chose.
 - **Apps:** the apps of a device with their real names and icons. A click opens one in
   the device's window, and starts the device first if it is off.
-- **The device's window** has the shape of its screen, and a bar under the picture
-  that never covers it: back, home and recents, screenshots, recording, rotation, and
-  whether your keys type or play.
+- **The device's window** has the shape of its screen. A bar sits under the picture,
+  not on it: back, home and recents, screenshots, recording, rotation, and whether
+  your keys type or play. In full screen it comes when the pointer is near.
 - **Play:** landscape games turn the window, games run at up to 120 FPS, and the
   stream carries every pixel the window shows. Performance profiles, a frame
   rate per game, a choice of graphics driver, and a mode that slows down the
