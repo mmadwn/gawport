@@ -19,12 +19,12 @@ final class LogWindowController: NSWindowController, NSWindowDelegate {
         text.textColor = .labelColor
         text.backgroundColor = .stage
         text.textContainerInset = NSSize(width: 15, height: 12)
-        text.setAccessibilityLabel(tr("Log of \(instance.name)"))
+        text.setAccessibilityLabel(tr("Log for \(instance.name)"))
         scroll.drawsBackground = false
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 520),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable],
                               backing: .buffered, defer: false)
-        window.title = tr("Log of \(instance.name)")
+        window.title = tr("Log for \(instance.name)")
         // It stands large above the text, and the menu Window has it too.
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
@@ -78,7 +78,7 @@ private struct LogView: View {
         VStack(spacing: 0) {
             HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Log of \(name)").font(.screenTitle).lineLimit(2).truncationMode(.middle).help(name).accessibilityAddTraits(.isHeader)
+                    Text("Log for \(name)").font(.screenTitle).lineLimit(2).truncationMode(.middle).help(name).accessibilityAddTraits(.isHeader)
                     FormNote(tr("What Android Emulator reports about this device. When a start fails, the last lines often say why."))
                 }
                 Button("Show in Finder", action: reveal)
@@ -87,6 +87,7 @@ private struct LogView: View {
             .padding(.horizontal, 20).padding(.bottom, 12)
             Embedded(view: text)
         }
+        .capsuleButtons()
         .background(.stage)
     }
 }

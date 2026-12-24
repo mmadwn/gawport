@@ -1,6 +1,6 @@
 import CoreGraphics
 import Foundation
-import GawportCore
+@testable import GawportCore
 
 /// What the helper in the guest sends for these apps.
 private func appList(_ apps: [(package: String, name: String, version: String, icon: String)], kind: String = "user") -> Data {
@@ -69,51 +69,102 @@ func testGuestAppsWithoutHelper() {
     for (what, list) in bad {
         let box = Sandbox.withHelper()
         box.file("user-packages", "package:com.ex.game\n")
+        box.file("all-packages", "package:com.ex.game\npackage:com.android.clock\n")
         box.setApps(list, state: "first")
         let result = box.ctl("apps", "One")
         expect(result.ok && result.out == "com.ex.game\tcom.ex.game", "\(what): the packages are listed: \(result.combined)")
-        expect(!box.exists("Library/Application Support/Gawport/apps/gawport_1/apps.json") && !box.exists("escaped-3-200.png"), "\(what): nothing is kept")
-        box.setApps(good, state: "first")
+        expect(!box.exists("escaped-3-200.png"), "\(what): nothing is written elsewhere")
+        box.setApps(good, state: "second")
         expect(box.ctl("apps", "One").out == "Game\tcom.ex.game", "\(what): the next try counts")
     }
 
     let box = Sandbox.withHelper()
     box.file("user-packages", "package:com.ex.game\n")
+    box.file("all-packages", "package:com.ex.game\n")
     box.file("app-state", "first")
-    box.file("helper-breaks", "java.lang.NoSuchMethodException: systemMain")
+    box.file("helper-breaks", "java.lang.NoSuchMethodException: systemMain\nINFO         | Saving snapshot 'default_boot' took 5 ms")
     let booted = box.ctl("boot", "One", "--wait")
     expect(booted.out.hasSuffix("ready"), "a helper that fails does not hold up a boot: \(booted.combined)")
     box.ctl("apps", "One")
     expect(box.ctl("apps", "One").out == "com.ex.game\tcom.ex.game", "nor the list")
     let reasons = box.log.components(separatedBy: "\n").filter { $0.contains("NoSuchMethodException") }
-    expect(reasons.count == 2 && reasons[0].contains("wallpaper") && reasons[1].contains("names"), "the log says why, once each: \(reasons)")
+    expect(reasons.count == 1 && reasons[0].contains("names"), "the log says why, once: \(reasons)")
+    expect(Engine.stateLeft(by: box.log.replacingOccurrences(of: "\nINFO         | Saving snapshot", with: "")) == .lost && !box.log.contains("\nINFO         | Saving snapshot"),
+           "and Android cannot write lines of the engine that way: \(box.log)")
     box.ctl("stop", "One")
 }
 
+/// One run that failed took the names and icons of all apps, and was repeated every 15 seconds.
+func testAFailedListKeepsWhatWasKnown() {
+    let box = Sandbox.withHelper(), folder = "Library/Application Support/Gawport/apps/gawport_1"
+    let clock = (package: "com.android.clock", name: "Jam", version: "7-100", icon: "clock 7")
+    box.setApps(appList([("com.ex.game", "Game", "3-200", "game 3"), ("com.ex.old", "Old", "1-1", "old 1"), clock]), state: "first")
+    box.ctl("apps", "One")
+    // One app goes, another comes, and the helper breaks.
+    box.file("helper-breaks", "java.lang.OutOfMemoryError")
+    box.file("app-state", "second")
+    box.file("user-packages", "package:com.ex.game\npackage:com.ex.new\n")
+    box.file("all-packages", "package:com.ex.game\npackage:com.ex.new\npackage:com.android.clock\n")
+    let before = box.asked("apps"), apps = box.ctl("apps", "One").out
+    expect(apps == "Game\tcom.ex.game\nJam\tcom.android.clock\ncom.ex.new\tcom.ex.new", "what is still installed keeps its name: \(apps)")
+    expect(box.read("\(folder)/com.ex.game-3-200.png") == "game 3", "and its icon")
+    box.ctl("apps", "One")
+    expect(box.asked("apps") == before + 1, "it is not tried again for the same apps: \(box.asked("apps") - before)")
+    try? FileManager.default.removeItem(at: box.home.appendingPathComponent("helper-breaks"))
+    box.ctl("boot", "One")
+    _ = box.engineArguments
+    box.ctl("apps", "One")
+    expect(box.asked("apps") == before + 2, "but once more after a start: \(box.asked("apps") - before)")
+    box.ctl("stop", "One")
+}
+
+/// Only a new device gets the wallpaper by itself.
 func testWallpaperIsGivenOnce() {
-    let box = Sandbox.withHelper()
-    func boot() { box.ctl("boot", "One", "--wait"); box.ctl("stop", "One") }
+    let box = Sandbox.withHelper(), list = "Library/Application Support/Gawport/instances.json"
+    expect(box.ctl("create", "New").ok, "a device is made")
+    /// Starts it, and waits for what happens after Android is up.
+    func boot(_ name: String, until isDone: () -> Bool) {
+        box.ctl("boot", name, "--wait")
+        wait(10, until: isDone)
+        box.ctl("stop", name)
+    }
+    func log() -> String { box.read("Library/Logs/Gawport/gawport_2.log") }
+    boot("One") { false }
+    expect(box.asked("wallpaper") == 0 && !box.exists("wallpaper.png"), "a device from before there was one is left alone")
     box.file("helper-breaks", "broken")
-    boot()
+    boot("New") { log().contains("wallpaper") }
     expect(!box.exists("wallpaper.png"), "nothing is set by a helper that fails")
     try? FileManager.default.removeItem(at: box.home.appendingPathComponent("helper-breaks"))
-    boot()
+    boot("New") { box.read(list).contains("\"hasWallpaper\" : true") }
     let picture = CGDataProvider(url: box.home.appendingPathComponent("wallpaper.png") as CFURL)
         .flatMap { CGImage(pngDataProviderSource: $0, decode: nil, shouldInterpolate: false, intent: .defaultIntent) }
     expect(picture?.width == 720 && picture?.height == 1600, "the next boot sets a picture as large as the screen")
     // Back to Android's own picture is a choice too.
     box.file("wallpaper-id", "0\n")
-    boot()
-    expect(box.asked("set-wallpaper") == 1, "and later boots leave the wallpaper alone: \(box.asked("set-wallpaper"))")
+    let asked = box.asked("wallpaper")
+    boot("New") { box.asked("wallpaper") > asked }
+    expect(box.asked("set-wallpaper") == 1 && box.asked("wallpaper") == asked, "and later boots leave the wallpaper alone: \(box.asked("set-wallpaper"))")
 
     let chosen = Sandbox.withHelper()
+    chosen.ctl("create", "New")
     chosen.file("wallpaper-id", "3\n")
-    chosen.ctl("boot", "One")
-    wait { chosen.read("Library/Application Support/Gawport/instances.json").contains("hasWallpaper") }
-    chosen.ctl("stop", "One")
-    chosen.ctl("boot", "One", "--wait")
+    chosen.ctl("boot", "New")
+    wait { chosen.read(list).contains("\"hasWallpaper\" : true") }
     expect(chosen.asked("wallpaper") == 1 && chosen.asked("set-wallpaper") == 0, "a picture that somebody chose stays: \(chosen.read("adb-log"))")
-    chosen.ctl("stop", "One")
+    let used = chosen.ctl("wallpaper", "New")
+    expect(used.ok && chosen.asked("use-wallpaper") == 1 && chosen.exists("wallpaper.png"), "until they ask for ours: \(used.combined)")
+    chosen.ctl("stop", "New")
+    expect(chosen.ctl("wallpaper", "New").combined.contains("not running"), "which takes a device that runs")
+}
+
+/// `boot --wait` came back minutes after Android was ready when the helper hung.
+func testReadyDoesNotWaitForTheWallpaper() {
+    let box = Sandbox.withHelper()
+    box.ctl("create", "New")
+    box.file("helper-hangs")
+    let start = Date(), booted = box.ctl("boot", "New", "--wait"), seconds = Date().timeIntervalSince(start)
+    expect(booted.out.hasSuffix("ready") && seconds < 40, "Android is ready without it: \(Int(seconds)) s, \(booted.combined)")
+    box.ctl("stop", "New")
 }
 
 func testWallpaperPicture() {

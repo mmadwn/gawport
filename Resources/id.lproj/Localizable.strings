@@ -10,7 +10,7 @@
 "Failed" = "Gagal";
 "Stopped" = "Mati";
 "New" = "Baru";
-"Did not start" = "Gagal menyala";
+"Could not start" = "Gagal menyala";
 "Needs your permission" = "Perlu izin Anda";
 "In progress" = "Sedang diproses";
 "Actions" = "Tindakan";
@@ -28,22 +28,24 @@
 "System" = "Sistem";
 "%lld cores, %@ of memory" = "%lld core, memori %@";
 "One core, %@ of memory" = "Satu core, memori %@";
-"Last start took" = "Terakhir menyala dalam";
+"Last start took" = "Waktu menyala terakhir";
 "Serial number" = "Nomor seri";
 
 /* Apps */
 "Install an app from a file" = "Pasang aplikasi dari file";
 "Start the device first" = "Nyalakan gawainya dulu";
 "Reading the apps…" = "Membaca daftar aplikasi…";
-"No apps yet. Drop an APK file here, or open the device and get apps from the Play Store." = "Belum ada aplikasi. Seret file APK ke sini, atau buka gawainya dan ambil aplikasi dari Play Store.";
-"Drop an APK file here to install it, or get apps from the Play Store." = "Seret file APK ke sini untuk memasangnya, atau ambil aplikasi dari Play Store.";
+"No apps yet. Drop an APK file here, or open the device and get apps from the Play Store." = "Belum ada aplikasi. Seret file APK ke sini, atau buka gawainya lalu unduh dari Play Store.";
+"Drop an APK file here to install it, or get apps from the Play Store." = "Seret file APK ke sini untuk memasangnya, atau unduh dari Play Store.";
 "Its apps appear here once the device has started." = "Aplikasinya muncul di sini setelah gawai menyala.";
 "Filter apps" = "Cari aplikasi";
 "No app matches “%@”." = "Tidak ada aplikasi yang cocok dengan “%@”.";
 "Clear Filter" = "Hapus Pencarian";
 "Came with Android" = "Bawaan Android";
-"Starts the device first" = "Gawainya dinyalakan dulu";
+"The device starts first, then the app opens" = "Gawai dinyalakan dulu, lalu aplikasinya dibuka";
 "Copy Package Name" = "Salin Nama Paket";
+"Starts %@ and opens %@" = "Nyalakan %@, lalu buka %@";
+"Drop to install" = "Lepaskan untuk memasang";
 
 /* Actions */
 "Start" = "Nyalakan";
@@ -56,18 +58,19 @@
 "Save Snapshot…" = "Simpan Snapshot…";
 "Delete Snapshot" = "Hapus Snapshot";
 "Free Up Memory and Storage" = "Bebaskan Memori dan Penyimpanan";
+"Use Gawport's Wallpaper" = "Pakai Wallpaper Gawport";
 "Hardware…" = "Hardware…";
 "Rename…" = "Ganti Nama…";
-"Duplicate…" = "Duplikat…";
+"Duplicate…" = "Duplikatkan…";
 "Back Up…" = "Cadangkan…";
 "Restore from Backup…" = "Pulihkan dari Cadangan…";
 "Show Log" = "Tampilkan Log";
 "Delete…" = "Hapus…";
-"Empty Deleted Devices from Trash…" = "Kosongkan Gawai Terhapus dari Tong Sampah…";
+"Empty Deleted Devices from Trash…" = "Hapus Permanen Gawai di Tong Sampah…";
 "Controls" = "Kontrol";
 "Edit Game Controls" = "Atur Kontrol Game";
 "Macros and More…" = "Macro dan Lainnya…";
-"Switch Keys Between Playing and Typing" = "Ganti Tombol untuk Bermain atau Mengetik";
+"Switch Keys Between Playing and Typing" = "Beralih antara Bermain dan Mengetik";
 "Show Device in Full Screen" = "Tampilkan Gawai Layar Penuh";
 "Open" = "Buka";
 "Close" = "Tutup";
@@ -82,8 +85,8 @@
 
 /* Progress and results */
 "Starting" = "Sedang dinyalakan";
-"Starting fresh, because the last state was not saved · %@" = "Dinyalakan dari awal, karena keadaan terakhir tidak tersimpan · %@";
-"Running · started fresh, because the last state was not saved" = "Menyala · dari awal, karena keadaan terakhir tidak tersimpan";
+"Starting fresh, because the last state was not saved · %@" = "Dinyalakan dari awal karena sesi terakhir tidak tersimpan · %@";
+"Running · started fresh, because the last state was not saved" = "Menyala · dari awal karena sesi terakhir tidak tersimpan";
 "Starting · %@" = "Sedang dinyalakan · %@";
 "Starting · %@ · usually %@" = "Sedang dinyalakan · %@ · biasanya %@";
 "Stopping" = "Sedang dimatikan";
@@ -104,10 +107,12 @@
 "Installed %@" = "%@ terpasang";
 "Uninstalling %@" = "Mencopot %@";
 "Uninstalled %@" = "%@ dicopot";
+"Setting the wallpaper" = "Memasang wallpaper";
+"Wallpaper set" = "Wallpaper terpasang";
 "Copying %@" = "Menyalin %@";
 "Copied %@ to Downloads" = "%@ disalin ke Download";
 "%lld files" = "%lld file";
-"Duplicating" = "Menduplikat";
+"Duplicating" = "Menduplikatkan";
 "%@ copy" = "%@ salinan";
 "Created %@" = "%@ dibuat";
 "Backing up" = "Mencadangkan";
@@ -128,7 +133,7 @@
 "%lld min %lld s" = "%lld mnt %lld dtk";
 "starting… %@" = "sedang dinyalakan… %@";
 "starting · Android Emulator ready after %@" = "sedang dinyalakan · Android Emulator siap setelah %@";
-"started fresh: the last state was not saved" = "menyala dari awal: keadaan terakhir tidak tersimpan";
+"started fresh: the last state was not saved" = "menyala dari awal: sesi terakhir tidak tersimpan";
 "ready · started in %@" = "siap · menyala dalam %@";
 "ready" = "siap";
 "stopping…" = "mematikan…";
@@ -138,22 +143,26 @@
 /* Confirmations */
 "Delete %@?" = "Hapus %@?";
 "Move to Trash" = "Pindahkan ke Tong Sampah";
-"Its apps, accounts and saved games go to the Trash with it. You can undo this for one minute." = "Aplikasi, akun, dan simpanan gamenya ikut masuk Tong Sampah. Anda bisa mengurungkannya dalam satu menit.";
+"Its apps, accounts and saved games go to the Trash with it. You can undo this for one minute." = "Aplikasi, akun, dan progres gamenya ikut masuk Tong Sampah. Anda bisa mengurungkannya dalam satu menit.";
 "Force %@ to stop?" = "Matikan paksa %@?";
 "Whatever is open on it and not saved is lost. Its apps, accounts and snapshots stay." = "Yang sedang terbuka dan belum disimpan akan hilang. Aplikasi, akun, dan snapshot tetap ada.";
+"Start %@ again?" = "Nyalakan ulang %@?";
+"Android was not ready after 4 minutes. It may still be starting, so open the device to see. If it does not go on, try again or start it fresh: apps and accounts stay." = "Android belum siap setelah 4 menit. Mungkin masih proses menyala, jadi buka gawainya untuk melihat. Kalau tidak ada kemajuan, coba lagi atau nyalakan dari awal: aplikasi dan akun tidak hilang.";
+"Start Again" = "Nyalakan Ulang";
+"Android on it may still be running, and ends without saving. Whatever is open on it is lost. Its apps, accounts and snapshots stay." = "Android di gawai ini mungkin masih berjalan, dan akan berhenti tanpa menyimpan. Yang sedang terbuka akan hilang. Aplikasi, akun, dan snapshot tetap ada.";
 "Delete snapshot %@?" = "Hapus snapshot %@?";
 "The device itself stays as it is. You cannot undo this." = "Gawainya tidak berubah. Snapshot yang dihapus tidak bisa dikembalikan.";
 "Uninstall %@ from %@?" = "Copot %@ dari %@?";
 "What the app has saved on this device is deleted with it. You cannot undo this." = "Data yang disimpan aplikasi ini di gawai ikut terhapus dan tidak bisa dikembalikan.";
 "Permanently delete the devices in the Trash?" = "Hapus permanen gawai di Tong Sampah?";
 "Delete Permanently" = "Hapus Permanen";
-"Their apps, accounts and saved games cannot be restored after this. Everything else in the Trash stays." = "Setelah ini aplikasi, akun, dan simpanan gamenya tidak bisa dipulihkan. Isi Tong Sampah yang lain tidak disentuh.";
+"Their apps, accounts and saved games cannot be restored after this. Everything else in the Trash stays." = "Setelah ini aplikasi, akun, dan progres gamenya tidak bisa dipulihkan. Isi Tong Sampah yang lain tidak disentuh.";
 
 /* Forms */
 "Create and Start" = "Buat dan Nyalakan";
 "Save Changes" = "Simpan Perubahan";
-"Hardware of %@" = "Hardware %@";
-"The next start takes longer and begins fresh. Snapshots only work with the hardware they were saved with." = "Setelah ini gawai menyala dari awal dan sedikit lebih lama. Snapshot hanya bisa dipakai dengan hardware saat ia disimpan.";
+"Hardware for %@" = "Hardware %@";
+"The next start takes longer and begins fresh. Snapshots only work with the hardware they were saved with." = "Berikutnya gawai menyala dari awal, jadi sedikit lebih lama. Snapshot hanya bisa dipakai dengan hardware yang sama seperti saat disimpan.";
 "Could not create %@" = "%@ tidak bisa dibuat";
 "Screen" = "Layar";
 "Custom" = "Atur Sendiri";
@@ -181,7 +190,7 @@
 "High" = "Tinggi";
 "For several devices at once. Uses 2 cores and 2 GB of memory." = "Untuk beberapa gawai sekaligus. Memakai 2 core dan memori 2 GB.";
 "For most apps and games. Uses 4 cores and 4 GB of memory." = "Untuk kebanyakan aplikasi dan game. Memakai 4 core dan memori 4 GB.";
-"For one demanding game. Uses more cores and memory, and shows 120 pictures a second." = "Untuk satu game berat. Memakai lebih banyak core dan memori, dan menampilkan 120 gambar per detik.";
+"For one demanding game. Uses more cores and memory, and runs at up to 120 frames per second." = "Untuk satu game berat. Memakai lebih banyak core dan memori, dan berjalan hingga 120 fps.";
 "CPU cores" = "Core CPU";
 "Memory (MB)" = "Memori (MB)";
 "Advanced" = "Lanjutan";
@@ -196,15 +205,15 @@
 "MoltenVK is faster on very large screens, but some newer games do not start with it." = "MoltenVK lebih cepat di layar yang sangat besar, tapi beberapa game baru tidak mau jalan.";
 "Rename" = "Ganti Nama";
 "Rename %@" = "Ganti nama %@";
-"Duplicate" = "Duplikat";
-"Duplicate %@" = "Duplikat %@";
+"Duplicate" = "Duplikatkan";
+"Duplicate %@" = "Duplikatkan %@";
 "The copy has the same apps and accounts, but no snapshots." = "Salinannya punya aplikasi dan akun yang sama, tanpa snapshot.";
 "Save a snapshot of %@" = "Simpan snapshot %@";
 "Snapshot name" = "Nama snapshot";
 "Use letters, digits, dots, dashes and underscores. You can start the device from it later." = "Pakai huruf, angka, titik, strip, dan garis bawah. Nanti gawai bisa dinyalakan dari snapshot ini.";
 "Choose a Gawport backup. It becomes a new device." = "Pilih cadangan Gawport. Hasilnya menjadi gawai baru.";
 
-/* Phone tab */
+/* Device tab */
 "Sharing" = "Berbagi";
 "Show notifications on this Mac" = "Tampilkan notifikasi di Mac ini";
 "Shared folder" = "Folder bersama";
@@ -216,27 +225,25 @@
 "Set" = "Terapkan";
 "Location set" = "Lokasi diterapkan";
 "Battery" = "Baterai";
-"Level · %lld%%" = "Isi · %lld%%";
-"Charging" = "Sedang diisi";
-"Network" = "Jaringan";
+"For testing" = "Untuk pengujian";
+"Level · %lld%%" = "Level · %lld%%";
+"Charging" = "Mengisi daya";
 "Airplane mode" = "Mode pesawat";
-"Airplane mode is on" = "Mode pesawat menyala";
-"Airplane mode is off" = "Mode pesawat mati";
+"Airplane mode is on" = "Mode pesawat aktif";
+"Airplane mode is off" = "Mode pesawat nonaktif";
 "Proxy" = "Proxy";
 "No proxy" = "Tanpa proxy";
 "Proxy set" = "Proxy diterapkan";
-"Motion" = "Gerakan";
-"Shake" = "Goyang";
+"Shake" = "Goyangkan";
 "Shake the device" = "Goyangkan gawai";
-"Shaken" = "Sudah digoyang";
-"Developer" = "Pengembang";
+"Shaken" = "Sudah digoyangkan";
 "Root access for adb" = "Akses root untuk adb";
 "adb has root access" = "adb punya akses root";
 "adb has no root access" = "adb tidak punya akses root";
 "Camera and Microphone" = "Kamera dan Mikrofon";
 "Use this Mac's camera" = "Pakai kamera Mac ini";
 "Use this Mac's microphone" = "Pakai mikrofon Mac ini";
-"Changes apply from the next start, and macOS asks for permission the first time. With the microphone off, Android records silence, but macOS may still show the microphone as in use." = "Berlaku mulai gawai dinyalakan berikutnya, dan macOS meminta izin saat pertama kali. Saat mikrofon mati, Android merekam tanpa suara, tapi macOS bisa tetap menandai mikrofon sedang dipakai.";
+"Changes apply the next time the device starts, and macOS asks for permission the first time. With the microphone off, Android records silence, but macOS may still show the microphone as in use." = "Berlaku saat gawai dinyalakan lagi, dan macOS meminta izin saat pertama kali. Saat mikrofon mati, Android merekam tanpa suara, tapi macOS bisa tetap menandai mikrofon sedang dipakai.";
 "macOS does not let Gawport show notifications" = "macOS tidak mengizinkan Gawport menampilkan notifikasi";
 "Move Gawport into the Applications folder and open it from there, then switch this on again." = "Pindahkan Gawport ke folder Aplikasi dan buka dari sana, lalu nyalakan lagi di sini.";
 "Allow it in System Settings › Notifications › Gawport, then switch this on again." = "Izinkan di Pengaturan Sistem › Pemberitahuan › Gawport, lalu nyalakan lagi di sini.";
@@ -244,7 +251,8 @@
 
 /* Player */
 "idle" = "diam";
-"No picture from %@" = "Tidak ada gambar dari %@";
+"Cannot show %@'s screen" = "Layar %@ tidak bisa ditampilkan";
+"Stop the device and start it again." = "Matikan gawainya, lalu nyalakan lagi.";
 "Waiting for %@ to start…" = "Menunggu %@ menyala…";
 "Back" = "Kembali";
 "Home" = "Beranda";
@@ -276,9 +284,8 @@
 "Play" = "Main";
 "Keys type" = "Tombol untuk mengetik";
 "Keys play" = "Tombol untuk bermain";
-"Keys now play. To type, switch them in the bar." = "Tombol sekarang untuk bermain. Untuk mengetik, ganti di bilah bawah.";
+"Your keys now control the game. To type, choose Type in the bar." = "Tombol sekarang mengendalikan game. Untuk mengetik, pilih Ketik di bilah bawah.";
 "Keys type while a text field is open in Android." = "Tombol dipakai mengetik selama kolom teks di Android terbuka.";
-"Edit Controls…" = "Atur Kontrol…";
 "Show Keys on the Game" = "Tampilkan Tombol di Atas Game";
 "Gamepad: %@" = "Gamepad: %@";
 "Record Macro" = "Rekam Macro";
@@ -292,11 +299,11 @@
 "Saved macro %@" = "Macro %@ tersimpan";
 "Recording. Stop it from the game controls menu." = "Merekam. Hentikan dari menu kontrol game.";
 "Nothing was recorded" = "Tidak ada yang terekam";
-"Mirror Input to Other Devices" = "Tiru Input ke Gawai Lain";
+"Mirror Input to Other Devices" = "Kirim Input yang Sama ke Gawai Lain";
 "Could not save the controls: %@" = "Kontrol tidak bisa disimpan: %@";
 "Add" = "Tambah";
 "File" = "File";
-"Button" = "Tombol";
+"Button" = "Tombol Sentuh";
 "Stick" = "Stik";
 "Aimed Skill" = "Skill Terarah";
 "Camera" = "Kamera";
@@ -306,13 +313,13 @@
 "Export…" = "Ekspor…";
 "Remove All Controls" = "Hapus Semua Kontrol";
 "Done" = "Selesai";
-"Add a control, then drag it onto the game's own button." = "Tambah kontrol, lalu seret ke atas tombol milik game.";
+"Add a control, then drag it onto the game's own button." = "Tambahkan kontrol, lalu seret ke tombol di dalam game.";
 "Pick a control to change it, or drag it into place." = "Pilih kontrol untuk mengubahnya, atau seret ke tempatnya.";
 "“%@” does not contain Gawport game controls." = "“%@” tidak berisi kontrol game Gawport.";
 "Touches this spot while the key is held." = "Menyentuh titik ini selama tombol ditahan.";
 "Drags from the middle in the direction of the keys, or of a gamepad's left stick." = "Menggeser dari tengah ke arah tombol, atau arah stik kiri gamepad.";
 "Hold the key, aim with the pointer, let go to cast." = "Tahan tombol, arahkan dengan pointer, lepas untuk mengeluarkan skill.";
-"The key locks the pointer; moving the mouse then turns the view. Press it again to get the pointer back." = "Tombol ini mengunci pointer; gerakan mouse lalu memutar pandangan. Tekan lagi untuk mendapatkan pointer kembali.";
+"The key locks the pointer; moving the mouse then turns the view. Press it again to get the pointer back." = "Tombol ini mengunci pointer supaya gerakan mouse memutar kamera. Tekan lagi untuk melepas pointer.";
 "Up" = "Atas";
 "Left" = "Kiri";
 "Down" = "Bawah";
@@ -328,6 +335,10 @@
 "Speed" = "Kecepatan";
 "Delete Control" = "Hapus Kontrol";
 "Space" = "Spasi";
+"Backtick" = "Backtick";
+"Apostrophe" = "Apostrof";
+"Comma" = "Koma";
+"Period" = "Titik";
 "Left Click" = "Klik Kiri";
 "Right Click" = "Klik Kanan";
 "Middle Click" = "Klik Tengah";
@@ -341,10 +352,10 @@
 /* Settings and log */
 "Android Emulator" = "Android Emulator";
 "Version" = "Versi";
-"Google's program that your devices run on. A change counts from the next start of a device." = "Program Google yang menjalankan gawai Anda. Perubahan berlaku saat gawai dinyalakan berikutnya.";
+"Google's program that your devices run on. Changes apply the next time a device starts." = "Program Google yang menjalankan gawai Anda. Perubahan berlaku saat gawai dinyalakan lagi.";
 "Android Versions" = "Versi Android";
 "Download Another…" = "Unduh Versi Lain…";
-"You choose one of these when you create a device." = "Salah satunya dipilih saat Anda membuat gawai baru.";
+"You choose one of these when you create a device." = "Pilih salah satunya saat membuat gawai baru.";
 "tested" = "sudah diuji";
 "untested" = "belum diuji";
 "too old, needs %@" = "terlalu lama, perlu %@";
@@ -357,7 +368,7 @@
 "Version %@ can crash while it shows a device. Gawport needs %@ or later." = "Versi %@ bisa crash saat menampilkan gawai. Gawport perlu versi %@ atau yang lebih baru.";
 "Slow down devices in the background" = "Perlambat gawai di latar belakang";
 "Only the device in front runs at full speed, and the others share what the Mac has left. Leave this off if a game has to stay fast in the background." = "Hanya gawai di depan yang berjalan dengan kecepatan penuh, sisanya berbagi tenaga Mac yang masih ada. Jangan dinyalakan kalau ada game yang harus tetap lancar di latar belakang.";
-"Log of %@" = "Log %@";
+"Log for %@" = "Log %@";
 "What Android Emulator reports about this device. When a start fails, the last lines often say why." = "Catatan Android Emulator tentang gawai ini. Kalau gawai gagal menyala, sebabnya sering ada di baris-baris terakhir.";
 "About Gawport" = "Tentang Gawport";
 "Version %@" = "Versi %@";
@@ -376,7 +387,7 @@
 "Could not stop %@" = "%@ tidak bisa dimatikan";
 "Could not delete %@" = "%@ tidak bisa dihapus";
 "Could not restore %@" = "%@ tidak bisa dipulihkan";
-"Could not duplicate %@" = "%@ tidak bisa diduplikat";
+"Could not duplicate %@" = "%@ tidak bisa diduplikatkan";
 "Could not back up %@" = "%@ tidak bisa dicadangkan";
 "Could not install %@" = "%@ tidak bisa dipasang";
 "Could not uninstall %@" = "%@ tidak bisa dicopot";
@@ -387,15 +398,16 @@
 "Could not delete the snapshot" = "Snapshot tidak bisa dihapus";
 "Could not free anything up" = "Tidak ada yang bisa dibebaskan";
 "Could not set the frame rate" = "Frame rate tidak bisa diatur";
+"Could not set the wallpaper" = "Wallpaper tidak bisa dipasang";
 "Could not empty the Trash" = "Tong Sampah tidak bisa dikosongkan";
 "Another device took its place. The files are still in the Trash." = "Tempatnya sudah dipakai gawai lain. Filenya masih di Tong Sampah.";
 "Android Emulator did not start" = "Android Emulator tidak mau jalan";
 "The connection is in use" = "Sambungannya sedang dipakai";
-"Android quit while it was starting" = "Android berhenti saat sedang menyala";
-"The start took too long" = "Terlalu lama menyala";
-"Gawport cannot talk to Android" = "Gawport tidak bisa berbicara dengan Android";
+"Android quit while it was starting" = "Android berhenti sebelum selesai menyala";
+"The start took too long" = "Android butuh waktu terlalu lama untuk menyala";
+"Gawport cannot talk to Android" = "Gawport tidak bisa terhubung ke Android";
 "Another program on this Mac uses the connection that this device needs. Quit other Android emulators, then try again." = "Program lain di Mac ini memakai sambungan yang diperlukan gawai ini. Tutup emulator Android lain, lalu coba lagi.";
-"Android quit while it was starting. Try again first. If that does not help, start it fresh: apps and accounts stay." = "Android berhenti saat sedang menyala. Coba lagi dulu. Kalau tetap gagal, nyalakan dari awal: aplikasi dan akun tidak hilang.";
+"Android quit while it was starting. Try again first. If that does not help, start it fresh: apps and accounts stay." = "Android berhenti sebelum selesai menyala. Coba lagi dulu. Kalau tetap gagal, nyalakan dari awal: aplikasi dan akun tidak hilang.";
 "Android was not ready after 4 minutes. Try again first. If that does not help, start it fresh: apps and accounts stay." = "Setelah 4 menit Android belum siap. Coba lagi dulu. Kalau tetap gagal, nyalakan dari awal: aplikasi dan akun tidak hilang.";
 "A part of Google's tools is missing. Quit Gawport and open it again to download it." = "Ada bagian dari alat Google yang hilang. Tutup Gawport, lalu buka lagi untuk mengunduhnya.";
 "Android asks whether this Mac may control it. Open the device in Gawport and choose Allow." = "Android bertanya apakah Mac ini boleh mengendalikannya. Buka gawainya di Gawport, lalu pilih Allow.";
@@ -411,12 +423,13 @@
 "%@ is not running." = "%@ tidak sedang berjalan.";
 "Android only sets the frame rate of games, and %@ does not call itself one." = "Android hanya mengatur frame rate game, dan %@ tidak terdaftar sebagai game.";
 "Android did not accept the command." = "Android menolak perintah itu.";
+"Android did not take the picture. You can still choose one in Android's own settings." = "Android tidak menerima gambarnya. Anda tetap bisa memilih wallpaper di pengaturan Android.";
 "%@ has no app to open." = "%@ tidak punya aplikasi untuk dibuka.";
 "Android sent no picture." = "Android tidak mengirim gambar.";
 "“%@” is damaged or not an app archive." = "“%@” rusak atau bukan arsip aplikasi.";
 "This archive has no app for this device." = "Arsip ini tidak berisi aplikasi untuk gawai ini.";
 "“%@” is not a Gawport backup." = "“%@” bukan cadangan Gawport.";
-"This backup refers to files outside of it, so it was not restored." = "Cadangan ini menunjuk ke file di luar dirinya, jadi tidak dipulihkan.";
+"This backup refers to files outside of it, so it was not restored." = "Cadangan ini merujuk ke file di luar cadangan, jadi tidak dipulihkan.";
 "The archive could not be read." = "Arsip tidak bisa dibaca.";
 "Stop %@ first: a disk that is in use cannot be copied safely." = "Matikan %@ dulu: disk yang sedang dipakai tidak bisa disalin dengan aman.";
 "Stop %@ before changing hardware settings." = "Matikan %@ sebelum mengubah hardware.";
@@ -424,10 +437,10 @@
 "The Android image %@ is not installed." = "Image Android %@ belum terpasang.";
 "%@ has the Play Store, and Google keeps such versions of Android locked. For root access, create a device without it." = "%@ memakai Play Store, dan Google mengunci versi Android seperti itu. Untuk akses root, buat gawai tanpa Play Store.";
 "Android did not change the root access." = "Akses root di Android tidak berubah.";
-"A proxy looks like 192.168.1.10:8080, not “%@”." = "Proxy ditulis seperti 192.168.1.10:8080, bukan “%@”.";
+"Enter a proxy like 192.168.1.10:8080." = "Tulis proxy seperti 192.168.1.10:8080.";
 "Latitude runs from -90 to 90 and longitude from -180 to 180." = "Lintang antara -90 dan 90, bujur antara -180 dan 180.";
-"A place looks like -6.2088, 106.8456, not “%@”." = "Tempat ditulis seperti -6.2088, 106.8456, bukan “%@”.";
-"A battery holds 0 to 100 percent." = "Isi baterai antara 0 dan 100 persen.";
+"Enter coordinates like -6.2088, 106.8456." = "Tulis koordinat seperti -6.2088, 106.8456.";
+"A battery holds 0 to 100 percent." = "Level baterai antara 0 dan 100 persen.";
 "%@ has no snapshot named %@." = "%@ tidak punya snapshot bernama %@.";
 "Snapshot %@ was saved with other hardware settings. Restore them to use it." = "Snapshot %@ disimpan dengan hardware lain. Kembalikan setelannya untuk memakainya.";
 "Gawport keeps the state of the last stop under the name %@. Choose another name." = "Gawport menyimpan keadaan terakhir gawai dengan nama %@. Pilih nama lain.";
@@ -437,7 +450,7 @@
 "Name cannot be empty" = "Nama tidak boleh kosong";
 "The Android Emulator is not installed." = "Android Emulator belum terpasang.";
 "The chosen Android Emulator is gone: %@. Choose another one in Settings." = "Android Emulator yang dipilih sudah tidak ada: %@. Pilih yang lain di Pengaturan.";
-"Android Emulator %@ is too old: it can crash while it shows a device. Gawport needs %@ or later." = "Android Emulator %@ sudah terlalu lama: bisa crash saat menampilkan gawai. Gawport perlu versi %@ atau yang lebih baru.";
+"Android Emulator %@ is too old: it can crash while it shows a device. Gawport needs %@ or later. Choose another one in Settings." = "Android Emulator %@ sudah terlalu lama: bisa crash saat menampilkan gawai. Gawport perlu versi %@ atau yang lebih baru. Pilih yang lain di Pengaturan.";
 "Unexpected answer: %@" = "Jawaban tidak dikenal: %@";
 "%@ needs a whole number, not “%@”." = "%@ harus bilangan bulat, bukan “%@”.";
 "Cores must be between %lld and %lld." = "Core harus antara %lld dan %lld.";
@@ -446,7 +459,7 @@
 "Height must be between %lld and %lld." = "Tinggi harus antara %lld dan %lld.";
 "DPI must be between %lld and %lld." = "DPI harus antara %lld dan %lld.";
 "Refresh rate must be 60, 90 or 120." = "Refresh rate harus 60, 90, atau 120.";
-"The storage of the device is not ready yet. Try again in a moment." = "Penyimpanan gawai belum siap. Coba lagi sebentar lagi.";
+"The storage of the device is not ready yet. Try again in a moment." = "Penyimpanan gawai belum siap. Tunggu sebentar, lalu coba lagi.";
 "“%@” is gone. Put it back, or switch the shared folder off and on." = "“%@” hilang. Kembalikan, atau matikan lalu nyalakan lagi folder bersama.";
 "Could not read the shared folder on the device: %@" = "Folder bersama di gawai tidak bisa dibaca: %@";
 
@@ -455,15 +468,16 @@
 "Gawport runs Android phones and tablets in windows, each with its own apps, games and accounts." = "Gawport menjalankan ponsel dan tablet Android di dalam jendela. Masing-masing punya aplikasi, game, dan akun sendiri.";
 "Gawport needs files from Google" = "Gawport perlu file dari Google";
 "Your devices are safe. They start again once these files are here." = "Gawai Anda aman. Semuanya bisa dinyalakan lagi setelah file ini ada.";
-"Asking Google what to download…" = "Menanyakan ke Google apa yang perlu diunduh…";
+"Checking what to download…" = "Memeriksa apa saja yang perlu diunduh…";
 "Android comes straight from Google, under Google's terms." = "Android diunduh langsung dari Google, dengan ketentuan Google.";
 "Read Google's Terms" = "Baca Ketentuan Google (bahasa Inggris)";
 "Google's Terms" = "Ketentuan Google";
 "I have read Google's terms and accept them" = "Saya sudah membaca dan menyetujui ketentuan Google";
 "Download" = "Unduh";
-"%@ to download, %@ of free space needed" = "Unduhan %@, perlu ruang kosong %@";
+"%@ to download, about %@ of free space needed" = "Unduhan %@, perlu ruang kosong sekitar %@";
 "They are kept in Gawport's own folder, apart from Android Studio." = "Disimpan di folder milik Gawport, terpisah dari Android Studio.";
 "Downloading Android" = "Mengunduh Android";
+"Unpacking Android" = "Mengekstrak Android";
 "%@ of %@" = "%@ dari %@";
 "Downloading from Google" = "Mengunduh dari Google";
 "Less than a minute left" = "Kurang dari semenit lagi";
@@ -472,18 +486,18 @@
 "About %lld hours left" = "Sekitar %lld jam lagi";
 "Waiting for the internet. The download then goes on by itself." = "Menunggu internet. Begitu tersambung, unduhan lanjut sendiri.";
 "Checking what has arrived" = "Memeriksa hasil unduhan";
-"Unpacking. This can take a few minutes." = "Membuka arsip. Ini bisa makan waktu beberapa menit.";
+"Unpacking. This can take a few minutes." = "Mengekstrak file. Bisa memakan waktu beberapa menit.";
 "Checking" = "Memeriksa";
-"Unpacking" = "Membuka arsip";
+"Unpacking" = "Mengekstrak";
 "Installed" = "Terpasang";
 "Android is ready" = "Android sudah siap";
 "Your first device" = "Gawai pertama Anda";
 "It starts by itself when the download is done." = "Gawai ini menyala sendiri begitu unduhan selesai.";
 "No internet connection" = "Tidak ada sambungan internet";
-"Gawport gets Android from Google. Connect this Mac to the internet, then try again. What has already arrived is kept." = "Gawport mengambil Android dari Google. Sambungkan Mac ini ke internet, lalu coba lagi. Yang sudah terunduh tidak hilang.";
+"Gawport gets Android from Google. Connect this Mac to the internet, then try again. While Gawport stays open, the download goes on where it stopped." = "Gawport mengambil Android dari Google. Sambungkan Mac ini ke internet, lalu coba lagi. Selama Gawport tidak ditutup, unduhan dilanjutkan dari bagian terakhir.";
 "Not enough free space" = "Ruang kosong tidak cukup";
-"Android needs %@ while it is unpacked, and this Mac has %@. Make some room, then try again." = "Android perlu %@ saat arsipnya dibuka, sedangkan Mac ini punya %@. Kosongkan sebagian, lalu coba lagi.";
-"The download stopped" = "Unduhan berhenti";
+"Android needs about %@ while it is unpacked, and this Mac has %@. Make some room, then try again." = "Android perlu ruang kosong sekitar %@, sedangkan Mac ini hanya punya %@. Hapus beberapa file, lalu coba lagi.";
+"The download stopped" = "Unduhan terhenti";
 "Download from Google" = "Unduh dari Google";
 "Android %@ with the Play Store" = "Android %@ dengan Play Store";
 "Android %@ without the Play Store, with root" = "Android %@ tanpa Play Store, dengan root";
@@ -491,9 +505,9 @@
 "Download Tested Version…" = "Unduh Versi yang Sudah Diuji…";
 "Gawport was not tested with Android Emulator %@. It may not work." = "Gawport belum diuji dengan Android Emulator %@. Mungkin tidak jalan.";
 "Download Latest…" = "Unduh Versi Terbaru…";
-"Looking at what Google offers…" = "Melihat yang ditawarkan Google…";
+"Checking which versions there are…" = "Memeriksa versi yang tersedia…";
 "Google's download server did not answer. Try again later." = "Server unduhan Google tidak menjawab. Coba lagi nanti.";
 "%@ needs %@ of free space." = "%@ perlu ruang kosong %@.";
 "%@ arrived damaged. Try again." = "%@ rusak saat diunduh. Coba lagi.";
-"%@ could not be unpacked: %@" = "%@ tidak bisa dibuka: %@";
+"%@ could not be unpacked: %@" = "%@ tidak bisa diekstrak: %@";
 "Stop all devices first, then update." = "Matikan semua gawai dulu, lalu perbarui.";

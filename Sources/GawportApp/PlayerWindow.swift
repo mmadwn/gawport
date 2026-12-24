@@ -20,6 +20,10 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     private var watcher: GuestWatcher?
     private var stream: PixelSize?
     private var isRefused = false
+    /// The last picture there was, read once it is needed.
+    private var lastPicture: NSImage?
+    /// What the buttons do that show when there is no picture.
+    var actions = DeviceActions() { didSet { surface.cover.rootView.actions = actions } }
     /// Looks once a second how things are.
     private(set) var timer: Timer?
     private var ticks = 0
@@ -59,6 +63,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         shapeWindow()
         window.center()
 
+        (surface.cover.rootView.name, surface.cover.rootView.panel) = (instance.name, instance.panel)
         surface.onToggleFullscreen = { [weak self] in self?.toggleFullscreen() }
         surface.onResize = { [weak self] in self?.matchStreamToWindow() }
         surface.onPaste = { [weak self] in self?.paste() }
@@ -88,7 +93,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     /// Waits for the engine and connects. It publishes its access token only
     /// once gRPC is up, and it may be stopped and booted while the window is open.
     private func connect() {
-        surface.showMessage(tr("Waiting for \(instance.name) to start…"))
+        surface.show(.waiting(0))
         let instance = instance
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             var access: Engine.GrpcAccess?
@@ -107,6 +112,8 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         self.link = link
         stream = nil
         isRefused = false
+        // The next one is another one.
+        lastPicture = nil
         link.onDisconnect = { [weak self] in self?.detach() }
         link.onStreamFailure = { [weak self] in self?.refuse($0) }
         link.watchClipboard { [weak self] text in
@@ -122,11 +129,13 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         refreshDisplay()
     }
 
-    /// The engine runs, but will not send a picture.
+    /// The engine runs, but will not send a picture. Its own words are for the log.
     func refuse(_ reason: String) {
         isRefused = true
-        surface.showMessage(tr("No picture from \(instance.name)"), reason)
+        surface.show(.refused, picture: lastPicture)
         showStatus()
+        let instance = instance
+        guestQueue.async { Engine.note("no picture for the window: \(reason)", in: instance) }
     }
 
     private func detach() {
@@ -255,30 +264,38 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         if surface.renderer.hasFrame, let stream {
             return chrome.show(.running, detail: "\(stream) · " + (fps > 0 ? "\(fps) fps" : tr("idle")))
         }
-        if isRefused { return chrome.show(.failed, detail: tr("No picture from \(instance.name)")) }
-        let instance = instance
+        if isRefused { return chrome.show(.failed, detail: tr("Cannot show \(instance.name)'s screen")) }
+        let instance = instance, needsPicture = lastPicture == nil
         Task {
             guard let now = try? await offMain({
-                AppModel.Live(isRunning: Engine.refresh(instance).isRunning, life: LifecycleStore.shared.snapshot(instance.avdName))
+                AppModel.Live(isRunning: Engine.refresh(instance).isRunning, life: LifecycleStore.shared.snapshot(instance.avdName),
+                              picture: needsPicture ? LastPicture.load(instance).flatMap(ScreenPicture.init) : nil)
             }), timer?.isValid == true, !surface.renderer.hasFrame, !isRefused else { return }
             show(now)
         }
     }
 
     func show(_ now: AppModel.Live) {
-        let hadFailed = chrome.status.state == .failed
-        switch PortState(now) {
-        case .stopped: chrome.show(.stopped, detail: tr("Stopped"))
+        if let picture = now.picture { lastPicture = picture.image }
+        let port = PortState(now)
+        switch port {
+        case .stopped:
+            chrome.show(.stopped, detail: tr("Stopped"))
+            surface.show(.stopped, picture: lastPicture)
         // Android is up, and its picture is all that is missing.
-        case .running: chrome.show(.filling(1), detail: tr("Starting"))
-        case .filling(let part): chrome.show(.filling(part), detail: tr("Starting"))
+        case .running:
+            chrome.show(.filling(1), detail: tr("Starting"))
+            surface.show(.waiting(1))
+        case .filling(let part):
+            chrome.show(port, detail: tr("Starting"))
+            surface.show(.waiting(part))
+        case .asking:
+            chrome.show(port, detail: tr("Needs your permission"))
+            surface.show(.waiting(1))
         case .failed:
-            guard !hadFailed else { return }
-            chrome.show(.failed, detail: tr("Failed"))
-            return surface.showMessage(tr("Could not start \(instance.name)"), now.life.failure?.reason)
+            chrome.show(.failed, detail: tr("Could not start"))
+            surface.show(.failed(now.life.failure ?? LaunchFailure(kind: .unknown, message: ""), isRunning: now.isRunning), picture: lastPicture)
         }
-        // It was started again.
-        if hadFailed { surface.showMessage(tr("Waiting for \(instance.name) to start…")) }
     }
 
     // MARK: Clipboard
@@ -296,6 +313,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         chrome.onDone = { [weak self] in self?.toggleControlsEditor() }
         chrome.addMenu = { [weak self] in self?.addMenu() ?? NSMenu() }
         chrome.fileMenu = { [weak self] in self?.fileMenu() ?? NSMenu() }
+        chrome.controlsMenu = { [weak self] in self?.controlsMenu() ?? NSMenu() }
         chrome.moreItems = { [weak self] menu in
             guard let self else { return }
             menu.addItem(.separator())
@@ -363,7 +381,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
             // Where the keys go stays as it was, but a game's first controls are meant to be used.
             let isFirst = surface.input.keymap.controls.isEmpty && !edited.controls.isEmpty
             change { $0 = edited; $0.isOn = isFirst || edited.isOn }
-            if isFirst { view.say(tr("Keys now play. To type, switch them in the bar.")) }
+            if isFirst { view.say(tr("Your keys now control the game. To type, choose Type in the bar.")) }
         } else {
             surface.editControls()
             controlsSeen = surface.draft?.$keymap.sink { [weak self] in self?.chrome.hasControls = !$0.controls.isEmpty }
@@ -392,7 +410,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
 
     func controlsMenu() -> NSMenu {
         let menu = NSMenu()
-        menu.add(tr("Edit Controls…")) { [weak self] in self?.toggleControlsEditor() }
+        menu.add(tr("Edit Game Controls")) { [weak self] in self?.toggleControlsEditor() }
         menu.items.last?.keyEquivalent = "k"
         if !surface.input.keymap.controls.isEmpty {
             menu.add(tr("Show Keys on the Game"), isOn: surface.input.keymap.showsKeys) { [weak self] in

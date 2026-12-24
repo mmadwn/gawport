@@ -19,7 +19,8 @@ struct InstanceActions: View {
         if state.isRunning {
             Button("Open") { model.openPlayer(instance) }.keyboardShortcut("o")
             Button("Stop") { model.stop(instance) }.disabled(isBusy)
-            Button("Force Stop…") { model.confirmation = .forceStop(instance) }.disabled(isBusy)
+            // Also for a stop that takes too long.
+            Button("Force Stop…") { model.confirmation = .forceStop(instance) }.disabled(isBusy && model.operations[instance.id]?.kind != .stop)
         } else {
             Button("Start") { model.start(instance) }.keyboardShortcut("o").disabled(isBusy)
             Button("Start Fresh") { model.start(instance, cold: true) }.disabled(isBusy)
@@ -42,6 +43,7 @@ struct InstanceActions: View {
         }
         // The engine's console deletes them, because they also live in its disks.
         .disabled(!isReady || snapshots.isEmpty)
+        Button("Use Gawport's Wallpaper") { model.useWallpaper(on: instance) }.disabled(!isReady)
         Button("Free Up Memory and Storage") { model.freeUp(instance) }.disabled(!isReady)
         Divider()
         Button("Hardware…") { model.sheet = .hardware(instance) }.keyboardShortcut("i").disabled(!isStopped)

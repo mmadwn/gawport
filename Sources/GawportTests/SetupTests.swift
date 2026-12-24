@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 @testable import GawportApp
-import GawportCore
+@testable import GawportCore
 
 func testSdkIndex() {
     func package(_ path: String, channel: Int = 0, file: String = "a.zip", hosts: String = "") -> String {
@@ -59,6 +59,7 @@ func testUnpackingGoogleArchives() {
     try? Data(base64Encoded: packed, options: .ignoreUnknownCharacters)?.write(to: archive)
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     do { try SdkInstaller.unpack(archive, into: folder) } catch { expect(false, "it unpacks: \(error.localizedDescription)") }
+    expect(SdkInstaller.contentSize(of: archive) == 3016, "the size of what is in it is known before: \(SdkInstaller.contentSize(of: archive))")
     func size(_ name: String) -> Int? { (try? Data(contentsOf: folder.appendingPathComponent("arm64-v8a/" + name)))?.count }
     expect(size("build.prop") == 9 && size("system.img") == 3000 && size("vendor.img") == 7, "with every file whole")
     let bad = box.file("bad.zip", "no archive")
@@ -166,11 +167,19 @@ func testSetupFailures() async {
     guard let offer = Offer(.none) else { return }
     let package = offer.package, setup = Setup(showing: .ready, packages: [package])
     setup.report(package, .downloading(package.bytes / 2))
-    expect(abs(setup.progress - 0.5) < 0.01, "half of the bytes fill half of the port: \(setup.progress)")
+    let half = setup.progress
+    expect(half > 0.3 && half < 0.5 && !setup.isUnpacking, "half of the bytes are not half of the way, because they still have to be unpacked: \(half)")
     setup.report(package, .waiting(package.bytes / 2))
-    expect(abs(setup.progress - 0.5) < 0.01 && setup.secondsLeft == nil, "waiting takes nothing back and promises nothing")
+    expect(setup.progress == half && setup.secondsLeft == nil, "waiting takes nothing back and promises nothing")
+    let way = [SdkInstaller.Step.checking, .unpacking(0.2), .unpacking(0.8), .unpacking(1)].map { step in
+        setup.report(package, step)
+        return setup.progress
+    }
+    expect(way[0] > half && way[0] < 0.9 && zip(way, way.dropFirst()).allSatisfy { $0 < $1 } && setup.isUnpacking, "unpacking fills the rest: \(way)")
     await run(setup)
     expect(setup.phase == .done && setup.progress == 1 && offer.hasArrived, "at the end it is full: \(setup.phase) \(setup.progress)")
+    setup.late(package, .unpacking(0.9))
+    expect(setup.phase == .done, "a report that comes late does not start it again: \(setup.phase)")
 }
 
 @MainActor

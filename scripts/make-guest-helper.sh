@@ -15,4 +15,6 @@ trap 'rm -r "$OUT"' EXIT
 "$JAVA/bin/javac" -Xlint:-options -source 11 -target 11 -g:none -classpath "$JAR" -d "$OUT" tools/guest-helper/Helper.java
 JAVA_HOME="$JAVA" "$TOOLS/d8" --release --lib "$JAR" --min-api 28 --output "$OUT" "$OUT"/*.class
 cp "$OUT/classes.dex" Resources/guest-helper.dex
+# For check.sh, which has no Android SDK to see whether the two still belong together.
+shasum -a 256 tools/guest-helper/Helper.java > Resources/guest-helper.sha256
 echo "built Resources/guest-helper.dex ($(stat -f %z Resources/guest-helper.dex) bytes)"

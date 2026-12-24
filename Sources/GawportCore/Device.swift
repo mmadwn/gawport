@@ -144,7 +144,7 @@ extension Actions {
         let parts = text.trimmingCharacters(in: .whitespaces).split(separator: ":", omittingEmptySubsequences: false)
         guard parts.count == 2, let port = Int(parts[1]), (1...65535).contains(port),
               parts[0].range(of: "^[A-Za-z0-9.-]+$", options: .regularExpression) != nil else {
-            throw GawportError.failed(tr("A proxy looks like 192.168.1.10:8080, not “\(text)”."))
+            throw GawportError.failed(tr("Enter a proxy like 192.168.1.10:8080."))
         }
         return "\(["localhost", "127.0.0.1"].contains(parts[0]) ? "10.0.2.2" : String(parts[0])):\(port)"
     }
@@ -174,7 +174,7 @@ public struct Coordinate: Equatable, Sendable {
     public init(_ text: String) throws {
         let numbers = text.split { $0 == "," || $0.isWhitespace }.map { Double($0) }
         guard numbers.count == 2, let latitude = numbers[0], let longitude = numbers[1] else {
-            throw GawportError.failed(tr("A place looks like -6.2088, 106.8456, not “\(text)”."))
+            throw GawportError.failed(tr("Enter coordinates like -6.2088, 106.8456."))
         }
         try self.init(latitude: latitude, longitude: longitude)
     }

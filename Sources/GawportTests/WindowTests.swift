@@ -77,19 +77,63 @@ private func wait(until isDone: () -> Bool) async {
     for _ in 0..<200 where !isDone() { await pause(0.05) }
 }
 
-/// The text can wrap since it also explains failures. Such a text can be
-/// selected too, and a click on it took the keyboard from the game for good.
+/// A text that explains a failure could be selected, and a click on it took the keyboard from the game for good.
 @MainActor
-func testWaitingTextLeavesTheKeyboard() {
+func testTheCoverLeavesTheKeyboard() {
     let player = Player(1), surface = player.surface
     player.view.layoutSubtreeIfNeeded()
-    let text = player.view.hitTest(NSPoint(x: surface.frame.midX, y: surface.frame.midY)) as? NSTextField
-    expect(text?.stringValue.contains("Player 1") == true, "the waiting text is in the middle")
-    expect(text?.isSelectable == false, "a click on it leaves the keyboard with the game")
-    for look in [NSAppearance.Name.aqua, .darkAqua] {
-        let ratio = contrast(text?.textColor ?? .black, surface.cover.fillColor, look)
-        expect(ratio >= 4.5, "the waiting text is readable in \(look.rawValue): \(ratio)")
+    let middle = player.view.hitTest(NSPoint(x: surface.frame.midX, y: surface.frame.midY))
+    expect(!surface.cover.isHidden && surface.cover.rootView.content == .waiting(0), "without a picture the window waits for one: \(surface.cover.rootView.content)")
+    expect(middle === surface.cover && middle?.acceptsFirstResponder == false, "a click on it leaves the keyboard with the game: \(String(describing: middle))")
+    // White words on the brightest picture there can be, as dark as it is made.
+    let brightness = ScreenLight.off.look.brightness
+    expect(contrast(.white, NSColor(srgbRed: brightness, green: brightness, blue: brightness, alpha: 1), .darkAqua) >= 4.5, "and it can be read on any last picture")
+    player.controller.close()
+}
+
+/// The window was a blank page with "try again" on it, and no button to do that.
+@MainActor
+func testTheCoverHasAWayOut() {
+    var done: [String] = []
+    let actions = DeviceActions(start: { done.append($0 ? "fresh" : "again") }, stop: { done.append("stop") }, showLog: { done.append("log") })
+    func press(_ content: PlayerCover.Content, _ names: [String]) -> [String] {
+        done = []
+        let found = spoken(PlayerCover(name: "Racing", content: content, actions: actions), CGSize(width: 700, height: 320), pressing: names)
+        expect(names.allSatisfy { name in found.contains("Button: \(name)") }, "\(content) has \(names): \(found)")
+        return done
     }
+    let quit = LaunchFailure(kind: .engineExited, message: "dyld: Library not loaded")
+    expect(press(.failed(quit, isRunning: false), ["Try Again", "Start Fresh", "Show Log"]) == ["again", "fresh", "log"], "a failed start can be tried again there: \(done)")
+    expect(press(.refused, ["Stop", "Show Log"]) == ["stop", "log"], "a device without a picture can be stopped: \(done)")
+    expect(press(.stopped, ["Start"]) == ["again"], "a stopped one can be started: \(done)")
+
+    // The engine's own words are for the log.
+    let player = Player(1), log = GawportPaths.logFile("gawport_1")
+    try? GawportPaths.ensure()
+    try? "INFO         | Started\n".write(to: log, atomically: true, encoding: .utf8)
+    player.controller.refuse("Failed to open shared memory region: permission denied")
+    expect(player.surface.cover.rootView.content == .refused && player.chrome.status.state == .failed, "a refused picture is told in our words")
+    expect(wait { (try? String(contentsOf: log, encoding: .utf8))?.contains("permission denied") == true }, "and the reason is in the log")
+    player.controller.close()
+}
+
+/// It shows the way of a start, and what was there before a stop.
+@MainActor
+func testTheCoverFollowsTheDevice() {
+    let player = Player(1), cover = { player.surface.cover.rootView }
+    let picture = ScreenPicture(NSBitmapImageRep(cgImage: Wallpaper.image(width: 72, height: 160)).representation(using: .png, properties: [:])!)
+    func show(_ phase: InstancePhase, isRunning: Bool, _ milestones: BootMilestones = BootMilestones(), _ failure: LaunchFailure? = nil) {
+        player.controller.show(.init(isRunning: isRunning, life: LifecycleSnapshot(avd: "", phase: phase, milestones: milestones, failure: failure), picture: picture))
+    }
+    show(.booting, isRunning: true, BootMilestones(spawnedAt: Date(), grpcReadyAt: Date(), adbReadyAt: Date()))
+    expect(cover().content == .waiting(0.6) && player.chrome.status.state == .filling(0.6), "the screen wakes up with the port: \(cover().content)")
+    show(.stopped, isRunning: false)
+    expect(cover().content == .stopped && cover().picture === picture?.image, "a stopped device shows its last picture")
+    let failure = LaunchFailure(kind: .bootTimeout, message: "")
+    show(.failed, isRunning: true, BootMilestones(), failure)
+    expect(cover().content == .failed(failure, isRunning: true), "a failed start says so")
+    show(.failed, isRunning: true, BootMilestones(), LaunchFailure(kind: .adbUnavailable, message: ""))
+    expect(cover().content == .waiting(1) && player.chrome.status.state == .asking, "a question on its screen is no failure")
     player.controller.close()
 }
 
@@ -139,6 +183,10 @@ func testPlayerControls() async {
         let shown = player.shown, state = "at \(width), recording \(seconds ?? 0)"
         let names = Set(shown.compactMap { $0.accessibilityLabel() } + player.chrome.moreMenu().items.map(\.title))
         let missing = PlayerControl.allCases.map(\.label).filter { !names.contains($0) && !($0 == "Record Screen" && names.contains("Stop Recording")) }
+        let isUpright = player.surface.geometry.upright.height > player.surface.geometry.upright.width
+        expect(isUpright && !shown.contains { ["Rotate", "Game Controls"].contains($0.accessibilityLabel()) }, "an upright window keeps rotating and editing in its menu \(state)")
+        let controls = player.chrome.moreMenu().items.first { $0.title == "Game Controls" }?.submenu
+        expect(controls?.items.contains { $0.title == "Edit Game Controls" } == true, "where one more step leads to the editor \(state)")
         expect(missing.isEmpty, "every control can be reached \(state), missing: \(missing)")
         expect(shown.contains { $0.toolTip == "More controls" } && shown.contains(player.chrome.keys), "so can the menu and the keys \(state)")
         expect(player.chrome.bounds.contains(player.chrome.status.frame), "the port is seen \(state)")
@@ -240,6 +288,8 @@ func testBarInFullScreen() async {
     player.window.setContentSize(NSSize(width: 1200, height: 750))
     view.layoutSubtreeIfNeeded()
     expect(player.surface.frame == view.bounds && player.chrome.frame.minY == 0, "the bar lies over the picture")
+    player.window.appearance = NSAppearance(named: .aqua)
+    expect(player.chrome.effectiveAppearance.name == .darkAqua, "and is dark there in light mode too: \(player.chrome.effectiveAppearance.name.rawValue)")
     await pause(2)
     expect(!player.chrome.isHidden, "it stays while there is no picture")
     player.controller.timer?.invalidate()
@@ -259,6 +309,7 @@ func testBarInFullScreen() async {
     player.controller.windowDidExitFullScreen(note)
     await pause(2)
     expect(!player.chrome.isHidden && player.chrome.alphaValue == 1, "in a window it is always there")
+    expect(player.chrome.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua, "and looks like the window")
     player.controller.close()
 }
 
@@ -303,7 +354,7 @@ func testKeysPlayOrType() {
     controller.toggleControlsEditor()
     expect(player.showsPlay && player.surface.keysPlay, "the first controls make the keys play")
     func texts(in view: NSView) -> [String] { ((view as? NSTextField).map { [$0.stringValue] } ?? []) + view.subviews.flatMap(texts) }
-    expect(texts(in: player.view).contains { $0.hasPrefix("Keys now play") }, "and it is said: \(texts(in: player.view))")
+    expect(texts(in: player.view).contains { $0.hasPrefix("Your keys now control the game") }, "and it is said: \(texts(in: player.view))")
 
     player.click(play: false)
     expect(!player.surface.keysPlay && !Keymap.load(app: nil, avd: "gawport_1").isOn, "a click makes them type, and that is kept")

@@ -67,6 +67,12 @@ enum PlayerControl: Int, CaseIterable {
         }
     }
 
+    @MainActor
+    func image(_ label: String) -> NSImage? {
+        self == .gameControls ? .pencilOnKeycap : NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+    }
+
+    /// `gameControls` has a drawing of its own.
     var symbol: String {
         switch self {
         case .back: return "arrow.left"
@@ -88,6 +94,30 @@ enum PlayerControl: Int, CaseIterable {
     static let onlyInMenu: Set<PlayerControl> = [.volumeUp, .volumeDown, .power, .shake]
     /// What gives way to a narrow window, first to last.
     static let givesWay: [PlayerControl] = [.rotate, .screenshot, .record, .gameControls, .fullscreen]
+    /// In the menu of an upright window, even where they would fit: eight symbols in a row are too many to tell apart.
+    static let notUpright: [PlayerControl] = [.rotate, .gameControls]
+}
+
+private extension NSImage {
+    /// Editing what the keys do. The system's cross of arrows looked too much like the game controller beside it.
+    static let pencilOnKeycap: NSImage = {
+        let image = NSImage(size: CGSize(width: 19, height: 17), flipped: false) { _ in
+            NSColor.black.set()
+            let cap = NSBezierPath(roundedRect: CGRect(x: 1.25, y: 1.75, width: 13.5, height: 13.5), xRadius: 3.5, yRadius: 3.5)
+            cap.lineWidth = 1.3
+            cap.stroke()
+            guard let pencil = NSImage(systemSymbolName: "pencil", accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 12, weight: .bold)) else { return true }
+            let place = CGRect(x: 18.5 - pencil.size.width, y: 0.5, width: pencil.size.width, height: pencil.size.height)
+            // Air around the pencil, so that both stay apart at this size.
+            for (x, y) in [(-1.4, 0.0), (1.4, 0), (0, -1.4), (0, 1.4), (-1, -1), (1, 1), (-1, 1), (1, -1)] {
+                pencil.draw(in: place.offsetBy(dx: x, dy: y), from: .zero, operation: .destinationOut, fraction: 1)
+            }
+            pencil.draw(in: place)
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }()
 }
 
 /// The bar under the picture, in which the device is docked: how the device is doing, the phone's
@@ -99,7 +129,7 @@ final class PlayerChrome: NSVisualEffectView {
     var onKeys: ((Bool) -> Void)?
     var onDone: (() -> Void)?
     /// What is in the menus.
-    var addMenu: () -> NSMenu = { NSMenu() }, fileMenu: () -> NSMenu = { NSMenu() }
+    var addMenu: () -> NSMenu = { NSMenu() }, fileMenu: () -> NSMenu = { NSMenu() }, controlsMenu: () -> NSMenu = { NSMenu() }
     var moreItems: (NSMenu) -> Void = { _ in }
     /// A menu of the bar is open.
     private(set) var isMenuOpen = false
@@ -120,6 +150,7 @@ final class PlayerChrome: NSVisualEffectView {
 
         let buttons = PlayerControl.allCases.filter { !PlayerControl.onlyInMenu.contains($0) }.map { control in
             let button = ChromeButton(symbol: control.symbol, label: control.label)
+            button.image = control.image(control.label)
             button.tag = control.rawValue
             (button.target, button.action) = (self, #selector(controlTapped))
             self.buttons[control] = button
@@ -145,6 +176,7 @@ final class PlayerChrome: NSVisualEffectView {
         let done = NSButton(title: tr("Done"), target: self, action: #selector(finish))
         done.keyEquivalent = "\r"
         done.bezelColor = .action
+        if #available(macOS 26, *) { [add, file, done].forEach { $0.borderShape = .capsule } }
         hint.font = .preferredFont(forTextStyle: .callout)
 
         // Side by side without gaps, so that the pointer never falls between two of them.
@@ -211,6 +243,7 @@ final class PlayerChrome: NSVisualEffectView {
             return
         }
         buttons.values.forEach { $0.isHidden = false }
+        if isUpright { PlayerControl.notUpright.forEach { buttons[$0]?.isHidden = true } }
         nameKeys(true)
         if !fits() { nameKeys(false) }
         for control in PlayerControl.givesWay where !fits() { buttons[control]?.isHidden = true }
@@ -219,6 +252,9 @@ final class PlayerChrome: NSVisualEffectView {
     private func nameKeys(_ isNamed: Bool) {
         for (i, name) in [tr("Type"), tr("Play")].enumerated() { keys.setLabel(isNamed ? name : "", forSegment: i) }
     }
+
+    /// The picture is higher than it is wide.
+    var isUpright = false { didSet { if isUpright != oldValue { fit() } } }
 
     // MARK: What it shows
 
@@ -236,8 +272,8 @@ final class PlayerChrome: NSVisualEffectView {
 
     func setKeys(play: Bool) {
         keys.selectedSegment = play ? 1 : 0
-        // Teal while they play, and no colour while they do what keys always do.
-        keys.selectedSegmentBezelColor = play ? .action : .tertiaryLabelColor
+        // Teal while they play, and a plain segment while they do what keys always do.
+        keys.selectedSegmentBezelColor = play ? .action : .chosen
     }
 
     func setFullscreen(_ isOn: Bool) {
@@ -272,7 +308,9 @@ final class PlayerChrome: NSVisualEffectView {
             if menu.numberOfItems > 0, !controls.isEmpty { menu.addItem(.separator()) }
             for control in controls {
                 menu.add(title(of: control)) { [weak self] in self?.onControl?(control) }
-                menu.items.last?.image = buttons[control]?.image ?? NSImage(systemSymbolName: control.symbol, accessibilityDescription: nil)
+                menu.items.last?.image = buttons[control]?.image ?? control.image(control.label)
+                // Its button opens a menu, so here it is one.
+                if control == .gameControls { menu.items.last?.submenu = controlsMenu() }
             }
         }
         add(PlayerControl.allCases.filter { buttons[$0]?.isHidden == true })

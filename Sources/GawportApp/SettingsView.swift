@@ -64,12 +64,14 @@ struct SettingsView: View {
                     } else if let current, current.isUntested {
                         warning(tr("Gawport was not tested with this version. If something does not work, go back to \(EngineBinary.testedVersion)."))
                     }
-                    FormNote(tr("Google's program that your devices run on. A change counts from the next start of a device."))
+                    FormNote(tr("Google's program that your devices run on. Changes apply the next time a device starts."))
                 }
             }
             if let failure { Text(failure).foregroundStyle(.alarm) }
         }
+        .capsuleButtons()
         .formStyle(.grouped)
+        .toggleStyle(.brandSwitch)
         .frame(width: 520)
         .fixedSize(horizontal: false, vertical: true)
         .sheet(item: $download) { which in
@@ -84,7 +86,8 @@ struct SettingsView: View {
     }
 
     private func warning(_ text: String) -> some View {
-        Label(text, systemImage: "exclamationmark.triangle.fill").font(.callout).fixedSize(horizontal: false, vertical: true)
+        Label { Text(text) } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.alarm) }
+            .font(.callout).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
     }
 
     private func choose() {

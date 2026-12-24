@@ -40,7 +40,22 @@ final class Setup: ObservableObject {
     }
 
     var bytes: Int64 { packages.map(\.bytes).reduce(0, +) }
-    var progress: Double { bytes > 0 ? Double(arrived) / Double(bytes) : 0 }
+    /// How far everything is. A package counts as its bytes; the last quarter of that is unpacking it.
+    var progress: Double {
+        guard phase != .done else { return 1 }
+        guard bytes > 0 else { return 0 }
+        guard case .installing(let id, let step) = phase, let package = packages.first(where: { $0.id == id }) else { return Self.download * Double(arrived) / Double(bytes) }
+        let part: Int64, unpacked: Double
+        switch step {
+        case .downloading(let bytes), .waiting(let bytes): (part, unpacked) = (bytes, 0)
+        case .checking: (part, unpacked) = (package.bytes, 0)
+        case .unpacking(let done): (part, unpacked) = (package.bytes, done)
+        }
+        return (Double(arrived - part) + Self.download * Double(part) + (1 - Self.download) * Double(package.bytes) * unpacked) / Double(bytes)
+    }
+    private static let download = 0.75
+    /// Everything is on this Mac, and only has to be unpacked.
+    var isUnpacking: Bool { if case .installing = phase { arrived >= bytes } else { false } }
     var secondsLeft: Double? { pace.seconds(for: bytes - arrived) }
 
     /// One package of all that Google offers.
@@ -74,19 +89,21 @@ final class Setup: ObservableObject {
                     try await SdkInstaller.install(package) { step in Task { @MainActor [weak self] in self?.late(package, step) } }
                     finished.insert(package.id)
                 }
-                phase = .done
+                finish()
             } catch is CancellationError {
                 phase = .ready
             } catch { phase = .failed(Failure(error)) }
         }
     }
 
+    func finish() { phase = .done }
+
     func cancel() { work?.cancel() }
 
     func retry(_ only: Choice? = nil) { packages.isEmpty ? load(only) : install() }
 
     /// Reports take a moment to get here, and those of a package that is done are not news.
-    private func late(_ package: SdkPackage, _ step: SdkInstaller.Step) {
+    func late(_ package: SdkPackage, _ step: SdkInstaller.Step) {
         if case .installing(package.id, _) = phase { report(package, step) }
     }
 
@@ -139,7 +156,7 @@ struct Agreement: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Android comes straight from Google, under Google's terms.").fixedSize(horizontal: false, vertical: true)
                 Button("Read Google's Terms") { showsTerms = true }.textLink()
-                Toggle("I have read Google's terms and accept them", isOn: $isAccepted).padding(.top, 4)
+                Toggle("I have read Google's terms and accept them", isOn: $isAccepted).toggleStyle(.brandCheckbox).padding(.top, 4)
             }
             if let engine = setup.packages.first(where: \.isUntestedEngine) {
                 Label("Gawport was not tested with Android Emulator \(engine.version). It may not work.", systemImage: "exclamationmark.triangle.fill")
@@ -147,7 +164,7 @@ struct Agreement: View {
             }
             Button("Download") { setup.install() }.primaryAction().controlSize(.large).keyboardShortcut(.defaultAction).disabled(!isAccepted)
             HStack(spacing: 6) {
-                Text("\(size(setup.bytes)) to download, \(size(SdkInstaller.space(for: setup.packages))) of free space needed").foregroundStyle(.quiet).monospacedDigit()
+                Text("\(size(setup.bytes)) to download, about \(roughSize(SdkInstaller.space(for: setup.packages))) of free space needed").foregroundStyle(.quiet).monospacedDigit()
                 PackageDetails(setup: setup)
             }
         }
@@ -175,6 +192,7 @@ struct TextSheet: View {
             }
             .padding(16)
         }
+        .capsuleButtons()
         .frame(width: 620, height: 520)
     }
 }
@@ -214,7 +232,7 @@ struct PackageList: View {
             switch step {
             case .downloading(let bytes), .waiting(let bytes): return tr("\(size(bytes)) of \(size(package.bytes))")
             case .checking: return tr("Checking")
-            case .unpacking: return tr("Unpacking")
+            case .unpacking(let part): return tr("Unpacking") + " · " + percentage(part)
             }
         }
         if case .installing = setup.phase, package.isInstalled() { return tr("Installed") }
@@ -228,16 +246,19 @@ struct DownloadStatus: View {
     let step: SdkInstaller.Step
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("\(size(setup.arrived)) of \(size(setup.bytes))").font(.largeNumber).fixedSize()
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    line.foregroundStyle(.quiet).monospacedDigit().fixedSize(horizontal: false, vertical: true)
-                    PackageDetails(setup: setup)
+        VStack(alignment: .leading, spacing: 4) {
+            Text(setup.isUnpacking ? tr("Unpacking Android") : tr("Downloading Android")).font(.headline)
+            HStack(alignment: .bottom, spacing: 16) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(setup.isUnpacking ? percentage(setup.progress) : tr("\(size(setup.arrived)) of \(size(setup.bytes))")).font(.largeNumber).fixedSize()
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        line.foregroundStyle(.quiet).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+                        PackageDetails(setup: setup)
+                    }
                 }
+                Spacer(minLength: 0)
+                Button("Cancel") { setup.cancel() }
             }
-            Spacer(minLength: 0)
-            Button("Cancel") { setup.cancel() }
         }
     }
 
@@ -262,8 +283,8 @@ extension Setup.Failure {
 
     var message: String {
         switch self {
-        case .offline: return tr("Gawport gets Android from Google. Connect this Mac to the internet, then try again. What has already arrived is kept.")
-        case .full(let needed, let free): return tr("Android needs \(size(needed)) while it is unpacked, and this Mac has \(size(free)). Make some room, then try again.")
+        case .offline: return tr("Gawport gets Android from Google. Connect this Mac to the internet, then try again. While Gawport stays open, the download goes on where it stopped.")
+        case .full(let needed, let free): return tr("Android needs about \(roughSize(needed)) while it is unpacked, and this Mac has \(size(free)). Make some room, then try again.")
         case .other(let reason): return reason
         }
     }
@@ -295,6 +316,7 @@ struct SetupView: View {
                 Button("Try Again") { setup.retry(only) }.primaryAction().keyboardShortcut(.defaultAction)
             }
         }
+        .capsuleButtons()
         .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear { if setup.phase == .loading { setup.load(only) } }
         .onChange(of: setup.phase) { if $0 == .done { done() } }
@@ -354,7 +376,7 @@ struct ImagesSection: View {
             }
             if let failure { Text(failure).foregroundStyle(.alarm) }
             Menu("Download Another…") {
-                if index == nil { Text("Looking at what Google offers…") }
+                if index == nil { Text("Checking which versions there are…") }
                 ForEach(offers) { offer in
                     Button(SystemImage(id: offer.id)?.title(among: known) ?? offer.title) { chosen = Download(id: offer.id) }
                 }

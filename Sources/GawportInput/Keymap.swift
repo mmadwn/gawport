@@ -156,6 +156,8 @@ public struct Keymap: Codable, Equatable, Sendable {
     /// How a key is called on screen.
     public static func displayName(_ key: String) -> String {
         let names = ["space": tr("Space"), "return": "↩", "tab": "⇥", "delete": "⌫", "esc": "Esc", "shift": "⇧",
+                     // Hardly more than a dot on a key cap.
+                     "`": tr("Backtick"), "'": tr("Apostrophe"), ",": tr("Comma"), ".": tr("Period"),
                      "ctrl": "⌃", "alt": "⌥", "up": "↑", "down": "↓", "left": "←", "right": "→",
                      "mouse.left": tr("Left Click"), "mouse.right": tr("Right Click"), "mouse.middle": tr("Middle Click"),
                      "mouse.back": tr("Mouse Back"), "mouse.forward": tr("Mouse Forward"),

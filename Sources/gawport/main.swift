@@ -37,6 +37,7 @@ gawport: Android devices on this Mac, from the command line
   gawport launch <name> <package>
   gawport uninstall <name> <package>
   gawport fps <name> <package> <rate>|auto
+  gawport wallpaper <name>        set Gawport's wallpaper
   gawport free <name>             close background apps, clear app caches
   gawport eco <name> on|off       let it run only on what the Mac has to spare
   gawport gps <name> <latitude> <longitude>
@@ -45,8 +46,8 @@ gawport: Android devices on this Mac, from the command line
   gawport airplane <name> on|off
   gawport proxy <name> <host:port>|off
   gawport root <name> on|off      only on devices without the Play Store
-  gawport camera <name> mac|test        counts from the next start
-  gawport microphone <name> on|off      counts from the next start
+  gawport camera <name> mac|test        applies the next time it starts
+  gawport microphone <name> on|off      applies the next time it starts
   gawport send <name> <file>...   copy files to Downloads on the device
   gawport sync <name>             sync the shared folder once
   gawport tap <name> <x> <y> [--times N] [--every MS]
@@ -177,7 +178,7 @@ func run(_ command: String, _ args: inout Arguments) async throws {
         for p in packages {
             print("downloading \(p.id)")
             try await SdkInstaller.install(p) { step in
-                if step == .unpacking { print("unpacking \(p.id)") }
+                if step == .unpacking(0) { print("unpacking \(p.id)") }
             }
         }
         print("ready")
@@ -249,7 +250,8 @@ func run(_ command: String, _ args: inout Arguments) async throws {
         try args.finish()
         let pid = try Engine.boot(instance, headless: !windowed, cold: cold, snapshot: snapshot, monitored: false)
         print("started \(instance.name): pid \(pid), \(instance.serial)")
-        guard wait else { return try spawnMonitor(of: instance, engine: pid) }
+        try spawnMonitor(of: instance, engine: pid)
+        guard wait else { return }
         Engine.runBootMonitor(instance, engine: pid)
         let life = LifecycleStore.shared.snapshot(instance.avdName)
         guard life.phase == .ready else { throw GawportError.failed(life.statusLine()) }
@@ -259,7 +261,13 @@ func run(_ command: String, _ args: inout Arguments) async throws {
         let instance = try args.instance(), text = try args.word("PID of the emulator")
         try args.finish()
         guard let pid = Int32(text) else { throw GawportError.failed("A PID is a number, not “\(text)”.") }
-        Engine.runBootMonitor(instance, engine: pid)
+        Engine.followBoot(instance, engine: pid)
+
+    case "wallpaper":
+        let instance = try args.instance()
+        try args.finish()
+        try Wallpaper.use(on: instance)
+        print("\(instance.name) has Gawport's wallpaper")
 
     case "stop":
         let instance = try args.instance()

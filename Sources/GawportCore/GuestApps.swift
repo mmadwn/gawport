@@ -22,6 +22,8 @@ public enum GuestApps {
         /// Differs as soon as an app or the language of the guest did.
         var state: String
         var apps: [GuestApp]
+        /// The engine in which the helper failed at this state. It would fail again until something changes.
+        var failedIn: Int32?
     }
 
     private static func folder(_ instance: Instance) -> URL {
@@ -53,7 +55,8 @@ public enum GuestApps {
         let adb = try Actions.adb(for: instance)
         // An install changes the path of its app, even one of the same version.
         let state = try adb.shell("(getprop persist.sys.locale; pm list packages -f -e) | md5sum", timeout: Adb.probeTimeout)
-        if let last = record(instance), last.state == state { return last.apps }
+        let last = record(instance), engine = EngineProcess.pid(of: instance) ?? 0
+        if let last, last.state == state, last.failedIn == nil || last.failedIn == engine { return last.apps }
         do {
             let found = try parse(GuestHelper.call("apps", on: adb))
             let apps = found.map(\.app).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -61,15 +64,22 @@ public enum GuestApps {
             return apps
         } catch {
             GuestHelper.note("the apps have no names and icons: \(error.localizedDescription)", in: instance.logFile)
-            return try adb.thirdPartyPackages().map { GuestApp(package: $0, name: $0, version: "", isSystem: false) }
+            // Those that are still installed keep what was known about them.
+            let installed = try Set(adb.packages()), known = (last?.apps ?? []).filter { installed.contains($0.package) }
+            let new = try adb.packages(isOwn: true).filter { package in !known.contains { $0.package == package } }
+            let apps = known + new.map { GuestApp(package: $0, name: $0, version: "", isSystem: false) }
+            try? keep(Record(state: state, apps: apps, failedIn: engine), icons: nil, in: folder(instance))
+            return apps
         }
     }
 
-    private static func keep(_ record: Record, icons: [(app: GuestApp, icon: Data)], in folder: URL) throws {
+    /// Without icons, those that are there stay.
+    private static func keep(_ record: Record, icons: [(app: GuestApp, icon: Data)]?, in folder: URL) throws {
         let fm = FileManager.default
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
-        for (app, icon) in icons where !icon.isEmpty { try icon.write(to: iconFile(app, in: folder), options: .atomic) }
+        for (app, icon) in icons ?? [] where !icon.isEmpty { try icon.write(to: iconFile(app, in: folder), options: .atomic) }
         try JSONEncoder().encode(record).write(to: folder.appendingPathComponent("apps.json"), options: .atomic)
+        guard let icons else { return }
         // Icons of versions that are gone.
         let current = Set(icons.map { iconFile($0.app, in: folder).lastPathComponent })
         for file in try fm.contentsOfDirectory(atPath: folder.path) where file.hasSuffix(".png") && !current.contains(file) {

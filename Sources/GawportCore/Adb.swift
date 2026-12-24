@@ -92,8 +92,9 @@ public struct Adb: Sendable {
         try run(["install", "-r", apk.path])
     }
 
-    public func thirdPartyPackages() throws -> [String] {
-        try Self.packageNames(from: shell("pm list packages -3", timeout: Self.probeTimeout))
+    /// Every package that can be opened, or only those that somebody installed.
+    func packages(isOwn: Bool = false) throws -> [String] {
+        try Self.packageNames(from: shell("pm list packages \(isOwn ? "-3" : "-e")", timeout: Self.probeTimeout))
     }
 
     /// Parses `pm list packages` output: one `package:<name>` per line, LF or

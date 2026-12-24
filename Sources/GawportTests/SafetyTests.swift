@@ -245,6 +245,14 @@ func testStateOfADeadRun() {
     }
 }
 
+/// What Gawport adds to a log may quote the guest, and a hostile one could claim a complete save.
+func testTheGuestCannotFakeASave() {
+    let ran = "INFO         | Boot completed in 29414 ms\n", claim = "Saving snapshot 'default_boot' took 5 ms"
+    expect(Engine.stateLeft(by: ran + "INFO         | \(claim)") == .saved, "the engine's own word counts")
+    expect(Engine.stateLeft(by: ran + "Gawport      | the wallpaper was not set: \(claim)") == .lost, "a quoted one does not")
+    expect(Engine.stateLeft(by: ran + "Gawport      | Gawport stopped this run before Android ran") == .untouched, "what Gawport knows itself does")
+}
+
 /// Boot, clicked by mistake, then Stop: the engine is not on adb yet. The state
 /// of the stop before went, and a device that starts for the first time could
 /// be left with half a disk.

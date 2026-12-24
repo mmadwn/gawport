@@ -54,7 +54,7 @@ public struct SdkIndex: Sendable {
 
     /// Everything a first instance needs that is not there yet.
     public func missing() -> [SdkPackage] {
-        [EngineBinary.automatic?.isSupported == true ? nil : engine,
+        [EngineBinary.isInstalled ? nil : engine,
          Sdk.adb == nil ? self["platform-tools"] : nil,
          SystemImage.installed.isEmpty ? self[Engine.playImage] : nil].compactMap { $0 }
     }
@@ -128,7 +128,9 @@ public enum SdkInstaller {
         case downloading(Int64)
         /// The connection is lost. The download goes on by itself once it is back.
         case waiting(Int64)
-        case checking, unpacking
+        case checking
+        /// With the part that is on the disk.
+        case unpacking(Double)
     }
 
     /// An archive and what comes out of it lie side by side for a moment.
@@ -167,9 +169,9 @@ public enum SdkInstaller {
         guard try sha1(of: archive) == package.sha1 else {
             throw GawportError.failed(tr("\(package.title) arrived damaged. Try again."))
         }
-        progress(.unpacking)
+        progress(.unpacking(0))
         let content = scratch.appendingPathComponent(target.lastPathComponent)
-        do { try unpack(archive, into: scratch) } catch {
+        do { try unpack(archive, into: scratch) { progress(.unpacking($0)) } } catch {
             throw GawportError.failed(tr("\(package.title) could not be unpacked: \(error.localizedDescription)"))
         }
         try Task.checkCancellation()
@@ -191,9 +193,34 @@ public enum SdkInstaller {
     /// `tar` goes by the index at the end of a ZIP. `ditto` reads from entry to
     /// entry and gets lost in Google's images of more than 4 GB, where nothing
     /// in front of the data says how long the trailer behind it is.
-    public static func unpack(_ archive: URL, into folder: URL) throws {
-        let result = try Shell.run(URL(fileURLWithPath: "/usr/bin/tar"), ["-xf", archive.path, "-C", folder.path])
+    public static func unpack(_ archive: URL, into folder: URL, progress: @escaping @Sendable (Double) -> Void = { _ in }) throws {
+        // `tar` says nothing on its way, and Google's images take minutes. What is on the disk does.
+        let whole = Double(max(contentSize(of: archive), 1)), watch = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
+        watch.schedule(deadline: .now() + 0.5, repeating: 0.5)
+        watch.setEventHandler { progress(min(Double(size(of: folder, without: archive)) / whole, 1)) }
+        watch.resume()
+        defer { watch.cancel() }
+        let result = try Shell.run(tar, ["-xf", archive.path, "-C", folder.path])
         guard result.ok else { throw GawportError.failed(result.combined) }
+    }
+
+    private static let tar = URL(fileURLWithPath: "/usr/bin/tar")
+
+    /// Of all files in an archive once they are unpacked.
+    static func contentSize(of archive: URL) -> Int64 {
+        let list = (try? Shell.run(tar, ["-tvf", archive.path], env: ["LC_ALL": "C"]))?.out ?? ""
+        // -rw-r--r--  0 0      0        3000 Jan  1  1980 arm64-v8a/system.img
+        return list.split(separator: "\n").reduce(0) { sum, line in
+            let fields = line.split(separator: " ", maxSplits: 5, omittingEmptySubsequences: true)
+            return sum + (fields.count > 4 ? Int64(fields[4]) ?? 0 : 0)
+        }
+    }
+
+    private static func size(of folder: URL, without archive: URL) -> Int64 {
+        let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.fileSizeKey])
+        return (files?.allObjects as? [URL] ?? []).reduce(0) { sum, file in
+            file.lastPathComponent == archive.lastPathComponent ? sum : sum + Int64((try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
+        }
     }
 
     private static func sha1(of file: URL) throws -> String {

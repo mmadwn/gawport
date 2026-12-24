@@ -47,12 +47,12 @@ struct FirstRunView: View {
 
     /// Someone who has devices is only missing files, for example after a move to a new Mac.
     private var isRepair: Bool { !model.instances.isEmpty }
-    private var isFailed: Bool { if case .failed = setup.phase { true } else { false } }
 
     private var port: PortState {
         switch setup.phase {
         case .loading, .ready: return .stopped
-        case .installing, .done: return .filling(setup.progress)
+        case .installing: return .filling(setup.progress)
+        case .done: return .running
         case .failed: return .failed
         }
     }
@@ -63,7 +63,7 @@ struct FirstRunView: View {
             HStack(alignment: .center, spacing: 0) {
                 device(in: stage).frame(width: stage.width, height: stage.height, alignment: .bottom)
                 VStack(alignment: .leading, spacing: 24) { step }
-                    .frame(maxWidth: 420, alignment: .leading)
+                    .frame(maxWidth: 380, alignment: .leading)
                     .padding(.leading, 28).padding(.trailing, 40)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -72,15 +72,19 @@ struct FirstRunView: View {
         .background(.stage)
         .toolbarBackground(.hidden, for: .windowToolbar)
         .navigationTitle("Gawport")
-        .onAppear { if setup.phase == .loading { setup.load() } }
+        .onAppear {
+            if setup.phase == .loading { setup.load() }
+            // The window was closed while the download came to its end.
+            if setup.phase == .done { model.setupFinished() }
+        }
         .onChange(of: setup.phase) { if $0 == .done { model.setupFinished() } }
     }
 
-    /// Lit although it is not there yet: this is what the download is for.
+    /// What the download is for. It stands dark on an empty port, and wakes up as that fills.
     private func device(in stage: CGSize) -> some View {
         let panel = isRepair ? FirstDevice.Shape.phone.panel : model.firstDevice.shape.panel
         let scale = min((stage.width - 2 * Metrics.portOverhang - 28) / panel.width, (stage.height - Metrics.portStage / 2) / panel.height)
-        return DeviceFrame(panel: panel, picture: ScreenPicture.wallpaper(for: panel), state: port, light: isFailed ? .off : .on)
+        return DeviceFrame(panel: panel, picture: HomeScreen.image(for: panel), state: port)
             .frame(width: panel.width * scale + 2 * Metrics.portOverhang, height: panel.height * scale + Metrics.portStage / 2)
             .padding(.leading, 28)
             .accessibilityElement(children: .ignore)
@@ -99,16 +103,13 @@ struct FirstRunView: View {
             welcome
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
-                Text("Asking Google what to download…").foregroundStyle(.quiet)
+                Text("Checking what to download…").foregroundStyle(.quiet)
             }
         case .ready:
             welcome
             Agreement(setup: setup)
         case .installing(_, let step):
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Downloading Android").font(.headline)
-                DownloadStatus(setup: setup, step: step)
-            }
+            DownloadStatus(setup: setup, step: step)
             if !isRepair { FirstDeviceForm(device: $model.firstDevice).padding(.top, 8) }
         case .failed(let failure):
             headline(failure.title, failure.message)
@@ -125,7 +126,7 @@ struct FirstRunView: View {
 
     private func headline(_ title: String, _ text: String?) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.screenTitle).accessibilityAddTraits(.isHeader)
+            Text(title).font(.welcome).accessibilityAddTraits(.isHeader)
             if let text { Text(text).foregroundStyle(.quiet).textSelection(.enabled) }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -146,7 +147,7 @@ private struct FirstDeviceForm: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Name").accessibilityHidden(true)
                 TextField("Name", text: $device.name, prompt: Text(verbatim: device.suggestedName))
-                    .labelsHidden().textFieldStyle(.roundedBorder).controlSize(.large).frame(maxWidth: 280)
+                    .labelsHidden().textFieldStyle(.roundedBorder).controlSize(.large)
             }
             VStack(alignment: .leading, spacing: 6) {
                 Text("Screen").accessibilityHidden(true)

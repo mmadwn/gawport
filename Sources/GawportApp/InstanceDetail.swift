@@ -36,7 +36,7 @@ struct InstanceDetail: View {
     @State private var tab = Tab.apps
     @State private var filter = ""
 
-    private enum Tab { case apps, phone }
+    private enum Tab { case apps, device }
     private static let margin: CGFloat = 28, top: CGFloat = 8
 
     private var operation: AppModel.Operation? { model.operations[instance.id] }
@@ -44,7 +44,7 @@ struct InstanceDetail: View {
     private var apps: [GuestApp] { model.apps(of: instance) }
     /// Its apps and settings can be used. From the click on Stop they cannot.
     private var isReady: Bool { state.isReady && operation?.kind != .stop }
-    private var failure: LaunchFailure? { port == .failed ? state.life.failure : nil }
+    private var failure: LaunchFailure? { port == .failed || port == .asking ? state.life.failure : nil }
 
     var body: some View {
         GeometryReader { area in
@@ -54,13 +54,15 @@ struct InstanceDetail: View {
             layout {
                 // Another device takes the place at once. Only its own start and stop move it.
                 stage(shape).id(instance.id).frame(width: plan.size.width, height: plan.size.height)
+                    // A wide one has the whole width to itself, so it stands in the middle.
+                    .frame(maxWidth: plan.isBeside ? nil : .infinity)
                 VStack(alignment: .leading, spacing: 20) {
                     header(isBeside: plan.isBeside)
                     VStack(alignment: .leading, spacing: 12) {
                         bar
                         switch tab {
                         case .apps: AppGrid(instance: instance, apps: apps, isReady: isReady, filter: $filter).id(instance.id)
-                        case .phone: DeviceTab(instance: instance, isReady: isReady).id(instance.id)
+                        case .device: DeviceTab(instance: instance, isReady: isReady).id(instance.id)
                         }
                     }
                 }
@@ -70,7 +72,7 @@ struct InstanceDetail: View {
             .padding(.top, Self.top)
         }
         .overlay {
-            if isDropTarget { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.accentColor, lineWidth: 3).padding(6) }
+            if isDropTarget { DropHint() }
         }
         .dropDestination(for: URL.self) { files, _ in
             guard isReady, operation == nil, !files.isEmpty else { return false }
@@ -101,7 +103,7 @@ struct InstanceDetail: View {
     private func stage(_ shape: CGSize) -> some View {
         Button { state.isRunning ? model.openPlayer(instance) : model.start(instance) } label: {
             // A new device has no picture yet, but the one it will start with is known.
-            DeviceFrame(panel: shape, picture: state.picture?.image ?? (port.isFilling ? ScreenPicture.wallpaper(for: shape) : nil), state: port)
+            DeviceFrame(panel: shape, picture: state.picture?.image ?? ScreenPicture.wallpaper(for: shape), state: port)
         }
         .buttonStyle(StageButton(word: state.isRunning ? tr("Open") : tr("Start")))
         .disabled(!state.isRunning && operation != nil)
@@ -144,6 +146,8 @@ struct InstanceDetail: View {
             TimelineView(.periodic(from: .now, by: 1)) { Text(state.life.startLine(now: $0.date)).monospacedDigit() }
         } else if port == .failed {
             Text(model.word(for: instance)).foregroundStyle(.alarm)
+        } else if port == .asking {
+            Text(model.word(for: instance)).foregroundStyle(.primary)
         } else if port == .running, state.life.lostState == true {
             Text("Running · started fresh, because the last state was not saved")
         } else {
@@ -161,7 +165,13 @@ struct InstanceDetail: View {
                 Button("Start") { model.start(instance) }.primaryAction().disabled(operation != nil)
             }
             if let operation, let cancel = operation.cancel {
-                Button(operation.kind == .stop ? tr("Force Stop") : tr("Cancel")) { model.cancel(instance) }.disabled(cancel.isSet)
+                if operation.kind == .stop {
+                    TimelineView(.periodic(from: operation.startedAt, by: 1)) { context in
+                        if operation.offersForce(at: context.date) { Button("Force Stop…") { model.confirmation = .forceStop(instance) } }
+                    }
+                } else {
+                    Button("Cancel") { model.cancel(instance) }.disabled(cancel.isSet)
+                }
             }
         }
         .controlSize(.large)
@@ -172,9 +182,11 @@ struct InstanceDetail: View {
     private var tabs: some View {
         Picker("Show", selection: $tab) {
             Text("Apps").tag(Tab.apps)
-            Text("Phone").tag(Tab.phone)
+            Text("Device").tag(Tab.device)
         }
         .pickerStyle(.segmented).labelsHidden().fixedSize().tint(.chosen)
+        // The groove that it lies in: on paper, a white segment alone would look like a gap.
+        .padding(2).background(.groove, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     private var install: some View {
@@ -186,7 +198,7 @@ struct InstanceDetail: View {
 
     @ViewBuilder
     private var bar: some View {
-        if tab == .phone {
+        if tab == .device {
             tabs
         } else if apps.count > AppGrid.fewApps {
             ViewThatFits(in: .horizontal) {
@@ -216,8 +228,24 @@ struct DeviceTitle: View {
     let name: String
 
     var body: some View {
-        Text(name).font(.deviceName).lineLimit(2).truncationMode(.middle).fixedSize(horizontal: false, vertical: true)
+        // A smaller size comes before leaving something out.
+        Text(name).font(.deviceName).lineLimit(2).minimumScaleFactor(0.62).truncationMode(.middle)
+            .frame(maxHeight: 2.6 * NSFont.preferredFont(forTextStyle: .largeTitle).pointSize).fixedSize(horizontal: false, vertical: true)
             .help(name).accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Says what letting go does, over everything that takes the file.
+struct DropHint: View {
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        Text("Drop to install").font(.screenTitle).foregroundStyle(.white).padding(.horizontal, 22).padding(.vertical, 12)
+            .background(.black.opacity(0.75), in: Capsule())
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.action.opacity(0.12), in: shape)
+            .overlay(shape.strokeBorder(.action, lineWidth: 3))
+            .padding(6)
+            .allowsHitTesting(false)
     }
 }
 
@@ -273,32 +301,10 @@ private struct FailureNote: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(failure.reason).foregroundStyle(.quiet).fixedSize(horizontal: false, vertical: true)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { first; others }
-                VStack(alignment: .leading, spacing: 8) {
-                    first
-                    HStack(spacing: 8) { others }
-                }
-            }
-            .controlSize(.large).disabled(model.isBusy(instance))
+            Text(isRunning && failure.kind == .bootTimeout ? tr("Android was not ready after 4 minutes. It may still be starting, so open the device to see. If it does not go on, try again or start it fresh: apps and accounts stay.") : failure.reason)
+                .foregroundStyle(.quiet).fixedSize(horizontal: false, vertical: true)
+            FailureButtons(failure: failure, isRunning: isRunning, actions: model.actions(for: instance)).disabled(model.isBusy(instance))
         }
-    }
-
-    @ViewBuilder
-    private var first: some View {
-        if isRunning, failure.kind == .adbUnavailable {
-            Button("Open") { model.openPlayer(instance) }.primaryAction()
-        } else if failure.recovery.contains(.retry) {
-            Button("Try Again") { model.start(instance) }.primaryAction()
-        }
-    }
-
-    @ViewBuilder
-    private var others: some View {
-        if isRunning, failure.kind == .adbUnavailable { Button("Stop") { model.stop(instance) } }
-        if failure.recovery.contains(.coldBoot) { Button("Start Fresh") { model.start(instance, cold: true) } }
-        if failure.recovery.contains(.openLog) { Button("Show Log") { model.showLog(instance) } }
     }
 }
 

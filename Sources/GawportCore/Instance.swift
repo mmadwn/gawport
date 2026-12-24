@@ -25,14 +25,14 @@ public struct Instance: Codable, Identifiable, Sendable {
     public var sharesFolder: Bool?
     /// Shows the guest's notifications on the Mac while the app runs.
     public var forwardsNotifications: Bool?
-    /// Gawport's wallpaper was set, or left out for one that somebody chose.
-    /// Never undone: whatever is there now is that person's choice.
+    /// False for a new one that is still to get Gawport's wallpaper, true once it was set or left out for
+    /// one that somebody chose. Nil for those from before there was one: what they show is a choice too.
     public var hasWallpaper: Bool?
 
     public init(id: String, name: String, avdName: String, port: Int,
                 cores: Int, memoryMB: Int, width: Int, height: Int, dpi: Int,
                 systemImage: String, device: String, createdAt: Date, lastPid: Int32,
-                graphicsDriver: GraphicsDriver? = nil) {
+                graphicsDriver: GraphicsDriver? = nil, hasWallpaper: Bool? = nil) {
         self.id = id
         self.name = name
         self.avdName = avdName
@@ -47,6 +47,7 @@ public struct Instance: Codable, Identifiable, Sendable {
         self.createdAt = createdAt
         self.lastPid = lastPid
         self.graphicsDriver = graphicsDriver
+        self.hasWallpaper = hasWallpaper
     }
 
     public var serial: String { "emulator-\(port)" }

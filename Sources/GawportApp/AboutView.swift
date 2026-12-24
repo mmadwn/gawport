@@ -25,6 +25,7 @@ struct AboutView: View {
             Text("Made by Muhammad Ridwan in Indonesia. Android is a trademark of Google LLC. Gawport is not made or endorsed by Google.")
                 .font(.callout).foregroundStyle(.quiet).padding(.top, 20)
         }
+        .capsuleButtons()
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 32).padding(.top, 12).padding(.bottom, 28)

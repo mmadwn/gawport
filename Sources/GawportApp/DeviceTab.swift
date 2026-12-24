@@ -2,7 +2,7 @@ import GawportCore
 import GawportGRPC
 import SwiftUI
 
-/// The tab "Phone": the parts of the device around its screen. Most act on a running guest; the
+/// The tab "Device": what it shares with the Mac, and the parts of it around its screen. Most act on a running guest; the
 /// camera and the microphone are chosen for the next start.
 struct DeviceTab: View {
     @EnvironmentObject private var model: AppModel
@@ -16,6 +16,7 @@ struct DeviceTab: View {
     @State private var proxy = ""
     @State private var isRoot = false
     @State private var note: Note?
+    @State var showsTesting = false
 
     private struct Note: Equatable {
         var text: String
@@ -43,6 +44,18 @@ struct DeviceTab: View {
                     }
                 }
             }
+            Section {
+                Toggle("Use this Mac's camera", isOn: Binding { instance.usesMacCamera == true } set: { isOn in
+                    model.change(instance) { $0.usesMacCamera = isOn }
+                })
+                Toggle("Use this Mac's microphone", isOn: Binding { instance.usesMacMicrophone == true } set: { isOn in
+                    model.change(instance) { $0.usesMacMicrophone = isOn }
+                })
+            } header: {
+                Text("Camera and Microphone")
+            } footer: {
+                FormNote(tr("Changes apply the next time the device starts, and macOS asks for permission the first time. With the microphone off, Android records silence, but macOS may still show the microphone as in use."))
+            }
             Group {
                 Section("Location") {
                     HStack {
@@ -54,49 +67,40 @@ struct DeviceTab: View {
                     Slider(value: $battery, in: 0...100) { Text("Level · \(Int(battery))%").monospacedDigit() } onEditingChanged: {
                         if !$0 { setBattery(isCharging) }
                     }
+                    .tint(.action)
                     Toggle("Charging", isOn: Binding { isCharging } set: { isOn in
                         isCharging = isOn
                         setBattery(isOn)
                     })
                 }
-                Section("Network") {
+            }
+            .disabled(!isReady)
+            // For people who make apps, so it is there without being in everyone's way.
+            Section {
+                DisclosureGroup(tr("For testing"), isExpanded: $showsTesting) {
                     Toggle("Airplane mode", isOn: Binding { isAirplane } set: { isOn in
                         isAirplane = isOn
                         act(isOn ? tr("Airplane mode is on") : tr("Airplane mode is off")) { try Actions.setAirplaneMode(instance, isOn) }
                     })
+                    .disabled(!isReady)
                     HStack {
                         TextField("Proxy", text: $proxy, prompt: Text(verbatim: "192.168.1.10:8080")).onSubmit(setProxy)
                         Button("Set", action: setProxy)
                     }
-                }
-                Section("Motion") {
-                    LabeledContent("Shake the device") { Button("Shake") { talk(tr("Shaken")) { try await $0.shake() } } }
-                }
-                if allowsRoot {
-                    Section("Developer") {
+                    .disabled(!isReady)
+                    LabeledContent("Shake the device") { Button("Shake") { talk(tr("Shaken")) { try await $0.shake() } } }.disabled(!isReady)
+                    if allowsRoot {
                         Toggle("Root access for adb", isOn: Binding { isRoot } set: { isOn in
                             isRoot = isOn
                             act(isOn ? tr("adb has root access") : tr("adb has no root access")) { try Actions.setRoot(instance, isOn) }
                         })
+                        .disabled(!isReady)
                     }
                 }
             }
-            .disabled(!isReady)
-            Section {
-                Toggle("Use this Mac's camera", isOn: Binding { instance.usesMacCamera == true } set: { isOn in
-                    model.change(instance) { $0.usesMacCamera = isOn }
-                })
-                Toggle("Use this Mac's microphone", isOn: Binding { instance.usesMacMicrophone == true } set: { isOn in
-                    model.change(instance) { $0.usesMacMicrophone = isOn }
-                })
-            } header: {
-                Text("Camera and Microphone")
-            } footer: {
-                Text("Changes apply from the next start, and macOS asks for permission the first time. With the microphone off, Android records silence, but macOS may still show the microphone as in use.")
-                    .foregroundStyle(.quiet)
-            }
         }
         .formStyle(.grouped)
+        .toggleStyle(.brandSwitch)
         .scrollContentBackground(.hidden)
         // The form keeps its rows away from its edges, and everything else here lines up with them.
         .padding(.horizontal, -20)

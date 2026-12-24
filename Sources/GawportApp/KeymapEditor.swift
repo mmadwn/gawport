@@ -243,6 +243,7 @@ struct ControlSettings: View {
             }
             Button("Delete Control", role: .destructive) { draft.deleteSelected() }
         }
+        .capsuleButtons()
         .controlSize(.small)
         .padding(14)
         .frame(width: 270)
@@ -277,7 +278,7 @@ struct ControlSettings: View {
             Group {
                 if let step { Slider(value: value, in: range, step: step) } else { Slider(value: value, in: range) }
             }
-            .labelsHidden()
+            .labelsHidden().tint(.action)
             .accessibilityLabel(title)
         }
         .font(.callout)

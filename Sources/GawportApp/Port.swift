@@ -7,6 +7,8 @@ enum PortState: Equatable {
     /// On the way, with the part that is really done.
     case filling(Double)
     case running
+    /// Up, and waiting for somebody to answer a question on its screen.
+    case asking
     case failed
 }
 
@@ -14,12 +16,12 @@ extension PortState {
     /// How far it is, in words. Nil when nothing is on its way.
     var percent: String? {
         guard case .filling(let part) = self else { return nil }
-        return part.formatted(.percent.precision(.fractionLength(0)))
+        return percentage(part)
     }
 
     init(_ device: AppModel.Live) {
         switch device.life.phase {
-        case .failed: self = .failed
+        case .failed: self = device.isRunning && device.life.failure?.kind == .adbUnavailable ? .asking : .failed
         case .spawning: self = .filling(device.life.startProgress)
         // A phase outlives an engine that died.
         case .booting where device.isRunning: self = .filling(device.life.startProgress)
@@ -50,24 +52,20 @@ struct Port: View {
     var size = Metrics.portMark
     /// Red while recording.
     var light = Color.liveFill
+    /// The outline while it is empty.
+    var edge = Color.portEdge
 
     var body: some View {
-        if #available(macOS 14, *) {
-            OnSelection { isSelected in isSelected ? shape(light: .white, edge: .white, alarm: .white, isAlive: false) : shape(light: light) }
-        } else {
-            shape(light: light)
-        }
-    }
-
-    private func shape(light: Color, edge: Color = .portEdge, alarm: Color = .alarm, isAlive: Bool = true) -> some View {
         ZStack {
             switch state {
             case .stopped:
                 Capsule().strokeBorder(edge, lineWidth: line)
+            case .asking:
+                Capsule().strokeBorder(light, lineWidth: line)
             case .filling(let part):
                 Capsule().strokeBorder(light, lineWidth: line)
                 Capsule().fill(light)
-                    .overlay(alignment: .trailing) { if isAlive, !reduceMotion { Pulse().frame(maxWidth: size.height * 3) } }
+                    .overlay(alignment: .trailing) { if !reduceMotion { Pulse().frame(maxWidth: size.height * 3) } }
                     .clipShape(Capsule())
                     .padding(line * 2).frame(width: Self.fillWidth(part, in: size))
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -76,7 +74,7 @@ struct Port: View {
                     .shadow(color: light.opacity(0.5), radius: size.height * 0.3)
                     .shadow(color: light.opacity(0.35), radius: size.height)
             case .failed:
-                BrokenCapsule().strokeBorder(alarm, style: StrokeStyle(lineWidth: line, lineCap: .round))
+                BrokenCapsule().strokeBorder(.alarm, style: StrokeStyle(lineWidth: line, lineCap: .round))
             }
         }
         .frame(width: size.width, height: size.height)
@@ -100,6 +98,7 @@ struct Port: View {
         case .stopped: return tr("Stopped")
         case .filling: return tr("In progress")
         case .running: return tr("Running")
+        case .asking: return tr("Needs your permission")
         case .failed: return tr("Failed")
         }
     }
@@ -117,16 +116,6 @@ private struct Pulse: View {
             .animation(.easeInOut(duration: 1.1).repeatForever(), value: isBright)
             .onAppear { isBright = true }
     }
-}
-
-/// Says whether a view lies on a selected row, where teal on the user's accent colour would drown.
-/// White is what macOS gives text and symbols there. Unknown before macOS 14.
-@available(macOS 14, *)
-struct OnSelection<Content: View>: View {
-    @Environment(\.backgroundProminence) private var background
-    @ViewBuilder let content: (Bool) -> Content
-
-    var body: some View { content(background == .increased) }
 }
 
 /// The outline of a capsule, snapped in the middle.

@@ -51,12 +51,9 @@ private struct BrandBoard: View {
                     Image(nsImage: picture).padding(-12)
                 }
             }
-            if #available(macOS 14, *) {
-                part("On a selected row") {
-                    HStack(spacing: 36) { ForEach(Self.states, id: \.0) { Port(state: $0.1) } }
-                        .environment(\.backgroundProminence, .increased)
-                        .padding(12).background(Color.accentColor, in: RoundedRectangle(cornerRadius: 8))
-                }
+            part("On a selected row") {
+                HStack(spacing: 36) { ForEach(Self.states, id: \.0) { Port(state: $0.1, light: .live, edge: .quiet) } }
+                    .padding(12).background(.chosenRow, in: RoundedRectangle(cornerRadius: 8))
             }
             part("Port at the size of a stage and of a download") {
                 Grid(alignment: .leading, horizontalSpacing: 40, verticalSpacing: 26) {
@@ -85,7 +82,7 @@ private struct BrandBoard: View {
             part("Screens in a list") {
                 HStack(spacing: 26) {
                     ForEach([Samples.home720, Samples.game, Samples.homeTablet], id: \.self) { picture in
-                        ForEach([ScreenLight.on, .waking, .off], id: \.self) { DeviceScreen(panel: picture.size, picture: picture, light: $0).frame(width: 44, height: 40) }
+                        ForEach([ScreenLight.on, .waking(0.3), .off], id: \.self) { DeviceScreen(panel: picture.size, picture: picture, light: $0).frame(width: 44, height: 40) }
                     }
                     DeviceScreen(panel: CGSize(width: 720, height: 1600), picture: nil).frame(width: 44, height: 40)
                 }

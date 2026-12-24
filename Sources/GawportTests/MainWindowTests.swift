@@ -74,6 +74,12 @@ private func window(_ model: AppModel) -> NSWindow {
     return window
 }
 
+@MainActor
+private func listView(in window: NSWindow) -> NSTableView? {
+    func find(_ view: NSView) -> NSTableView? { view as? NSTableView ?? view.subviews.lazy.compactMap(find).first }
+    return find(window.contentView!)
+}
+
 private func device(_ id: Int, _ name: String) -> Instance {
     Instance(id: String(id), name: name, avdName: "gawport_\(id)", port: 5570 + 2 * id, cores: 4, memoryMB: 4096, width: 720, height: 1600, dpi: 320,
              systemImage: "", device: "", createdAt: Date(), lastPid: 0)
@@ -84,7 +90,7 @@ private func device(_ id: Int, _ name: String) -> Instance {
 func testLongNames() {
     func height(_ name: String) -> CGFloat { NSHostingView(rootView: DeviceTitle(name: name).frame(width: 360)).fittingSize.height }
     let one = height("Pixel"), long = String(repeating: "Second account for the weekend raid ", count: 6)
-    expect(height(long) > one * 1.5 && height(long) < one * 2.5, "a long name takes two lines: \(height(long)), one is \(one)")
+    expect(height(long) > one * 1.1 && height(long) < one * 2.5, "a long name gets smaller, and then takes two lines: \(height(long)), one is \(one)")
     expect(height(String(repeating: "Pneumonoultramicroscopic", count: 9)) == height(long), "a long word too")
 }
 
@@ -94,10 +100,9 @@ func testEveryRowCanBeReached() {
     let many = (1...30).map { device($0, "Device \($0)") }
     /// How far above the window's lower edge the last row ends once the list is scrolled down.
     func room(_ deleted: Engine.TrashRecord?) -> CGFloat? {
-        func find(_ view: NSView) -> NSTableView? { view as? NSTableView ?? view.subviews.lazy.compactMap(find).first }
         let window = window(AppModel(showing: many, deleted: deleted))
         defer { window.close() }
-        guard let list = find(window.contentView!), list.numberOfRows > 30 else { return nil }
+        guard let list = listView(in: window), list.numberOfRows > 30 else { return nil }
         // The heights of rows further down are only a guess until they were seen.
         for _ in 0..<8 {
             list.scrollToEndOfDocument(nil)
@@ -113,8 +118,9 @@ func testEveryRowCanBeReached() {
 
 /// What VoiceOver finds in a view, as "role: label, value". SwiftUI answers to the messages, but not to
 /// the protocol that belongs to them.
+/// Buttons with these names are pressed, in this order.
 @MainActor
-private func spoken(_ view: some View, _ size: CGSize = CGSize(width: 760, height: 480), then: (NSWindow) -> Void = { _ in }) -> [String] {
+func spoken(_ view: some View, _ size: CGSize = CGSize(width: 760, height: 480), pressing names: [String] = []) -> [String] {
     NSApplication.shared.setActivationPolicy(.prohibited)
     // What VoiceOver does first. Without it SwiftUI does not describe its views.
     NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
@@ -123,15 +129,15 @@ private func spoken(_ view: some View, _ size: CGSize = CGSize(width: 760, heigh
     window.setContentSize(size)
     window.layoutIfNeeded()
     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
-    then(window)
     defer { window.close() }
     func ask(_ element: NSObject, _ what: String) -> Any? {
         let selector = NSSelectorFromString("accessibility" + what)
         return element.responds(to: selector) ? element.perform(selector)?.takeUnretainedValue() : nil
     }
-    var found: [String] = []
+    var found: [String] = [], buttons: [String: NSObject] = [:]
     func walk(_ element: NSObject) {
         let words = ["Label", "Title", "Value", "ValueDescription"].compactMap { ask(element, $0) as? String }.filter { !$0.isEmpty }
+        if ask(element, "Role") as? String == "AXButton" { words.first.map { buttons[$0] = element } }
         if !words.isEmpty { found.append("\((ask(element, "Role") as? String ?? "").replacingOccurrences(of: "AX", with: "")): " + words.joined(separator: ", ")) }
         (ask(element, "Children") as? [NSObject])?.forEach(walk)
         // A list makes its rows when they are looked at.
@@ -139,12 +145,13 @@ private func spoken(_ view: some View, _ size: CGSize = CGSize(width: 760, heigh
     }
     // With the toolbar.
     walk(window.contentView!.superview!)
+    for name in names { _ = buttons[name]?.perform(NSSelectorFromString("accessibilityPerformPress")) }
     return found
 }
 
 @MainActor
 func testVoiceOverOnThePort() {
-    for (state, words) in [(PortState.stopped, "Stopped"), (.filling(0.6), "In progress, 60%"), (.running, "Running"), (.failed, "Failed")] {
+    for (state, words) in [(PortState.stopped, "Stopped"), (.filling(0.6), "In progress, 60%"), (.running, "Running"), (.asking, "Needs your permission"), (.failed, "Failed")] {
         let found = spoken(Port(state: state).padding(), CGSize(width: 200, height: 60))
         expect(found.count == 1 && found[0].hasSuffix(": " + words), "a port says “\(words)”: \(found)")
     }
@@ -157,7 +164,7 @@ func testVoiceOverOnTheStage() {
         .init(isRunning: failure == nil, life: LifecycleSnapshot(avd: "", phase: phase, milestones: milestones, failure: failure))
     }
     for (state, stage, row) in [(live(.booting), "Button: Open Pixel, Starting, 60%", "Pixel, Starting"), (live(.ready), "Button: Open Pixel, Running", "Pixel, Running"),
-                                (live(.failed, LaunchFailure(kind: .engineExited, message: "")), "Button: Start Pixel, Did not start", "Pixel, Did not start")] {
+                                (live(.failed, LaunchFailure(kind: .engineExited, message: "")), "Button: Start Pixel, Could not start", "Pixel, Could not start")] {
         let found = spoken(MainView().environmentObject(AppModel(showing: [device(1, "Pixel"), device(2, "Racing")], live: ["1": state])))
         expect(found.contains(stage), "the device on the stage says “\(stage)”: \(found)")
         expect(found.contains { $0.hasSuffix(": " + row) }, "and its row “\(row)”: \(found)")
@@ -181,7 +188,7 @@ func testVoiceOverOnTheFirstRun() {
         return spoken(MainView().environmentObject(model))
     }
     let before = found(.ready), during = found(.installing("emulator", .downloading(40)), 40)
-    expect(during.contains { $0.hasSuffix(": Download, 40%") }, "the port says how far the download is: \(during)")
+    expect(during.contains { $0.hasSuffix(": Download, 30%") }, "the port says how far it is, with the unpacking to come: \(during)")
     expect(!before.contains { $0.contains("%") } && before.contains("Heading: Android on this Mac"), "and before that it is only a picture: \(before)")
     expect(["Phone", "Landscape", "Tablet"].allSatisfy { during.contains("Button: " + $0) }, "the shapes of the first device have names: \(during)")
 }
@@ -208,14 +215,18 @@ private final class Desk {
     }
 
     func leave(_ model: AppModel) async {
+        // A start that goes on would disturb the next test, whose device has the same number.
+        _ = await wait { !model.instances.contains { model.isBusy($0) } }
         for instance in InstanceStore.shared.all { _ = try? Engine.delete(instance) }
         for player in model.players.values { player.close() }
         for key in ["ANDROID_SDK_ROOT", "ANDROID_HOME"] { unsetenv(key) }
     }
 
-    func open() -> AppModel {
-        let model = AppModel()
+    func open(isSeen: Bool = true, setup: Setup? = nil) -> AppModel {
+        let model = AppModel(setup: setup ?? Setup())
         model.show = { _ in }
+        // As if its window were on the screen.
+        model.isSeen = isSeen
         return model
     }
 
@@ -228,16 +239,20 @@ private final class Desk {
         return isTrue()
     }
 
+    /// How many screenshots Android was asked for.
+    var pictures: Int { adbLog.components(separatedBy: "screencap").count }
     var adbLog: String { (try? String(contentsOf: box.home.appendingPathComponent("adb-log"), encoding: .utf8)) ?? "" }
 }
 
-/// After the download came a form, then Boot, then Open Player.
+/// After the download came a form, then Boot, then Open Player. Here the window itself has to notice the end.
 @MainActor
 func testFirstDeviceStartsByItself() async {
     let desk = Desk()
     let files = FileManager.default, elsewhere = desk.box.home.appendingPathComponent("not-yet")
     try? files.moveItem(at: desk.box.sdk, to: elsewhere)
-    let model = desk.open()
+    let package = SdkPackage(id: "emulator", title: "", version: "1", bytes: 100, url: URL(fileURLWithPath: "/"), sha1: "", licenseID: "")
+    let setup = Setup(showing: .installing("emulator", .unpacking(0.9)), packages: [package], arrived: 100)
+    let model = desk.open(setup: setup), window = window(model)
     expect(model.needsSetup && model.instances.isEmpty, "a new Mac has nothing to start")
     model.firstDevice.shape = .landscape
     model.firstDevice.name = "  "
@@ -246,11 +261,26 @@ func testFirstDeviceStartsByItself() async {
     model.setupFinished()
     expect(model.needsSetup && model.instances.isEmpty, "nothing is made before Android is there")
     try? files.moveItem(at: elsewhere, to: desk.box.sdk)
-    model.setupFinished()
+    setup.finish()
     let isOpen = await desk.wait { model.selected.map { model.players[$0.id] != nil } == true }
     let device = model.selected
     expect(!model.needsSetup && device?.name == "Balap" && device?.width == 1600 && device?.height == 720, "the device is the one that was named: \(String(describing: device))")
     expect(isOpen && model.sheet == nil && model.problem == nil, "it starts and opens without another click: \(model.problem?.message ?? "")")
+    window.close()
+    await desk.leave(model)
+}
+
+/// Whoever closed the window during the download found a spinner without an end behind it.
+@MainActor
+func testTheWindowWasClosedDuringTheDownload() async {
+    let desk = Desk(), files = FileManager.default, elsewhere = desk.box.home.appendingPathComponent("not-yet")
+    try? files.moveItem(at: desk.box.sdk, to: elsewhere)
+    let model = desk.open(setup: Setup(showing: .done))
+    expect(model.needsSetup, "it is not looked at again before the window is back")
+    try? files.moveItem(at: elsewhere, to: desk.box.sdk)
+    let window = window(model), isMade = await desk.wait { !model.needsSetup && model.selected != nil }
+    expect(isMade, "the first device is made once the window is back")
+    window.close()
     await desk.leave(model)
 }
 
@@ -275,7 +305,8 @@ func testStartOpensTheWindow() async {
     model.stop(device)
     expect(model.port(of: device) == .stopped && model.word(for: device) == "Stopping", "a stop is answered at once too")
     let isStopped = await desk.wait { !model.isBusy(device) && !model.state(of: device).isRunning }
-    expect(isStopped && model.word(for: device) == "Stopped", "and ends")
+    let word = model.word(for: device)
+    expect(isStopped && word == "Stopped", "and ends: \(isStopped) \(word)")
 
     desk.box.file("booting")
     model.start(device)
@@ -313,11 +344,17 @@ func testLastPicture() async {
     desk.box.addInstance(3, name: "Three")
     let png = NSBitmapImageRep(cgImage: Wallpaper.image(width: 72, height: 160)).representation(using: .png, properties: [:])!
     try? png.write(to: desk.box.home.appendingPathComponent("screen.png"))
-    var model = desk.open()
+    var model = desk.open(isSeen: false)
     guard let device = model.instances.first(where: { $0.id == "3" }) else { return expect(false, "the device is listed") }
     model.selection = device.id
     expect(model.state(of: device).picture == nil && model.word(for: device) == "New", "a new device has no picture")
     model.start(device)
+    _ = await desk.wait { model.state(of: device).isReady }
+    let before = desk.pictures
+    // Longer than the time from one picture to the next.
+    _ = await desk.wait(4) { false }
+    expect(desk.pictures == before, "nobody can see the window, so Android is not asked for pictures")
+    model.isSeen = true
     let isLive = await desk.wait { model.state(of: device).picture?.png == png }
     expect(isLive && model.state(of: device).picture?.image.size == CGSize(width: 72, height: 160), "a running one shows its screen")
     model.stop(device)
@@ -341,4 +378,149 @@ func testLastPicture() async {
     let left = (try? FileManager.default.contentsOfDirectory(atPath: GawportPaths.support.appendingPathComponent("pictures").path)) ?? []
     expect(left.isEmpty && !model.instances.contains { $0.id == device.id }, "a deleted device takes its picture with it: \(left)")
     await desk.leave(model)
+}
+
+// MARK: Nothing is lost by a click
+
+/// "Force Stop" came where Stop had been, did not ask, and threw the saved state away: a double click was enough.
+@MainActor
+func testForceStopAsks() async {
+    let one = device(1, "Pixel"), ready = AppModel.Live(isRunning: true, life: LifecycleSnapshot(avd: "", phase: .ready, milestones: BootMilestones()))
+    func buttons(_ age: TimeInterval) -> (found: [String], model: AppModel) {
+        let stop = AppModel.Operation(title: "Stopping", kind: .stop, startedAt: Date(timeIntervalSinceNow: -age), cancel: AppModel.CancelFlag())
+        let model = AppModel(showing: [one], live: ["1": ready], operations: ["1": stop])
+        return (spoken(MainView().environmentObject(model), pressing: ["Force Stop…"]), model)
+    }
+    let early = buttons(0), late = buttons(8)
+    expect(!early.found.contains { $0.contains("Force") }, "right after the click on Stop, nothing else is there to click: \(early.found)")
+    expect(late.found.contains("Button: Force Stop…"), "a stop that takes long can be forced: \(late.found)")
+    expect(late.model.confirmation?.id == "force1" && late.model.operations["1"]?.cancel?.isSet == false, "but only after a yes")
+
+    let desk = Desk()
+    desk.box.addInstance(4, name: "Four")
+    let slow = desk.box.file("slow-stop"), model = desk.open()
+    guard let device = model.instances.first(where: { $0.id == "4" }) else { return expect(false, "the device is listed") }
+    model.start(device)
+    _ = await desk.wait { model.state(of: device).isReady }
+    model.stop(device)
+    _ = await desk.wait(3) { false }
+    expect(model.isBusy(device) && model.state(of: device).isRunning, "the engine takes its time")
+    model.confirmation = .forceStop(device)
+    model.confirm(.forceStop(device))
+    let isStopped = await desk.wait { !model.isBusy(device) && !model.state(of: device).isRunning }
+    expect(isStopped, "after the yes it does not")
+    expect(model.confirmation == nil, "and nobody is asked about a stop that is over")
+    try? FileManager.default.removeItem(at: slow)
+    await desk.leave(model)
+}
+
+/// "Try Again" on a start that took too long ended an Android that may have been fine, and its saved state with it.
+@MainActor
+func testAStuckStartIsNotThrownAway() async {
+    let desk = Desk()
+    desk.box.addInstance(5, name: "Five")
+    let booting = desk.box.file("booting"), model = desk.open()
+    guard let device = model.instances.first(where: { $0.id == "5" }) else { return expect(false, "the device is listed") }
+    model.selection = device.id
+    model.start(device)
+    _ = await desk.wait { model.port(of: device) == .filling(0.6) }
+    let engine = desk.box.enginePid ?? 0
+    LifecycleStore.shared.fail(device.avdName, .bootTimeout, "too long", by: engine)
+    let isStuck = await desk.wait { model.isStuck(device) }
+    let found = spoken(MainView().environmentObject(model), pressing: ["Try Again"])
+    expect(isStuck && ["Open", "Try Again", "Start Fresh", "Show Log"].allSatisfy { found.contains("Button: \($0)") }, "it can be looked at first: \(found)")
+    expect(model.confirmation?.id == "again5false" && !model.isBusy(device) && kill(engine, 0) == 0, "Try Again asks, and Android goes on meanwhile")
+    model.actions(for: device).start(true)
+    expect(model.confirmation?.id == "again5true" && kill(engine, 0) == 0, "so does Start Fresh")
+    try? FileManager.default.removeItem(at: booting)
+    model.confirm(.startAgain(device, isFresh: true))
+    let isUp = await desk.wait { model.state(of: device).isReady && !model.isBusy(device) }
+    expect(isUp && desk.box.enginePid != engine && kill(engine, 0) != 0, "after a yes it starts from scratch")
+
+    model.useWallpaper(on: device)
+    _ = await desk.wait { !model.isBusy(device) }
+    expect(desk.adbLog.contains("Helper use-wallpaper") || model.problem != nil, "our wallpaper is there for whoever asks for it: \(model.problem?.message ?? "")")
+    model.problem = nil
+    await desk.leave(model)
+}
+
+/// What was seen before a stop flashed up after it.
+@MainActor
+func testAnOldLookIsNotShown() async {
+    let desk = Desk()
+    desk.box.addInstance(6, name: "Six")
+    let model = desk.open()
+    guard let device = model.instances.first(where: { $0.id == "6" }) else { return expect(false, "the device is listed") }
+    model.selection = device.id
+    model.start(device)
+    _ = await desk.wait { model.state(of: device).isReady }
+    let slow = desk.box.file("slow-screen"), before = desk.pictures
+    let isLooking = await desk.wait { desk.pictures > before }
+    model.stop(device)
+    let isStopped = await desk.wait(2.5) { !model.isBusy(device) && !model.state(of: device).isRunning }
+    var isBack = false
+    _ = await desk.wait(4) { isBack = isBack || model.state(of: device).isRunning; return isBack }
+    expect(isLooking && isStopped && !isBack, "a look from before the stop does not bring the device back")
+    try? FileManager.default.removeItem(at: slow)
+    await desk.leave(model)
+}
+
+/// Asking for a close look during another one lost its turn, and the picture came seconds later.
+@MainActor
+func testALookIsNotLost() {
+    let model = AppModel(showing: [device(1, "Pixel"), device(2, "Racing")])
+    model.selection = "2"
+    expect(model.ticks == 0, "the next look is still a close one: \(model.ticks)")
+}
+
+/// Setup said that nothing was missing, and the start said that the engine is too old: nobody was told what to do.
+@MainActor
+func testAnOldEngineWasPicked() async {
+    let desk = Desk(), files = FileManager.default
+    desk.box.addInstance(7, name: "Seven")
+    desk.box.file("old/emulator/source.properties", "Pkg.Revision=36.3.10\n")
+    let old = desk.box.home.appendingPathComponent("old/emulator/emulator")
+    try? files.linkItem(at: desk.box.sdk.appendingPathComponent("emulator/emulator"), to: old)
+    var settings = GawportSettings.load()
+    settings.enginePath = old.path
+    try? settings.save()
+    let model = desk.open()
+    expect(!model.needsSetup, "a good engine is there, so there is nothing to download")
+    guard let device = model.instances.first(where: { $0.id == "7" }) else { return expect(false, "the device is listed") }
+    model.start(device)
+    let isTold = await desk.wait { model.problem != nil }
+    expect(isTold && model.problem?.message.contains("Settings") == true, "a start says where to choose it: \(model.problem?.message ?? "nil")")
+    settings.enginePath = nil
+    try? settings.save()
+    await desk.leave(model)
+}
+
+// MARK: The sidebar
+
+/// The selection is drawn by Gawport, and everything else is still the system's list.
+@MainActor
+func testTheSidebarIsStillAList() {
+    let model = AppModel(showing: [device(1, "Pixel"), device(2, "Racing"), device(3, "Tablet")]), window = window(model)
+    defer { window.close() }
+    guard let list = listView(in: window) else { return expect(false, "there is a list") }
+    expect(model.selection == "1" && list.selectionHighlightStyle == .none, "the system draws no selection of its own")
+    window.makeFirstResponder(list)
+    func press(_ key: Int, _ code: UInt16) {
+        let text = String(UnicodeScalar(key)!)
+        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.function, .numericPad], timestamp: 0, windowNumber: window.windowNumber,
+                                           context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code) else { return }
+        window.firstResponder?.keyDown(with: event)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+    }
+    press(NSDownArrowFunctionKey, 125)
+    expect(model.selection == "2", "the arrow keys go from device to device: \(model.selection ?? "nil")")
+    press(NSDownArrowFunctionKey, 125)
+    press(NSUpArrowFunctionKey, 126)
+    expect(model.selection == "2" && list.selectedRowIndexes.count == 1, "in both directions")
+
+    let row = list.rect(ofRow: list.selectedRow), middle = list.convert(NSPoint(x: row.midX, y: row.midY), to: nil)
+    let click = NSEvent.mouseEvent(with: .rightMouseDown, location: middle, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                   eventNumber: 0, clickCount: 1, pressure: 1)
+    let titles = click.flatMap { list.menu(for: $0) }?.items.map { $0.title } ?? []
+    expect(titles.contains("Start") && titles.contains("Rename…"), "a row has its menu: \(titles)")
 }

@@ -16,7 +16,19 @@ func testPortState() {
     expect(port(.ready, isRunning: true) == .running, "and lights it when Android is up")
     expect(port(.stopping, isRunning: true) == .stopped && port(.stopped, isRunning: false) == .stopped, "it is dark from the moment of a stop")
     expect(port(.failed, isRunning: false) == .failed, "a failed start breaks it")
+    let asks = AppModel.Live(isRunning: true, life: LifecycleSnapshot(avd: "a", phase: .failed, milestones: BootMilestones(), failure: LaunchFailure(kind: .adbUnavailable, message: "")))
+    expect(PortState(asks) == .asking && ScreenLight(.asking) == .on, "Android that asks for a yes is up, and nothing is broken")
     expect(port(.ready, isRunning: false) == .stopped && port(.booting, isRunning: false) == .stopped, "an engine that died leaves no light on")
+}
+
+/// A screen wakes up on the way, and is only lit at the end of it.
+@MainActor
+func testScreenWakesUp() {
+    let way = [PortState.stopped, .filling(0), .filling(0.4), .filling(0.9), .filling(1), .running].map { ScreenLight($0).look.brightness }
+    expect(zip(way, way.dropFirst()).allSatisfy { $0 < $1 } && way.last == 1, "it is brighter with every step: \(way)")
+    let noon = Date(timeIntervalSince1970: 1_798_103_640), zone = TimeZone.current.secondsFromGMT(for: noon)
+    let clocks = ["en_US", "id_ID"].map { HomeScreen.clock(noon.addingTimeInterval(-Double(zone)), Locale(identifier: $0)) }
+    expect(clocks == ["9:14", "09.14"], "the clock is the one that Android shows there: \(clocks)")
 }
 
 /// The fill is exactly as long as the work that is done, and never spills over.
@@ -44,7 +56,13 @@ func testBrandContrast() {
         }
         let label = max(contrast(.action, .white, look), contrast(.action, .black, look))
         expect(label >= 4.5, "the label of the primary button in \(look.rawValue): \(label)")
-        expect(contrast(.chosen, .white, look) >= 4.5, "the label of the chosen tab in \(look.rawValue): \(contrast(.chosen, .white, look))")
+        // Since macOS 26 the system picks black or white for it, before it was always white.
+        var tab = contrast(.chosen, .white, look)
+        if #available(macOS 26, *) { tab = max(tab, contrast(.chosen, .black, look)) }
+        expect(tab >= 4.5, "the label of the chosen tab in \(look.rawValue): \(tab)")
+        // In the dark the row is a veil over the sidebar.
+        let row = look == .aqua ? NSColor.chosenRow : NSColor(white: 0x3E / 255, alpha: 1)
+        expect(contrast(.labelColor, row, look) >= 4.5 && contrast(.live, row, look) >= 3, "the chosen row in \(look.rawValue): \(contrast(.live, row, look))")
     }
 }
 

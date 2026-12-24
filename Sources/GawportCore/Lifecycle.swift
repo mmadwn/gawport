@@ -81,7 +81,7 @@ public struct LaunchFailure: Codable, Sendable, Equatable {
         case .engineExited: return tr("Android quit while it was starting")
         case .bootTimeout: return tr("The start took too long")
         case .adbUnavailable: return tr("Gawport cannot talk to Android")
-        case .unknown: return tr("Did not start")
+        case .unknown: return tr("Could not start")
         }
     }
 }

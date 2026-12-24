@@ -2,6 +2,9 @@ import Darwin
 import Foundation
 import GawportCore
 
+/// While this file is there, the engine takes its time to stop.
+nonisolated(unsafe) private var slowStop: UnsafeMutablePointer<CChar>?
+
 /// The test binary doubles as the engine: a copy named like the real one
 /// records how it was launched, opens the gRPC port and then waits.
 func runAsStubEngineIfAsked() {
@@ -25,6 +28,7 @@ func runAsStubEngineIfAsked() {
         // The last one: whoever sees it finds the others too.
         try? args.joined(separator: "\n").write(toFile: home + "/engine-args", atomically: true, encoding: .utf8)
     }
+    slowStop = strdup((env["HOME"] ?? "") + "/slow-stop")
     func log(_ line: String) { FileHandle.standardError.write(Data((line + "\n").utf8)) }
     let isStarting = env["GAWPORT_STUB_STARTING"] != nil
     if isStarting {
@@ -39,6 +43,7 @@ func runAsStubEngineIfAsked() {
         }
     } else if env["GAWPORT_STUB_UNSAVED"] == nil {
         signal(SIGTERM) { _ in
+            if let slowStop, access(slowStop, F_OK) == 0 { return }
             let line = "INFO         | Saving snapshot 'default_boot' took 5 ms\n"
             _ = line.withCString { write(STDOUT_FILENO, $0, strlen($0)) }
             _exit(0)
@@ -104,16 +109,18 @@ final class Sandbox: @unchecked Sendable {
         [ -e "$HOME/offline" ] && { echo "adb: device offline" >&2; exit 1; }
         [ -e "$HOME/hung" ] && exec sleep 60
         case "$*" in *app_process*)
+          [ -e "$HOME/helper-hangs" ] && exec sleep 60
           [ -e "$HOME/helper-breaks" ] && { cat "$HOME/helper-breaks" >&2; exit 1; } ;;
         esac
         case "$*" in
           *sys.boot_completed*) [ -e "$HOME/booting" ] || [ ! -e "$HOME/engine-pid" ] || echo 1 ;;
-          *screencap*) cat "$HOME/screen.png" ;;
+          *screencap*) [ -e "$HOME/slow-screen" ] && sleep 3; cat "$HOME/screen.png" ;;
           *"Helper wallpaper"*) cat "$HOME/wallpaper-id" 2>/dev/null || echo 0 ;;
-          *"Helper set-wallpaper"*) cat > "$HOME/wallpaper.png" ;;
+          *"Helper set-wallpaper"*|*"Helper use-wallpaper"*) cat > "$HOME/wallpaper.png" ;;
           *"Helper apps"*) cat "$HOME/app-list" ;;
           *md5sum*) cat "$HOME/app-state" ;;
           *"packages -3"*) cat "$HOME/user-packages" ;;
+          *"packages -e"*) cat "$HOME/all-packages" ;;
           *monkey*missing*) echo "No activities found to run, monkey aborted."; exit 252 ;;
           *"cmd game"*notes*) echo "Package com.example.notes is not of game type"; exit 255 ;;
           *install*bad.apk*) echo "Failure [INSTALL_PARSE_FAILED_NOT_APK]"; exit 1 ;;

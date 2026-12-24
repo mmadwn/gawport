@@ -29,6 +29,7 @@ final class PlayerView: NSView {
     /// The guest turned: its picture has another shape.
     func arrange() {
         let shape = surface.geometry.upright, scale = window?.backingScaleFactor ?? 2
+        chrome.isUpright = shape.height > shape.width
         var picture = PlayerLayout(shape: CGSize(width: shape.width, height: shape.height)).picture(in: bounds.size)
         picture.height = isFullscreen ? bounds.height : (picture.height * scale).rounded() / scale
         surface.frame = CGRect(x: 0, y: bounds.height - picture.height, width: bounds.width, height: picture.height)
@@ -37,6 +38,8 @@ final class PlayerView: NSView {
 
     private func changedMode() {
         chrome.setFullscreen(isFullscreen)
+        // There it lies on the picture or on black, and a pale bar would be the brightest thing on the screen.
+        chrome.appearance = isFullscreen ? NSAppearance(named: .darkAqua) : nil
         arrange()
         showBar(true)
         pointerMoved(to: nil)

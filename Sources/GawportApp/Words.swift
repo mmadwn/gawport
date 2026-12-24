@@ -60,6 +60,15 @@ func timeLeft(_ seconds: Double) -> String {
     return minutes < 90 ? tr("About \(minutes) minutes left") : tr("About \(Int((seconds / 3600).rounded())) hours left")
 }
 
+/// "60%"
+func percentage(_ part: Double) -> String { part.formatted(.percent.precision(.fractionLength(0))) }
+
+/// "10 GB": what somebody has to make room for needs no decimals. Never less than it is.
+func roughSize(_ bytes: Int64) -> String {
+    let unit: Int64 = bytes >= 1_000_000_000 ? 1_000_000_000 : 1_000_000
+    return size((bytes + unit - 1) / unit * unit)
+}
+
 func size(_ bytes: Int64) -> String {
     let formatter = ByteCountFormatter()
     formatter.countStyle = .file

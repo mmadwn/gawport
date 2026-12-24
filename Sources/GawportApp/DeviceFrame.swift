@@ -1,24 +1,26 @@
 import SwiftUI
 
-/// The light of a screen. Without it the last picture stays, dark and pale; a device that starts
-/// wakes up halfway between.
-enum ScreenLight {
-    case on, waking, off
+/// The light of a screen. Without it the last picture stays, dark and pale. While a device starts,
+/// its screen wakes up as the port fills.
+enum ScreenLight: Hashable {
+    case on, waking(Double), off
 
     init(_ state: PortState) {
         switch state {
-        case .running: self = .on
-        case .filling: self = .waking
+        case .running, .asking: self = .on
+        case .filling(let part): self = .waking(part)
         case .stopped, .failed: self = .off
         }
     }
 
     var look: (brightness: Double, saturation: Double) {
+        let part: Double
         switch self {
-        case .on: return (1, 1)
-        case .waking: return Metrics.waking
-        case .off: return Metrics.off
+        case .on: part = 1
+        case .waking(let done): part = Metrics.waking.from + (Metrics.waking.to - Metrics.waking.from) * min(max(done, 0), 1)
+        case .off: part = 0
         }
+        return (Metrics.off.brightness + (1 - Metrics.off.brightness) * part, Metrics.off.saturation + (1 - Metrics.off.saturation) * part)
     }
 }
 
@@ -59,7 +61,7 @@ struct DeviceFrame: View {
     /// Up from the first moment of a start, so a click on Start is answered at once.
     private var isUp: Bool {
         switch state {
-        case .filling, .running: return true
+        case .filling, .running, .asking: return true
         case .stopped, .failed: return false
         }
     }

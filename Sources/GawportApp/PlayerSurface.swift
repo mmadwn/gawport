@@ -13,7 +13,7 @@ final class PlayerSurface: NSView {
     var onPaste: (() -> Void)?
 
     /// Lies here until there is a picture, and says why there is none.
-    let cover = NSBox(), message = NSTextField(wrappingLabelWithString: "")
+    let cover = PlayerCoverView(rootView: PlayerCover())
     let caps = PassiveHost(rootView: PlayingCaps(controls: []))
     private(set) var draft: KeymapDraft?
     private(set) var editor: NSView?
@@ -38,22 +38,9 @@ final class PlayerSurface: NSView {
         layer = renderer.layer
         layer?.backgroundColor = .black
 
-        cover.boxType = .custom
-        cover.titlePosition = .noTitle
-        cover.borderWidth = 0
-        cover.fillColor = .stage
-        message.textColor = .labelColor
-        message.alignment = .center
-        // Labels that wrap can be selected, which would take the keyboard along.
-        message.isSelectable = false
-        message.translatesAutoresizingMaskIntoConstraints = false
-        cover.addSubview(message)
-        NSLayoutConstraint.activate([
-            message.centerXAnchor.constraint(equalTo: cover.centerXAnchor),
-            message.centerYAnchor.constraint(equalTo: cover.centerYAnchor),
-            message.widthAnchor.constraint(lessThanOrEqualTo: cover.widthAnchor, constant: -40),
-            message.widthAnchor.constraint(lessThanOrEqualToConstant: 420),
-        ])
+        cover.sizingOptions = []
+        // Its buttons lie on a dark picture.
+        cover.appearance = NSAppearance(named: .darkAqua)
         caps.sizingOptions = []
         for view in [caps, cover] { addSubview(view) }
         showCaps()
@@ -72,18 +59,13 @@ final class PlayerSurface: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    /// Says why there is no picture, and what is behind it if that is known.
-    func showMessage(_ text: String, _ reason: String? = nil) {
-        renderer.reset()
-        let lines = NSMutableAttributedString(string: text, attributes: [.font: NSFont.preferredFont(forTextStyle: .title3)])
-        if let reason {
-            lines.append(NSAttributedString(string: "\n" + reason, attributes: [.font: NSFont.preferredFont(forTextStyle: .body)]))
-        }
-        let centered = NSMutableParagraphStyle()
-        (centered.alignment, centered.paragraphSpacing) = (.center, 6)
-        lines.addAttributes([.paragraphStyle: centered, .foregroundColor: NSColor.labelColor], range: NSRange(location: 0, length: lines.length))
-        message.attributedStringValue = lines
+    /// Covers the picture with why there is none, until the next frame.
+    func show(_ content: PlayerCover.Content, picture: NSImage? = nil) {
+        if cover.isHidden { renderer.reset() }
         cover.isHidden = false
+        // A new root draws everything again, and this comes once a second.
+        guard cover.rootView.content != content || cover.rootView.picture !== picture else { return }
+        (cover.rootView.content, cover.rootView.picture) = (content, picture)
     }
 
     override var acceptsFirstResponder: Bool { true }

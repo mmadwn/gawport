@@ -60,7 +60,7 @@ public enum Engine {
             cores: hardware.cores, memoryMB: hardware.memoryMB,
             width: hardware.width, height: hardware.height, dpi: hardware.dpi,
             systemImage: systemImage, device: "medium_phone",
-            createdAt: Date(), lastPid: 0, graphicsDriver: driver
+            createdAt: Date(), lastPid: 0, graphicsDriver: driver, hasWallpaper: false
         )
         var config = ConfigFile(contents: """
         avd.ini.encoding=UTF-8
@@ -241,7 +241,7 @@ public enum Engine {
             throw error
         }
         LifecycleStore.shared.launched(instance.avdName, pid)
-        if monitored { DispatchQueue.global(qos: .utility).async { runBootMonitor(instance, engine: pid) } }
+        if monitored { DispatchQueue.global(qos: .utility).async { followBoot(instance, engine: pid) } }
 
         InstanceStore.shared.update(instance.id) { $0.lastPid = pid }
         return pid
@@ -338,6 +338,8 @@ public enum Engine {
     /// a new state or the one from the stop before does not fit the disk any
     /// more. A run that ended before that, or after a moment, changed nothing.
     public static func stateLeft(by log: String) -> StateLeft {
+        // What Gawport adds may quote the guest, which could claim anything.
+        let log = log.split(separator: "\n").filter { !$0.hasPrefix(GuestHelper.mark) || $0 == GuestHelper.mark + stoppedEarly }.joined(separator: "\n")
         // The engine says how long a save took once it is complete.
         if log.contains("Saving snapshot 'default_boot' took") { return .saved }
         let isBrief = log.contains("Not saving state: emulator ran for just") || log.contains(stoppedEarly)
@@ -355,6 +357,9 @@ public enum Engine {
     private static func log(of instance: Instance) -> String {
         (try? Data(contentsOf: instance.logFile)).map { String(decoding: $0, as: UTF8.self) } ?? ""
     }
+
+    /// Adds something to the log of an instance that is worth knowing when somebody looks for a reason.
+    public static func note(_ text: String, in instance: Instance) { GuestHelper.note(text, in: instance.logFile) }
 
     /// Seconds an engine gets to stop. Saving gigabytes of the guest's memory
     /// takes a second or two, but far longer on a busy Mac.
@@ -463,8 +468,16 @@ public enum Engine {
         return cancelled
     }
 
+    /// Everything that a start needs somebody for until Android is up and looks like it should.
+    public static func followBoot(_ instance: Instance, engine: Int32) {
+        runBootMonitor(instance, engine: engine)
+        let now = LifecycleStore.shared.snapshot(instance.avdName)
+        if now.phase == .ready, now.engine == engine { Wallpaper.giveOnce(to: instance.id) }
+    }
+
     /// Follows one engine until Android is up: gRPC listens, adb answers, the
-    /// boot is complete. Blocks; also what `gawport monitor` and `boot --wait` do.
+    /// boot is complete. Blocks. `gawport monitor` and `boot --wait` do it too.
+    /// The caller gives the wallpaper afterwards: Android is ready without it.
     public static func runBootMonitor(_ instance: Instance, engine: Int32) {
         let avd = instance.avdName
         var deadline = Date().addingTimeInterval(240)
@@ -489,7 +502,6 @@ public enum Engine {
                 if state == .ready {
                     prepareGuest(adb)
                     LifecycleStore.shared.bootCompleted(avd, by: engine)
-                    Wallpaper.giveOnce(to: instance.id, adb)
                     return
                 }
                 if !asked, adb.needsApproval {

@@ -56,6 +56,11 @@ private let small = CGSize(width: 760, height: 480)
         (device.sharesFolder, device.forwardsNotifications, device.usesMacCamera) = (true, true, true)
         return three(device, Samples.running(device, Samples.home720))
     },
+    .window("main-device-testing", CGSize(width: 460, height: 760)) {
+        DeviceTab(instance: Samples.device(1, "Pixel", image: "system-images;android-36.1;google_apis;arm64-v8a"), isReady: true, showsTesting: true)
+            .padding(.horizontal, 20).background(.stage).environmentObject(AppModel(showing: []))
+    },
+    .window("main-drop") { DropHint().frame(maxWidth: .infinity, maxHeight: .infinity).background(.stage) },
     main("stopped-phone", then: { $0.pick(segment: 1) }) { three(Samples.pixel, Samples.stopped()) },
     main("starting-clicked") { three(Samples.pixel, Samples.stopped(), operations: ["1": .init(title: tr("Starting"), kind: .start)]) },
     main("starting") { three(Samples.pixel, Samples.starting()) },

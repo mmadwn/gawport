@@ -21,8 +21,18 @@ extension NSColor {
     static let alarm = brand(light: 0xBE2323, dark: 0xFB716C)
     /// Text that steps back. The system's own grey is only 4 to 1 on paper.
     static let quiet = brand(light: 0x6B675E, dark: 0x9AA0A8, strong: (0x4A473F, 0xC2C8D0))
-    /// The chosen one of several tabs. Without colour, so that teal stays the only accent; macOS writes on it in white.
-    static let chosen = brand(light: 0x746F66, dark: 0x5B6169)
+    /// The chosen one of several tabs: a light segment, raised from the others, with ink on it. Before
+    /// version 26, macOS writes on it in white, so there it has to be darker.
+    static let chosen: NSColor = {
+        if #available(macOS 26, *) { return brand(light: 0xFFFFFF, dark: 0x4B525B) }
+        return brand(light: 0x746F66, dark: 0x5B6169)
+    }()
+    /// Around several tabs, so that the chosen one stands out of it.
+    static let groove = named { isDark, isStrong in NSColor(white: isDark ? 1 : 0, alpha: (isDark ? 0.06 : 0.05) * (isStrong ? 3 : 1)) }
+    /// Behind the chosen device in the list. Neutral, so that the port on it is what has colour.
+    static let chosenRow = named { isDark, isStrong in
+        isDark ? NSColor(white: 1, alpha: isStrong ? 0.22 : 0.1) : NSColor(srgbRed: 0.914, green: 0.898, blue: 0.863, alpha: 1)
+    }
     /// What a device stands on: warm paper, or cool graphite.
     static let stage = brand(light: 0xFCFAF6, dark: 0x121417)
     /// The outline of an empty port.
@@ -75,6 +85,8 @@ extension ShapeStyle where Self == Color {
     static var alarm: Color { Color(nsColor: .alarm) }
     static var quiet: Color { Color(nsColor: .quiet) }
     static var chosen: Color { Color(nsColor: .chosen) }
+    static var groove: Color { Color(nsColor: .groove) }
+    static var chosenRow: Color { Color(nsColor: .chosenRow) }
     static var stage: Color { Color(nsColor: .stage) }
     static var portEdge: Color { Color(nsColor: .portEdge) }
     static var screenOff: Color { Color(nsColor: .screenOff) }
@@ -90,6 +102,8 @@ extension ShapeStyle where Self == Color {
 extension Font {
     /// The name of a device above its stage.
     static let deviceName = Font.system(.largeTitle, weight: .semibold).width(.expanded)
+    /// The first words of the first run, beside a large device.
+    static let welcome = Font.system(.title, weight: .semibold).width(.expanded)
     /// What a screen or a sheet says first.
     static let screenTitle = Font.system(.title2, weight: .semibold).width(.expanded)
     /// A number that is the point of a screen, like the size of a download.
@@ -109,8 +123,9 @@ enum Metrics {
     static let sunk = 0.16
     /// Corners of a device, as a part of its short side.
     static let deviceCorner = 0.07
-    /// How bright and how colourful the screen of a device is while it starts, and while it is off.
-    static let waking = (brightness: 0.55, saturation: 0.7), off = (brightness: 0.35, saturation: 0.5)
+    /// How bright and how colourful the screen of a device is while it is off, and how much of the way
+    /// from there to its full light it goes during a start.
+    static let off = (brightness: 0.35, saturation: 0.5), waking = (from: 0.2, to: 0.85)
     /// The least a key cap measures in both directions, and its corners.
     static let cap: CGFloat = 26, capCorner: CGFloat = 6
 }
@@ -120,9 +135,29 @@ extension Animation {
     static let dock = Animation.spring(response: 0.4, dampingFraction: 1)
 }
 
+/// Switches and checkboxes in teal. A tint for a whole view would colour its plain buttons too.
+struct BrandToggle<Style: ToggleStyle>: ToggleStyle {
+    let style: Style
+    func makeBody(configuration: Configuration) -> some View { Toggle(configuration).toggleStyle(style).tint(.action) }
+}
+
+extension ToggleStyle where Self == BrandToggle<SwitchToggleStyle> {
+    static var brandSwitch: Self { .init(style: .switch) }
+}
+
+extension ToggleStyle where Self == BrandToggle<CheckboxToggleStyle> {
+    static var brandCheckbox: Self { .init(style: .checkbox) }
+}
+
 extension View {
     /// The one button of a view that moves things on.
     func primaryAction() -> some View { buttonStyle(.borderedProminent).tint(.action) }
+
+    /// For everything in a window or a sheet: one shape for all buttons, small ones too.
+    @ViewBuilder
+    func capsuleButtons() -> some View {
+        if #available(macOS 14, *) { buttonBorderShape(.capsule) } else { self }
+    }
 
     /// A button that opens something to read, inside of text.
     func textLink() -> some View { buttonStyle(.link).foregroundStyle(.live) }

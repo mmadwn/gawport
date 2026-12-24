@@ -5,26 +5,38 @@ import ImageIO
 /// The picture a new device starts with: the lit port, and its light on a dark
 /// surface. Android takes the colours of its own interface from it.
 public enum Wallpaper {
-    /// Sets it on an instance that has the one Android comes with. Done once:
-    /// from then on the wallpaper is up to the person who uses it.
-    static func giveOnce(to id: String, _ adb: Adb) {
-        guard let instance = InstanceStore.shared.get(id), instance.hasWallpaper != true else { return }
+    /// Sets it on a new instance while that has the one Android comes with. Done once: from then on
+    /// the wallpaper is up to the person who uses it, as it is on instances from before there was ours.
+    public static func giveOnce(to id: String) {
+        guard let instance = InstanceStore.shared.get(id), instance.hasWallpaper == false, let adb = Engine.adb(instance) else { return }
         do {
             let answer = String(decoding: try GuestHelper.call("wallpaper", on: adb), as: UTF8.self)
             guard let chosen = Int(answer.trimmingCharacters(in: .whitespacesAndNewlines)) else {
                 throw GawportError.failed("the guest helper answered “\(answer)”")
             }
-            if chosen == 0 {
-                let file = FileManager.default.temporaryDirectory.appendingPathComponent("gawport-wallpaper-\(UUID().uuidString).png")
-                defer { try? FileManager.default.removeItem(at: file) }
-                try png(width: instance.width, height: instance.height).write(to: file)
-                _ = try GuestHelper.call("set-wallpaper", input: file, on: adb)
-            }
+            if chosen == 0 { try send(to: instance, by: "set-wallpaper", adb) }
             InstanceStore.shared.update(id) { $0.hasWallpaper = true }
         } catch {
             // It is tried again after the next boot.
             GuestHelper.note("the wallpaper was not set: \(error.localizedDescription)", in: instance.logFile)
         }
+    }
+
+    /// Sets it because somebody asked for it, whatever is there now.
+    public static func use(on instance: Instance) throws {
+        guard Engine.refresh(instance).isRunning else { throw GawportError.failed(tr("\(instance.name) is not running.")) }
+        do { try send(to: instance, by: "use-wallpaper", Actions.adb(for: instance)) } catch {
+            GuestHelper.note("the wallpaper was not set: \(error.localizedDescription)", in: instance.logFile)
+            throw GawportError.failed(tr("Android did not take the picture. You can still choose one in Android's own settings."))
+        }
+        InstanceStore.shared.update(instance.id) { $0.hasWallpaper = true }
+    }
+
+    private static func send(to instance: Instance, by job: String, _ adb: Adb) throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("gawport-wallpaper-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try png(width: instance.width, height: instance.height).write(to: file)
+        _ = try GuestHelper.call(job, input: file, on: adb)
     }
 
     /// Draws it at the exact size of a screen, the same every time. In floating

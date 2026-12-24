@@ -29,9 +29,12 @@ enum GuestHelper {
         return result.out
     }
 
-    /// Adds a line to the instance's log, once per run.
+    /// How a line of ours begins in a log.
+    static let mark = "Gawport      | "
+
+    /// Adds a line to the instance's log, once per run. One line, whatever the guest puts into its words.
     static func note(_ text: String, in log: URL) {
-        let line = Data("Gawport      | \(text)\n".utf8)
+        let line = Data("\(mark)\(text.split(whereSeparator: \.isNewline).joined(separator: " "))\n".utf8)
         guard let logged = try? Data(contentsOf: log), logged.range(of: line) == nil else { return }
         // The engine is writing to it too, so only ever append.
         let file = open(log.path, O_WRONLY | O_APPEND)

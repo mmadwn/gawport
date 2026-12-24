@@ -89,7 +89,7 @@ struct AppGrid: View {
     private func tile(_ app: GuestApp) -> some View {
         Button { model.open(app, on: instance) } label: {
             VStack(spacing: 6) {
-                AppIcon(app: app, instance: instance).frame(width: Self.icon, height: Self.icon).opacity(isReady ? 1 : 0.55)
+                AppIcon(app: app, instance: instance).frame(width: Self.icon, height: Self.icon).opacity(isReady ? 1 : 0.85)
                 // A package has no spaces to break at, so it may break after each dot.
                 Text(verbatim: app.name == app.package ? app.name.replacingOccurrences(of: ".", with: ".\u{200B}") : app.name)
                     .font(.callout).foregroundStyle(isReady ? Color.primary : .quiet)
@@ -100,9 +100,9 @@ struct AppGrid: View {
         .buttonStyle(TileStyle(isSelected: isFocused && selected == app.id))
         .focusable(false)
         .contextMenu { menu(for: app) }
-        .help(app.name)
+        .help(isReady ? app.name : tr("Starts \(instance.name) and opens \(app.name)"))
         .accessibilityLabel(app.name)
-        .accessibilityHint(isReady ? "" : tr("Starts the device first"))
+        .accessibilityHint(isReady ? "" : tr("The device starts first, then the app opens"))
         .accessibilityAddTraits(isFocused && selected == app.id ? .isSelected : [])
         .id(app.id)
     }
@@ -210,7 +210,7 @@ private struct TileStyle: ButtonStyle {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         configuration.label
             .background(.primary.opacity(isHovered ? 0.06 : 0), in: shape)
-            .overlay { if isSelected { shape.strokeBorder(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 3) } }
+            .overlay { if isSelected { shape.strokeBorder(.action, lineWidth: 3) } }
             .opacity(configuration.isPressed ? 0.7 : 1)
             .contentShape(shape)
             .onHover { isHovered = $0 }

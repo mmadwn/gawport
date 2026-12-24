@@ -64,6 +64,12 @@ public struct EngineBinary: Equatable, Sendable {
         return all.first(where: \.isAccepted) ?? all.first
     }
 
+    /// Whether devices can run without a download. An engine that was picked and is too old does not count
+    /// when a good one is there: the error of a start says to choose that one in Settings.
+    public static var isInstalled: Bool {
+        automatic?.isSupported == true || current.map { $0.isSupported && FileManager.default.isExecutableFile(atPath: $0.url.path) } == true
+    }
+
     /// How to get from an engine that is too old or untested to a better one.
     public enum WayBack { case use, download }
 
@@ -86,7 +92,7 @@ public struct EngineBinary: Equatable, Sendable {
             throw GawportError.failed(tr("The chosen Android Emulator is gone: \(engine.url.path). Choose another one in Settings."))
         }
         guard engine.isSupported else {
-            throw GawportError.failed(tr("Android Emulator \(engine.version ?? "") is too old: it can crash while it shows a device. Gawport needs \(minimumVersion) or later."))
+            throw GawportError.failed(tr("Android Emulator \(engine.version ?? "") is too old: it can crash while it shows a device. Gawport needs \(minimumVersion) or later. Choose another one in Settings."))
         }
         return engine
     }

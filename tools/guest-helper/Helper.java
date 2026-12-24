@@ -30,6 +30,7 @@ import java.util.Set;
  *
  *   wallpaper        print the id of the wallpaper; 0 means that nobody has chosen one
  *   set-wallpaper    make the PNG on standard input the wallpaper, if the id is still 0
+ *   use-wallpaper    the same, whatever is there now
  *   apps             print the apps of the launcher; `GuestApps` reads the format
  *
  * It uses calls that Android hides from apps. When one is gone, it says so and exits with 1.
@@ -44,7 +45,8 @@ public final class Helper {
             Context context = shellContext();
             switch (args[0]) {
                 case "wallpaper": System.out.println(wallpaperId(wallpapers(context))); break;
-                case "set-wallpaper": setWallpaper(wallpapers(context)); break;
+                case "set-wallpaper": if (wallpaperId(wallpapers(context)) == 0) setWallpaper(wallpapers(context)); break;
+                case "use-wallpaper": setWallpaper(wallpapers(context)); break;
                 case "apps": listApps(context.getPackageManager()); break;
                 default: throw new IllegalArgumentException("unknown job " + args[0]);
             }
@@ -85,7 +87,6 @@ public final class Helper {
     }
 
     private static void setWallpaper(WallpaperManager manager) throws IOException {
-        if (wallpaperId(manager) != 0) return;
         manager.setStream(System.in, null, true, WallpaperManager.FLAG_SYSTEM | WallpaperManager.FLAG_LOCK);
         if (wallpaperId(manager) == 0) throw new IOException("Android did not take the picture");
     }
@@ -107,17 +108,29 @@ public final class Helper {
             ApplicationInfo app = entry.activityInfo.applicationInfo;
             // Gawport opens an app by its package, so the first of its activities stands for it.
             if (!seen.add(app.packageName)) continue;
-            PackageInfo info = packages.getPackageInfo(app.packageName, 0);
-            put(out, app.packageName);
-            put(out, entry.loadLabel(packages).toString());
-            // With the time, because a test build often comes again under the same number.
-            put(out, info.getLongVersionCode() + "-" + info.lastUpdateTime / 1000);
-            put(out, ((app.flags & ApplicationInfo.FLAG_SYSTEM) != 0 ? "system" : "user")
-                    + (app.category == ApplicationInfo.CATEGORY_GAME ? " game" : " other"));
-            put(out, icon(entry, packages));
+            try {
+                out.write(describe(entry, app, packages));
+            } catch (Exception | OutOfMemoryError gone) {
+                // Uninstalled while the list is read, for example. The others still have names.
+            }
         }
         out.writeInt(0);
         out.close();
+    }
+
+    /** All or nothing: half an app would spoil those behind it. */
+    private static byte[] describe(ResolveInfo entry, ApplicationInfo app, PackageManager packages) throws Exception {
+        PackageInfo info = packages.getPackageInfo(app.packageName, 0);
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(bytes);
+        put(out, app.packageName);
+        put(out, entry.loadLabel(packages).toString());
+        // With the time, because a test build often comes again under the same number.
+        put(out, info.getLongVersionCode() + "-" + info.lastUpdateTime / 1000);
+        put(out, ((app.flags & ApplicationInfo.FLAG_SYSTEM) != 0 ? "system" : "user")
+                + (app.category == ApplicationInfo.CATEGORY_GAME ? " game" : " other"));
+        put(out, icon(entry, packages));
+        return bytes.toByteArray();
     }
 
     private static void put(DataOutputStream out, String text) throws IOException {

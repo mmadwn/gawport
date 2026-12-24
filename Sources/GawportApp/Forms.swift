@@ -115,6 +115,7 @@ struct InstanceForm: View {
             }
             .padding(16)
         }
+        .capsuleButtons()
         .frame(width: 460)
         .fixedSize(horizontal: false, vertical: true)
         .onAppear {
@@ -134,7 +135,7 @@ struct InstanceForm: View {
     private var heading: some View {
         HStack(alignment: .top, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(instance.map { tr("Hardware of \($0.name)") } ?? tr("New Device")).font(.screenTitle).lineLimit(3)
+                Text(instance.map { tr("Hardware for \($0.name)") } ?? tr("New Device")).font(.screenTitle).lineLimit(3)
                 if instance != nil {
                     FormNote(tr("The next start takes longer and begins fresh. Snapshots only work with the hardware they were saved with."))
                 }
@@ -203,7 +204,7 @@ private extension PerformanceProfile {
         switch self {
         case .economy: return tr("For several devices at once. Uses 2 cores and 2 GB of memory.")
         case .balanced: return tr("For most apps and games. Uses 4 cores and 4 GB of memory.")
-        case .high: return tr("For one demanding game. Uses more cores and memory, and shows 120 pictures a second.")
+        case .high: return tr("For one demanding game. Uses more cores and memory, and runs at up to 120 frames per second.")
         }
     }
 }
@@ -258,6 +259,7 @@ struct NameForm: View {
                 Button(action, action: run).primaryAction().keyboardShortcut(.defaultAction)
             }
         }
+        .capsuleButtons()
         .padding(20)
         .frame(width: 360)
     }
