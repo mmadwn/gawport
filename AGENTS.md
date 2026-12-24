@@ -42,9 +42,10 @@ python3 -m http.server -d site 8080   # the download page; a push to main that t
 swift build -c release --product GawportApp
 ```
 
-`GawportTests` runs `gawport` against a throwaway home and a stand-in engine (`Sandbox`), so fixes in
-the core get a check there. `WindowTests` opens real player windows without showing them, in a
-throwaway home as well. A change to a screen gets a look at its pictures from `GawportGallery`; a new
+`GawportTests` starts itself again in a throwaway home (`TestHome`), and the first test proves that no path
+leads out of it. `Sandbox` runs `gawport` against a stand-in engine in a home of its own, so fixes in the core
+get a check there. `WindowTests` opens real player windows without showing them. Tests wait for a thing with
+`wait`, not for a time: a busy Mac needs ten seconds for what usually takes a tenth of one. A change to a screen gets a look at its pictures from `GawportGallery`; a new
 state of a screen gets a scene. A popover only exists on a screen, so the windows of those scenes
 stand behind the desktop for a moment. What a player shows still has to be seen in the running app.
 
@@ -68,11 +69,15 @@ stand behind the desktop for a moment. What a player shows still has to be seen 
   a shifted digit. Send key codes.
 - **An AVD's `.ini` needs `target=android-<release>`.** Without it the emulator silently runs the
   guest without virtualization. `Engine.writeIni` is the only writer.
-- **In the app's windows an instance is a "device"** (Indonesian: "gawai"), it is started and stopped,
-  and "36.1" is "Android 16" (`Words.swift`). Engine names, ports and packages stay in details, menus
-  and the CLI, whose commands keep their names. Errors are shared by both, so they say "device" too.
+- **People read "device", never "instance"** (Indonesian: "gawai"). It is started and stopped, not booted,
+  "36.1" is "Android 16", and the window that shows it is "the device's window". That holds for the app,
+  the CLI's texts, the README and the site. The commands of the CLI and the code keep their names. The
+  engine is "Android Emulator"; ports, packages and file names stay in details and in the CLI.
 - **Every text people see goes through `tr` or a SwiftUI literal** and has an entry in
   `Resources/id.lproj`; `testTranslations` fails otherwise.
+- **Everything in the bar of a device's window is in the menu Controls too.** Keys pressed in that window
+  belong to Android, so the menu is the way there without a pointer. `spoken` in the tests reads what
+  VoiceOver finds.
 - **The guest helper uses calls that Android hides**, and a new Android may close them. Whatever it
   does needs a fallback and a line in the instance's log, and must not hold up a boot. Without the
   app bundle, `GAWPORT_GUEST_HELPER=Resources/guest-helper.dex` says where it is.

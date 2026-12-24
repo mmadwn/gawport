@@ -15,9 +15,9 @@ body:
       label: Steps
       description: How to get there. If it is about one app or game, say which and where you got it.
       placeholder: |
-        1. Boot an instance with the High profile.
+        1. Start a device with the High profile.
         2. Open the game and rotate it.
-        3. The player goes dark.
+        3. The device's window goes dark.
     validations:
       required: true
   - type: input
@@ -35,7 +35,7 @@ body:
     attributes:
       label: Instance log
       description: >-
-        Select the instance, choose Instance › Show Log, click Show in Finder, and drag the file in here.
+        Select the device, choose Device › Show Log, click Show in Finder, and drag the file in here.
         Every boot starts a new log. If you have booted again since, take the one that ends in
         `.previous.log`. Logs are in `~/Library/Logs/Gawport`. They contain the name of your Mac account,
         and this page is public, so have a look before you post one.
@@ -44,6 +44,6 @@ body:
     attributes:
       label: Crash report
       description: >-
-        Only if Gawport or an instance quit by itself. macOS keeps these in
+        Only if Gawport or a device quit by itself. macOS keeps these in
         `~/Library/Logs/DiagnosticReports` (in Finder: Go › Go to Folder…). Look for a file from that
         minute whose name starts with `GawportApp` or `qemu-system`, and drag it in here.
