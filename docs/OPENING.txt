@@ -9,8 +9,9 @@ You do this once. macOS asks because Gawport is not signed with a paid Apple
 developer account. Check that you downloaded it from
 https://github.com/mmadwn/gawport/releases before you allow it.
 
-On first start Gawport downloads Google's Android Emulator and an Android image
-(about 2.4 GB) straight from Google.
+On first start Gawport downloads Google's Android Emulator and Android itself
+(about 2.4 GB) straight from Google. Meanwhile you name your first device, which
+then starts by itself.
 
 What it needs: a Mac with Apple silicon, macOS 13 or later, and about 12 GB of
 free space. 16 GB of memory is recommended. Gawport was only tested on macOS
@@ -18,8 +19,8 @@ free space. 16 GB of memory is recommended. Gawport was only tested on macOS
 untested. Intel Macs do not work.
 
 What leaves your Mac: Gawport itself sends nothing. Google's emulator asks
-Google for newer versions, and is started with usage data switched off. Android
-inside talks to Google like any Android device.
+Google for newer versions, and is started with usage data switched off. The
+Android on your devices talks to Google like any other.
 
 If something goes wrong: Help > Report a Problem... opens the form, and Help >
 Copy System Details puts the line it asks for on the clipboard.
@@ -39,8 +40,9 @@ Cukup sekali. macOS bertanya karena Gawport tidak ditandatangani dengan akun
 developer Apple berbayar. Pastikan Anda mengunduhnya dari
 https://github.com/mmadwn/gawport/releases sebelum mengizinkannya.
 
-Saat pertama dibuka, Gawport mengunduh Android Emulator dan image Android
-(sekitar 2,4 GB) langsung dari Google.
+Saat pertama dibuka, Gawport mengunduh Android Emulator dan Android-nya
+(sekitar 2,4 GB) langsung dari Google. Sambil menunggu, beri nama gawai pertama
+Anda. Gawai itu menyala sendiri begitu unduhan selesai.
 
 Yang diperlukan: Mac dengan Apple silicon, macOS 13 atau lebih baru, dan ruang
 kosong sekitar 12 GB. Disarankan memori 16 GB. Gawport baru diuji di macOS 26.5,
@@ -49,8 +51,8 @@ di Apple M5 dengan memori 16 GB. macOS yang lebih lama dan Mac dengan memori
 
 Yang keluar dari Mac Anda: Gawport sendiri tidak mengirim apa pun. Emulator
 Google menanyakan versi baru ke Google, dan dijalankan dengan pengiriman data
-pemakaian dimatikan. Android di dalamnya berhubungan dengan Google seperti
-perangkat Android biasa.
+pemakaian dimatikan. Android di gawai Anda berhubungan dengan Google seperti
+ponsel Android biasa.
 
 Kalau ada masalah: Bantuan > Laporkan Masalah... membuka formulirnya, dan
 Bantuan > Salin Detail Sistem menyalin baris yang diminta di sana.

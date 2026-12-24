@@ -20,6 +20,11 @@ public struct Adb: Sendable {
         try Shell.run(exe, base(args), timeout: timeout)
     }
 
+    /// Like `run`, with a file as the input and the output byte for byte.
+    func raw(_ args: [String], input: URL? = nil, timeout: TimeInterval? = nil) throws -> (status: Int32, out: Data, err: Data) {
+        try Shell.raw(exe, base(args), input: input, timeout: timeout)
+    }
+
     /// Runs a command in the guest and returns what it prints. Throws when it
     /// fails, or never gets there.
     public func shell(_ command: String, timeout: TimeInterval? = nil) throws -> String {
@@ -34,10 +39,14 @@ public struct Adb: Sendable {
         try Shell.data(exe, base(["exec-out", command]), timeout: timeout)
     }
 
-    public func isBooted() -> Bool {
-        guard let r = try? run(["shell", "getprop", "sys.boot_completed"],
-                               timeout: Self.probeTimeout) else { return false }
-        return r.out.trimmingCharacters(in: .whitespacesAndNewlines) == "1"
+    public func isBooted() -> Bool { bootState() == .ready }
+
+    enum BootState { case silent, starting, ready }
+
+    /// Android answers well before it is up.
+    func bootState() -> BootState {
+        guard let r = try? run(["shell", "getprop", "sys.boot_completed"], timeout: Self.probeTimeout), r.ok else { return .silent }
+        return r.out == "1" ? .ready : .starting
     }
 
     /// Android wants someone to confirm this Mac's key on its screen first.
@@ -79,12 +88,20 @@ public struct Adb: Sendable {
         try shellData("screencap -p", timeout: Self.probeTimeout)
     }
 
+    /// The screen, to remember a device by. Empty while Android asks there whether to switch it off, and after a yes.
+    public func glance() throws -> Data {
+        try shellData("""
+        [ -n "$(getprop sys.shutdown.requested)" ] || dumpsys window displays 2>/dev/null | grep 'mCurrentFocus=.*ActionsDialog' >/dev/null || screencap -p
+        """, timeout: Self.probeTimeout)
+    }
+
     public func install(apk: URL) throws -> CommandResult {
         try run(["install", "-r", apk.path])
     }
 
-    public func thirdPartyPackages() throws -> [String] {
-        try Self.packageNames(from: shell("pm list packages -3", timeout: Self.probeTimeout))
+    /// Every package, or only those that somebody installed (-3), that are on (-e) or off (-d).
+    func packages(_ which: String = "") throws -> [String] {
+        try Self.packageNames(from: shell("pm list packages \(which)", timeout: Self.probeTimeout))
     }
 
     /// Parses `pm list packages` output: one `package:<name>` per line, LF or
@@ -99,8 +116,11 @@ public struct Adb: Sendable {
 
     public func uninstall(package: String) throws -> CommandResult { try run(["uninstall", package], timeout: 60) }
 
+    /// Opens an app the way a launcher does. `monkey` is shorter, and turned a rotated device upright again.
     public func launch(package: String) throws -> CommandResult {
-        try run(["shell", "monkey", "-p", package, "-c", "android.intent.category.LAUNCHER", "1"])
+        let intent = "-a android.intent.action.MAIN -c android.intent.category.LAUNCHER"
+        // The first of its activities, like the one that the list of apps has the name and the icon of.
+        return try run(["shell", "a=$(cmd package query-activities --brief \(intent) \(package) | grep -m 1 -o '\(package)/[^ ]*') && am start \(intent) -f 0x10200000 -n \"$a\""])
     }
 
     /// False when the engine was not reached, as in its first seconds.

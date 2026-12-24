@@ -9,7 +9,7 @@ public enum Support {
     public static func systemDetails(version: String, engine: EngineBinary? = .current) -> String {
         let info = ProcessInfo.processInfo, os = info.operatingSystemVersion
         let macOS = [os.majorVersion, os.minorVersion, os.patchVersion].map(String.init).joined(separator: ".")
-        let engine = engine.map { ($0.version ?? "local build") + ($0.isTested ? " (tested)" : " (untested)") } ?? "not installed"
+        let engine = engine.map { ($0.version ?? "local build") + ($0.isTested ? " (tested)" : $0.isUntested ? " (untested)" : "") } ?? "not installed"
         return ["Gawport \(version)", "macOS \(macOS)", system("hw.model"), system("machdep.cpu.brand_string"),
                 "\(info.physicalMemory >> 30) GB", "Android Emulator \(engine)"].joined(separator: ", ")
     }

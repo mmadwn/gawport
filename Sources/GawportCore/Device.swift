@@ -77,17 +77,42 @@ public struct DeviceModel: Equatable, Hashable, Sendable {
     ]
 }
 
+extension SystemImage {
+    /// "16" for the release "36.1": people know Android by this number.
+    public var android: String {
+        guard let level = Int(release.prefix(while: \.isNumber)) else { return release }
+        switch level {
+        case 33...: return String(level - 20)
+        case 31, 32: return "12"
+        case 28...30: return String(level - 19)
+        default: return release
+        }
+    }
+
+    /// "Android 16 with the Play Store". The release is only added when another one would read the same.
+    public func title(among others: [SystemImage] = []) -> String {
+        let isShared = others.contains { $0.release != release && $0.android == android }
+        let name = isShared ? "\(android) (\(release))" : android
+        return hasPlayStore ? tr("Android \(name) with the Play Store") : tr("Android \(name) without the Play Store, with root")
+    }
+
+    /// What an instance needs and this Mac does not have.
+    static func isMissing(_ id: String) -> GawportError {
+        .failed(tr("This device needs \(SystemImage(id: id)?.title() ?? id), which is not on this Mac. Download it in Settings."))
+    }
+}
+
 extension Actions {
     /// Turns adb's shell into root or back. Only debug images allow it.
     public static func setRoot(_ instance: Instance, _ isRoot: Bool) throws {
         guard SystemImage(id: instance.systemImage)?.allowsRoot == true else {
-            throw GawportError.failed(tr("\(instance.name) runs an image with the Play Store, which Google keeps locked. Create an instance with an image without it for root."))
+            throw GawportError.failed(tr("\(instance.name) has the Play Store, and Google keeps such versions of Android locked. For root access, create a device without it."))
         }
         let adb = try adb(for: instance)
         _ = try adb.run([isRoot ? "root" : "unroot"], timeout: Adb.probeTimeout)
         // adbd restarts to change user.
         _ = try adb.run(["wait-for-device"], timeout: Adb.probeTimeout)
-        guard try isRootShell(instance) == isRoot else { throw GawportError.failed(tr("Android did not change the user of its shell.")) }
+        guard try isRootShell(instance) == isRoot else { throw GawportError.failed(tr("Android did not change the root access.")) }
     }
 
     public static func isRootShell(_ instance: Instance) throws -> Bool {
@@ -119,7 +144,7 @@ extension Actions {
         let parts = text.trimmingCharacters(in: .whitespaces).split(separator: ":", omittingEmptySubsequences: false)
         guard parts.count == 2, let port = Int(parts[1]), (1...65535).contains(port),
               parts[0].range(of: "^[A-Za-z0-9.-]+$", options: .regularExpression) != nil else {
-            throw GawportError.failed(tr("A proxy looks like 192.168.1.10:8080, not “\(text)”."))
+            throw GawportError.failed(tr("Enter a proxy like 192.168.1.10:8080."))
         }
         return "\(["localhost", "127.0.0.1"].contains(parts[0]) ? "10.0.2.2" : String(parts[0])):\(port)"
     }
@@ -149,7 +174,7 @@ public struct Coordinate: Equatable, Sendable {
     public init(_ text: String) throws {
         let numbers = text.split { $0 == "," || $0.isWhitespace }.map { Double($0) }
         guard numbers.count == 2, let latitude = numbers[0], let longitude = numbers[1] else {
-            throw GawportError.failed(tr("A place looks like -6.2088, 106.8456, not “\(text)”."))
+            throw GawportError.failed(tr("Enter coordinates like -6.2088, 106.8456."))
         }
         try self.init(latitude: latitude, longitude: longitude)
     }

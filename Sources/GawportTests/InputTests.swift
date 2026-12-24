@@ -207,7 +207,7 @@ func testMacro() async {
                              .init(at: 60, action: .key(30, down: false))], duration: 60)
     let stopped = Guest()
     let playing = Task { await half.play { stopped.input.perform($0) } }
-    try? await Task.sleep(for: .milliseconds(80))
+    while stopped.touches.isEmpty || stopped.keys.isEmpty { await Task.yield() }
     playing.cancel()
     await playing.value
     expect(stopped.touches.map(\.down) == [true, false] && stopped.keys == ["+30", "-30"],

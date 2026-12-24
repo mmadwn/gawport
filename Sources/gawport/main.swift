@@ -4,27 +4,28 @@ import GawportGRPC
 import GawportInput
 
 let usage = """
-gawport — Android emulator instance manager
+gawport: Android devices on this Mac, from the command line
 
   gawport setup [--image ID] [--accept-terms]
       download what is missing from Google; without the flag, show Google's terms
-  gawport list
+  gawport list                    your devices: number, name, files, screen, power, state, port
   gawport create <name> [hardware] [--image ID] [--device ID] [--storage GB]
-  gawport images                  Android images installed on this Mac
-  gawport devices                 screens of real phones and tablets
+  gawport images                  Android versions on this Mac, for --image
+  gawport devices                 real phones and tablets, for --device
   gawport config <name> [hardware] [--preset NAME]
       hardware: --cores N --ram MB --width W --height H --dpi D --hz 60|90|120
                 --profile economy|balanced|high --driver automatic|kosmickrisp|moltenvk
-  gawport presets
-  gawport prefs <name>
+  gawport presets                 screens, for --preset
+  gawport prefs <name>            the hardware of a device
   gawport boot <name> [--windowed] [--cold] [--snapshot NAME] [--wait]
+      start a device; --cold starts it fresh, --wait returns once Android is ready
   gawport stop <name>
-  gawport delete <name>
+  gawport status <name>
+  gawport delete <name>           move a device to the Trash
   gawport rename <name> <new name>
   gawport clone <name> <new name>
   gawport backup <name> <file>
   gawport restore <file> [<new name>]
-  gawport status <name>
   gawport snapshots <name>
   gawport snapshot-save <name> <snapshot>
   gawport snapshot-delete <name> <snapshot>
@@ -32,10 +33,13 @@ gawport — Android emulator instance manager
   gawport record <name> <out.mp4> [--seconds N]
   gawport notifications <name>
   gawport install <name> <file>   .apk, .apks, .apkm or .xapk
-  gawport apps <name>
+  gawport apps <name>             name and package of every app
   gawport launch <name> <package>
   gawport uninstall <name> <package>
   gawport fps <name> <package> <rate>|auto
+  gawport home <name>             set Gawport's home screen and switch off the apps that few people need
+  gawport app <name> <package> on|off   switch one of Android's own apps on or off
+  gawport wallpaper <name>        set Gawport's wallpaper
   gawport free <name>             close background apps, clear app caches
   gawport eco <name> on|off       let it run only on what the Mac has to spare
   gawport gps <name> <latitude> <longitude>
@@ -43,16 +47,16 @@ gawport — Android emulator instance manager
   gawport shake <name>
   gawport airplane <name> on|off
   gawport proxy <name> <host:port>|off
-  gawport root <name> on|off      only on images without the Play Store
-  gawport camera <name> mac|test        from the next boot
-  gawport microphone <name> on|off      from the next boot
-  gawport send <name> <file>...   copy files to the guest's Downloads
+  gawport root <name> on|off      only on devices without the Play Store
+  gawport camera <name> mac|test        applies the next time it starts
+  gawport microphone <name> on|off      applies the next time it starts
+  gawport send <name> <file>...   copy files to Downloads on the device
   gawport sync <name>             sync the shared folder once
   gawport tap <name> <x> <y> [--times N] [--every MS]
       x and y are fractions of the picture, from 0 to 1
   gawport macros
   gawport play <name> <macro> [--times N | --loop] [--speed X]
-  gawport engine [<path>|auto]    show or pick the emulator build
+  gawport engine [<path>|auto]    show or choose the Android Emulator that devices run on
 """
 
 /// The command line after the command: positional words, `--flag`s and
@@ -110,7 +114,7 @@ struct Arguments {
     }
 
     mutating func instance() throws -> Instance {
-        try Engine.refresh(InstanceStore.shared.find(word("instance name")))
+        try Engine.refresh(InstanceStore.shared.find(word("device name")))
     }
 
     mutating func hardware() throws -> PreferencesPatch {
@@ -139,7 +143,7 @@ struct Arguments {
     }
 }
 
-/// Runs input against a booted instance and returns once it has arrived.
+/// Runs input against a running instance and returns once it has arrived.
 @MainActor
 func play(on instance: Instance, _ actions: (PlayerInput) async throws -> Void) async throws {
     guard let access = Engine.grpcAccess(instance) else { throw GawportError.failed("\(instance.name) is not running.") }
@@ -176,7 +180,7 @@ func run(_ command: String, _ args: inout Arguments) async throws {
         for p in packages {
             print("downloading \(p.id)")
             try await SdkInstaller.install(p) { step in
-                if step == .unpacking { print("unpacking \(p.id)") }
+                if step == .unpacking(0) { print("unpacking \(p.id)") }
             }
         }
         print("ready")
@@ -184,7 +188,7 @@ func run(_ command: String, _ args: inout Arguments) async throws {
     case "list":
         try args.finish()
         let all = store.all.map(Engine.refresh)
-        if all.isEmpty { print("no instances") }
+        if all.isEmpty { print("no devices") }
         for i in all {
             print("\(i.id)\t\(i.name)\t\(i.avdName)\t\(i.width)x\(i.height)\t\(i.cores)c/\(i.memoryMB)MB\t"
                 + "\(i.isRunning ? "running" : "stopped")\tport \(i.port)")
@@ -246,16 +250,42 @@ func run(_ command: String, _ args: inout Arguments) async throws {
         let windowed = args.flag("--windowed"), cold = args.flag("--cold"), wait = args.flag("--wait")
         let snapshot = try args.option("--snapshot")
         try args.finish()
-        let pid = try Engine.boot(instance, headless: !windowed, cold: cold, snapshot: snapshot)
-        print("booted pid \(pid) on \(instance.serial)")
-        guard wait else { return try spawnMonitor(of: instance) }
-        Engine.runBootMonitor(instance)
+        let pid = try Engine.boot(instance, headless: !windowed, cold: cold, snapshot: snapshot, monitored: false)
+        print("started \(instance.name): pid \(pid), \(instance.serial)")
+        try spawnMonitor(of: instance, engine: pid)
+        guard wait else { return }
+        Engine.runBootMonitor(instance, engine: pid)
         let life = LifecycleStore.shared.snapshot(instance.avdName)
         guard life.phase == .ready else { throw GawportError.failed(life.statusLine()) }
         print("ready")
 
     case "monitor":
-        Engine.runBootMonitor(try args.instance())
+        let instance = try args.instance(), text = try args.word("PID of the emulator")
+        try args.finish()
+        guard let pid = Int32(text) else { throw GawportError.failed("A PID is a number, not “\(text)”.") }
+        Engine.followBoot(instance, engine: pid)
+
+    case "home":
+        let instance = try args.instance()
+        try args.finish()
+        // Read now: afterwards they are off.
+        _ = try? GuestApps.list(instance)
+        let whatGoesOff = GuestHome.whatGoesOff(on: instance)
+        try GuestHome.use(on: instance)
+        print("\(instance.name) has Gawport's home screen")
+        print(whatGoesOff)
+
+    case "app":
+        let instance = try args.instance(), package = try args.word("package"), isOn = try args.isOn()
+        try args.finish()
+        try GuestHome.setOn(isOn, package, on: instance)
+        print("\(package): \(isOn ? "on" : "off")")
+
+    case "wallpaper":
+        let instance = try args.instance()
+        try args.finish()
+        try Wallpaper.use(on: instance)
+        print("\(instance.name) has Gawport's wallpaper")
 
     case "stop":
         let instance = try args.instance()
@@ -341,7 +371,7 @@ func run(_ command: String, _ args: inout Arguments) async throws {
     case "apps":
         let instance = try args.instance()
         try args.finish()
-        try Actions.adb(for: instance).thirdPartyPackages().forEach { print($0) }
+        for app in try GuestApps.list(instance) { print("\(app.name)\t\(app.package)\(app.isOff == true ? "\toff" : "")") }
 
     case "launch":
         let instance = try args.instance(), package = try args.word("package")
@@ -465,7 +495,7 @@ func run(_ command: String, _ args: inout Arguments) async throws {
 
     case "macros":
         try args.finish()
-        print(Macro.names.isEmpty ? "no macros; record one in a player" : Macro.names.joined(separator: "\n"))
+        print(Macro.names.isEmpty ? "no macros; record one in the window of a device" : Macro.names.joined(separator: "\n"))
 
     case "play":
         let instance = try args.instance(), macro = try Macro.load(args.word("macro name"))
@@ -493,15 +523,14 @@ func run(_ command: String, _ args: inout Arguments) async throws {
 func printStatus(_ instance: Instance) {
     let adb = Engine.adb(instance)
     let booted = instance.isRunning && adb?.isBooted() == true
-    LifecycleStore.shared.observe(instance.avdName, running: instance.isRunning,
-                                  grpcOpen: Engine.grpcReady(instance), booted: booted)
+    Engine.observe(instance, booted: booted)
     let life = LifecycleStore.shared.snapshot(instance.avdName), steps = life.milestones
     print("running: \(instance.isRunning)")
     print("booted:  \(booted)")
     print("phase:   \(life.phase.rawValue)")
     print("progress: \(life.statusLine())")
     if let failure = life.failure {
-        print("failure: \(failure.kind.rawValue) — \(failure.message)")
+        print("failure: \(failure.kind.rawValue)" + (failure.message.isEmpty ? "" : " — \(failure.message)"))
         print("recovery: \(failure.recovery.map(\.rawValue).joined(separator: ","))")
     }
     for (label, end) in [("grpc:    ", steps.grpcReadyAt), ("booted:  ", steps.bootCompletedAt),
@@ -518,18 +547,18 @@ func printEngines() {
     let current = EngineBinary.current
     var engines = EngineBinary.installed
     if let current, !engines.contains(current) { engines.insert(current, at: 0) }
-    if engines.isEmpty { print("no engine installed") }
+    if engines.isEmpty { print("Android Emulator is not installed") }
     for engine in engines {
-        print("\(engine == current ? "*" : " ") \(engine.label)  \(engine.url.path)  (\(engine.standing))")
+        print("\(engine == current ? "*" : " ") \(engine.label)  \(engine.url.path)\(engine.standing.map { "  (\($0))" } ?? "")")
     }
 }
 
 /// Follows the boot after this command returned, so `status` has its progress.
-func spawnMonitor(of instance: Instance) throws {
+func spawnMonitor(of instance: Instance, engine: Int32) throws {
     guard let me = Bundle.main.executableURL else { return }
     let process = Process()
     process.executableURL = me
-    process.arguments = ["monitor", instance.id]
+    process.arguments = ["monitor", instance.id, String(engine)]
     process.standardOutput = FileHandle.nullDevice
     process.standardError = FileHandle.nullDevice
     try process.run()

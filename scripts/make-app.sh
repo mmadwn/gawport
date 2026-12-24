@@ -17,9 +17,9 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN/GawportApp" "$BIN/gawport" "$APP/Contents/MacOS/"
 # The linker lists every object file, with its folder, for the debugger.
 strip -S "$APP/Contents/MacOS/"*
-cp -R Resources/*.lproj Resources/Gawport.icns "$APP/Contents/Resources/"
-# The standard About panel shows this file.
-python3 -I scripts/make-credits.py .build/checkouts "$APP/Contents/Resources/Credits.html"
+cp -R Resources/*.lproj Resources/Gawport.icns Resources/guest-helper.dex Resources/gawport-home.apk "$APP/Contents/Resources/"
+# The About window shows this file.
+python3 -I scripts/make-licenses.py .build/checkouts "$APP/Contents/Resources/Licenses.txt"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -39,8 +39,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>NSHighResolutionCapable</key><true/>
-    <key>NSCameraUsageDescription</key><string>Android apps see this Mac's camera when you turn it on for an instance.</string>
-    <key>NSMicrophoneUsageDescription</key><string>Android apps hear this Mac's microphone when you turn it on for an instance.</string>
+    <key>NSCameraUsageDescription</key><string>Android apps see this Mac's camera when you turn it on for a device.</string>
+    <key>NSMicrophoneUsageDescription</key><string>Android apps hear this Mac's microphone when you turn it on for a device.</string>
 </dict>
 </plist>
 PLIST

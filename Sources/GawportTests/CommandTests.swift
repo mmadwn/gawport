@@ -7,7 +7,7 @@ func testBadArguments() {
     box.addInstance(1, name: "One")
     for command in ["prefs", "config", "boot", "stop", "delete", "status", "apps", "launch", "shot", "install"] {
         let result = box.ctl(command)
-        expect(result.status == 1 && result.combined.contains("instance name"),
+        expect(result.status == 1 && result.combined.contains("device name"),
                "\(command) without a name explains itself: \(result.status) \(result.combined.prefix(80))")
     }
     let word = box.ctl("config", "One", "--ram", "lots")
@@ -28,7 +28,7 @@ func testLeftoversCanBeDeleted() {
     box.addInstance(1, name: "Ghost")
     try? FileManager.default.removeItem(at: box.avdRoot.appendingPathComponent("gawport_1.avd"))
     try? FileManager.default.removeItem(at: box.avdRoot.appendingPathComponent("gawport_1.ini"))
-    expect(box.ctl("delete", "Ghost").ok && box.ctl("list").out == "no instances", "an entry without files can go")
+    expect(box.ctl("delete", "Ghost").ok && box.ctl("list").out == "no devices", "an entry without files can go")
 
     box.addInstance(2, name: "Two")
     box.ctl("status", "Two")

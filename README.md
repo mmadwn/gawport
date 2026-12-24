@@ -1,10 +1,17 @@
+<img src="site/img/icon-180.png" width="90" alt="">
+
 # Gawport
 
 ![SuperTuxKart running in a Gawport window](site/img/player.webp)
 
-Android apps and games on a Mac, in windows of their own. Gawport runs Google's
-Android Emulator without its interface, reads its frames from shared memory and
-draws them with Metal, and sends keyboard, mouse and gamepad back.
+Android apps and games on a Mac. Each device is a phone or a tablet in a window of
+its own. Gawport runs Google's Android Emulator without its interface, reads its
+frames from shared memory and draws them with Metal, and sends keyboard, mouse and
+gamepad back.
+
+The name joins "gawai", Indonesian for a device, and "port". A device stands on its
+port in Gawport's main window: the port fills while the device starts, and is lit
+while it runs.
 
 It is a personal project, with a [page of its own](https://mmadwn.github.io/gawport/).
 The measurements in `docs/PERFORMANCE.md` come from
@@ -19,48 +26,59 @@ Gawport was only tested on macOS 26.5, on an Apple M5 with 16 GB. Older versions
 of macOS and Macs with 8 GB are untested.
 
 1. [Download Gawport](https://github.com/mmadwn/gawport/releases/latest/download/Gawport.dmg)
-   (15 MB), open the disk image and drag Gawport into Applications.
+   (about 13 MB), open the disk image and drag Gawport into Applications.
 2. Open it. macOS says it cannot check the app, because Gawport is not signed with
    a paid Apple developer account. Click Done, then open System Settings ›
    Privacy & Security and click Open Anyway. You do this once.
-3. Gawport shows Google's terms and downloads the emulator and an Android image
+3. Gawport asks you to accept Google's terms and downloads the emulator and Android
    (about 2.4 GB) straight from Google. No terminal, Java or Android Studio.
+   Meanwhile you name your first device, which then starts by itself.
 
 Gawport keeps these in its own folder and leaves an Android Studio on the same Mac
 alone. If you already have an SDK, it uses what is there.
 
 ## What it does
 
-- **Instances:** several phones side by side, each with its own apps, storage,
-  screen, cores, memory and refresh rate. Duplicate them, back them up to a
-  file, save named snapshots. Deleted ones go to the Trash.
+- **Devices:** several phones and tablets side by side, each with its own apps,
+  storage, screen, cores, memory and refresh rate. Duplicate them, back them up to
+  a file, save named snapshots. Deleted ones go to the Trash. A stopped device keeps
+  its last picture. A new device comes with Gawport's home screen and wallpaper; older ones
+  keep theirs until you choose Use Gawport's Home Screen in the device's menu.
+- **Apps:** the apps of a device with their real names and icons: yours first, then the
+  few of Android's own that you need, and the rest behind one row. A click opens one in
+  the device's window, and starts the device first if it is off. On a new device Gmail, YouTube,
+  Maps and others that came with Android are switched off until you click one.
+- **The device's window** has the shape of its screen. A bar sits under the picture,
+  not on it: back, home and recents, screenshots, recording, rotation, and whether
+  your keys type or play. In full screen it comes when the pointer is near.
 - **Play:** landscape games turn the window, games run at up to 120 FPS, and the
   stream carries every pixel the window shows. Performance profiles, a frame
   rate per game, a choice of graphics driver, and a mode that slows down the
-  instances behind the one you play.
-- **Controls:** put buttons, sticks, aimed skills and a camera lock on top of a
-  game and bind them to keys, mouse buttons or a gamepad. Buttons can tap by
+  devices behind the one you play.
+- **Game controls:** put buttons, sticks, aimed skills and a camera lock on top of a
+  game and bind them to keys, mouse buttons or a gamepad. They show as small key caps
+  that leave the game's own buttons visible, and can be hidden. Buttons can tap by
   themselves. Controls are kept per game and can be shared as files. Record
-  macros, or mirror your input to the other players.
+  macros, or mirror your input to the other devices.
 - **Type and copy** like on the Mac: the keyboard types while a text field has
   focus, and the clipboard goes both ways.
 - **Files and apps:** install APK, APKS, APKM and XAPK by dropping them, share a
   folder, send files to Downloads, record the screen with sound, take
   screenshots, get Android's notifications on the Mac.
 - **The phone around the screen:** location, battery, airplane mode, proxy,
-  shake, the Mac's camera and microphone, and root for adb on images without the
+  shake, the Mac's camera and microphone, and root for adb on devices without the
   Play Store.
-- English and Indonesian. Everything that is not interactive is also in
-  `gawport`.
+- English and Indonesian, light and dark. Everything that is not interactive is also
+  in `gawport`.
 
 What it does not:
 
 - Run every game. Some refuse emulators, and Gawport does not hide that it is one.
-- Go faster than the instance's refresh rate: 60, 90 or 120.
+- Go faster than the device's refresh rate: 60, 90 or 120.
 - Run Godot 4.7 games before macOS 26: their shaders need more samplers than
   MoltenVK has (godotengine/godot#123421).
-- Shrink an instance's disk file after apps are deleted. The space is reused
-  inside the instance, but the emulator's disk does not report it back.
+- Shrink a device's disk file after apps are deleted. The space is reused
+  on the device, but the emulator's disk does not report it back.
 
 ## Reporting a problem
 
@@ -78,21 +96,21 @@ Gawport itself sends nothing: no usage data, no crash reports, no account.
 - **The emulator** is Google's program. It asks Google for newer versions, and it
   can send usage data. From version 0.2.1, Gawport starts it with usage data
   switched off.
-- **Android** inside an instance is an ordinary Android device. It talks to Google
-  like one, and your apps talk to their own servers.
+- **Android** on your devices is ordinary Android. It talks to Google like any other,
+  and your apps talk to their own servers.
 - **From your Mac**, Android gets the camera, the microphone and a shared folder
-  only if you turn them on for an instance, and the clipboard when you paste.
+  only if you turn them on for a device, and the clipboard when you paste.
 
 ## Uninstall
 
-Stop your instances, choose Instance › Empty Gawport Items from Trash…, quit
+Stop your devices, choose Device › Empty Deleted Devices from Trash…, quit
 Gawport, and move it from Applications to the Trash. Then delete what it leaves
 behind. In Finder, Go › Go to Folder… takes you to each place:
 
 | Place | What is there |
 |---|---|
-| `~/.android/avd/gawport_…` | your instances, with their apps and data: a folder and a small file for each |
-| `~/Library/Application Support/Gawport` | the emulator, Android images, the list of instances, settings, game controls and macros |
+| `~/.android/avd/gawport_…` | your devices, with their apps and data: a folder and a small file for each |
+| `~/Library/Application Support/Gawport` | the emulator, Android, the list of devices with their last pictures and app icons, settings, game controls and macros |
 | `~/Library/Logs/Gawport` | logs |
 | `~/Movies/Gawport Recordings` | screen recordings |
 | `~/Pictures/Gawport Screenshots` | screenshots |
@@ -159,17 +177,17 @@ GawportGRPC ── streamScreenshot (MMAP) ────┘
    └── shared mmap region ── MTLBuffer(bytesNoCopy) ── Metal texture ── CAMetalLayer
 ```
 
-- `GawportCore` owns instances and their AVD files, the engine process and its boot
+- `GawportCore` owns the devices (instances, in the code) and their AVD files, the engine process and its boot
   lifecycle, downloads from Google, and the on-disk paths.
 - `GawportGRPC` is the emulator-controller client. It asks for frames with the
   MMAP transport, so the engine writes pixels into a region the client mapped,
-  and the player wraps that region in an `MTLBuffer` without a copy. When the
+  and the window wraps that region in an `MTLBuffer` without a copy. When the
   row stride is not aligned, or `GAWPORT_NO_MMAP` is set, it falls back to
   uploading the protobuf payload.
 - `GawportInput` turns mouse and keyboard into touches and keys, with or without a
   keymap; `DisplayGeometry` in `GawportCore` maps both to the guest's panel.
-- `gawport` and `GawportApp` share `GawportCore`, so the GUI picks up instances the
-  CLI boots or stops.
+- `gawport` and `GawportApp` share `GawportCore`, so the GUI picks up devices the
+  CLI starts or stops.
 - `tools/gpu-offbench/` holds the offscreen GPU benchmarks behind the numbers in
   `docs/PERFORMANCE.md`.
 

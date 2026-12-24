@@ -80,6 +80,17 @@ func testCopies() {
         expect(box.ctl("restore", forged(name, backing: backing)).combined.contains("outside"), "a backup cannot reach out: \(name)")
     }
 
+    // Its disk has ours already, or what somebody chose instead.
+    let list = "Library/Application Support/Gawport/instances.json"
+    func homes(_ value: Bool) -> Int { (read(list) ?? "").components(separatedBy: "\"hasHome\" : \(value)").count - 1 }
+    box.ctl("clone", "Two", "Old copy")
+    expect(homes(true) + homes(false) == 0, "a copy of a device from before there was our home screen does not get it")
+    box.ctl("delete", "Old copy")
+    box.file(list, (read(list) ?? "").replacingOccurrences(of: "\"name\" : \"Two\"", with: "\"hasHome\" : true, \"name\" : \"Two\""))
+    box.ctl("clone", "Two", "New copy")
+    expect(homes(true) == 2 && homes(false) == 0, "and a copy of one that has it is not set up again: \(read(list) ?? "")")
+    box.ctl("delete", "New copy")
+
     let bad = box.file("bad.gawportbackup", "no")
     let before = box.ctl("list").out
     expect(!box.ctl("restore", bad.path).ok && box.ctl("list").out == before && !box.exists(".android/avd/gawport_5.avd"),

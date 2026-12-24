@@ -5,17 +5,12 @@ struct MainView: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        NavigationSplitView {
-            Sidebar().navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 340)
-        } detail: {
-            if model.needsSetup {
-                ScrollView { SetupView { model.setupFinished() }.padding(32) }.frame(maxWidth: .infinity)
-            } else if let instance = model.selected {
-                InstanceDetail(instance: instance, state: model.state(of: instance))
-            } else {
-                EmptyDetail()
-            }
+        Group {
+            // Nothing to pick from yet, so there is no sidebar.
+            if model.needsSetup { FirstRunView(setup: model.setup) } else { devices }
         }
+        .capsuleButtons()
+        .background(Visibility { model.isSeen = $0 })
         .sheet(item: $model.sheet) { sheet in
             switch sheet {
             case .create: InstanceForm(instance: nil)
@@ -26,21 +21,40 @@ struct MainView: View {
                 }
             case .clone(let instance):
                 NameForm(title: tr("Duplicate \(instance.name)"), label: tr("Name"), action: tr("Duplicate"),
-                         note: tr("The copy has the same apps and accounts. Snapshots are not copied."),
+                         note: tr("The copy has the same apps and accounts, but no snapshots."),
                          text: tr("\(instance.name) copy")) { model.clone(instance, named: $0) }
             case .saveSnapshot(let instance):
                 NameForm(title: tr("Save a snapshot of \(instance.name)"), label: tr("Snapshot name"), action: tr("Save"),
-                         note: tr("Letters, digits, dots, dashes and underscores. You can boot from it later.")) {
+                         note: tr("Use letters, digits, dots, dashes and underscores. You can start the device from it later.")) {
                     model.saveSnapshot(of: instance, name: try Engine.validateSnapshotName($0))
                 }
             }
         }
-        .confirmationDialog(model.confirmation?.title ?? "", isPresented: isConfirming, presenting: model.confirmation) {
-            confirmButton(for: $0)
+        .confirmationDialog(model.confirmation?.title ?? "", isPresented: isConfirming, presenting: model.confirmation) { question in
+            Button(question.action, role: question.isDestructive ? .destructive : nil) { model.confirm(question) }
+            // The one that macOS adds has another word for it in Indonesian.
+            Button("Cancel", role: .cancel) {}
         } message: { Text($0.message) }
         .alert(model.problem?.title ?? "", isPresented: hasProblem, presenting: model.problem) { _ in
             Button("OK") {}
         } message: { Text($0.message) }
+    }
+
+    private var devices: some View {
+        NavigationSplitView {
+            Sidebar().navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 340)
+        } detail: {
+            Group {
+                if let instance = model.selected {
+                    InstanceDetail(instance: instance, state: model.state(of: instance))
+                } else {
+                    NoDevices()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(.stage)
+            .toolbarBackground(.hidden, for: .windowToolbar)
+        }
     }
 
     private var isConfirming: Binding<Bool> {
@@ -50,59 +64,74 @@ struct MainView: View {
     private var hasProblem: Binding<Bool> {
         Binding { model.problem != nil } set: { if !$0 { model.problem = nil } }
     }
-
-    @ViewBuilder
-    private func confirmButton(for confirmation: AppModel.Confirmation) -> some View {
-        switch confirmation {
-        case .delete(let instance):
-            Button("Move to Trash", role: .destructive) { model.delete(instance) }
-        case .forceStop(let instance):
-            Button("Force Stop", role: .destructive) { model.stop(instance, discard: true) }
-        case .deleteSnapshot(let instance, let name):
-            Button("Delete Snapshot", role: .destructive) { model.deleteSnapshot(name, of: instance) }
-        case .uninstall(let instance, let app):
-            Button("Uninstall", role: .destructive) { model.uninstall(app, from: instance) }
-        case .emptyTrash:
-            Button("Delete Permanently", role: .destructive) { model.emptyTrash() }
-        }
-    }
 }
 
-private extension AppModel.Confirmation {
+extension AppModel.Confirmation {
     var title: String {
         switch self {
         case .delete(let instance): return tr("Delete \(instance.name)?")
-        case .forceStop(let instance): return tr("Force stop \(instance.name)?")
+        case .forceStop(let instance): return tr("Force \(instance.name) to stop?")
+        case .startAgain(let instance, _): return tr("Start \(instance.name) again?")
         case .deleteSnapshot(_, let name): return tr("Delete snapshot \(name)?")
-        case .uninstall(let instance, let app): return tr("Uninstall \(app) from \(instance.name)?")
-        case .emptyTrash: return tr("Permanently delete Gawport's items in the Trash?")
+        case .uninstall(let instance, let app): return tr("Uninstall \(app.name) from \(instance.name)?")
+        case .useHome(let instance): return tr("Use Gawport's home screen on \(instance.name)?")
+        case .emptyTrash: return tr("Permanently delete the devices in the Trash?")
+        }
+    }
+
+    /// It takes something away for good. Whoever only gets something is not warned in red.
+    var isDestructive: Bool { if case .useHome = self { false } else { true } }
+
+    /// The button that does it.
+    var action: String {
+        switch self {
+        case .delete: return tr("Move to Trash")
+        case .forceStop: return tr("Force Stop")
+        case .startAgain(_, let isFresh): return isFresh ? tr("Start Fresh") : tr("Start Again")
+        case .deleteSnapshot: return tr("Delete Snapshot")
+        case .uninstall: return tr("Uninstall")
+        case .useHome: return tr("Use Home Screen")
+        case .emptyTrash: return tr("Delete Permanently")
         }
     }
 
     var message: String {
         switch self {
         case .delete:
-            return tr("Its disk moves to the Trash and stays there until you empty it.")
+            return tr("Its apps, accounts and saved games go to the Trash with it. You can undo this for one minute.")
         case .forceStop:
-            return tr("The engine is killed without saving, so the next boot is a cold boot. Named snapshots are kept.")
-        case .deleteSnapshot: return tr("Its saved state is removed permanently.")
-        case .uninstall: return tr("The app's data in this instance is removed with it.")
-        case .emptyTrash: return tr("The disks of deleted instances cannot be restored after this. Other files stay.")
+            return tr("Whatever is open on it and not saved is lost. Its apps, accounts and snapshots stay.")
+        case .startAgain:
+            return tr("Android on it may still be running, and ends without saving. Whatever is open on it is lost. Its apps, accounts and snapshots stay.")
+        case .deleteSnapshot: return tr("The device itself stays as it is. You cannot undo this.")
+        case .uninstall: return tr("What the app has saved on this device is deleted with it. You cannot undo this.")
+        case .useHome(let instance): return GuestHome.whatGoesOff(on: instance)
+        case .emptyTrash: return tr("Their apps, accounts and saved games cannot be restored after this. Everything else in the Trash stays.")
         }
     }
 }
 
-private struct EmptyDetail: View {
+private struct NoDevices: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "iphone.gen3").font(.system(size: 40, weight: .light)).foregroundStyle(.secondary)
-            Text("No instances yet").font(.title2)
-            Text("An instance is one Android phone with its own apps and storage.").foregroundStyle(.secondary)
-            Button("New Instance…") { model.sheet = .create }.controlSize(.large).keyboardShortcut(.defaultAction)
+        let panel = FirstDevice.Shape.phone.panel
+        VStack(spacing: 0) {
+            // It gives way in a low window, and the words do not.
+            GeometryReader { area in
+                DeviceFrame(shape: .onPort(panel, in: area.size), picture: HomeScreen.image(for: panel), state: .stopped)
+                    .frame(width: area.size.width, height: area.size.height)
+            }
+            .frame(maxHeight: 260).accessibilityHidden(true)
+            Text("No devices yet").font(.screenTitle).padding(.top, 28)
+            Text("A device is an Android phone or tablet in a window on your Mac, with its own apps and accounts.")
+                .foregroundStyle(.quiet).multilineTextAlignment(.center).frame(maxWidth: 340).padding(.top, 8)
+            Button("New Device…") { model.sheet = .create }
+                .primaryAction().controlSize(.large).keyboardShortcut(.defaultAction).padding(.top, 24)
         }
+        .padding(28)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .navigationTitle("Gawport")
     }
 }
 
@@ -110,70 +139,140 @@ private struct Sidebar: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        List(selection: Binding { model.selection } set: { if $0 != nil { model.selection = $0 } }) {
-            Section("Instances") {
-                ForEach(model.instances) { instance in
-                    InstanceRowView(instance: instance, state: model.state(of: instance),
-                                    isBusy: model.isBusy(instance))
-                        .contextMenu { InstanceActions(model: model, instance: instance) }
-                }
-            }
-        }
-        .safeAreaInset(edge: .bottom) {
-            if model.isRestoring {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text("Restoring backup…")
-                }
-                .padding(10)
-            } else if let record = model.deleted {
-                HStack {
-                    Text("Deleted \(record.instance.name)").lineLimit(1)
-                    Spacer()
-                    Button("Undo") { model.undoDelete() }
-                }
-                .padding(10)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
-                .padding(10)
-            }
+        VStack(spacing: 0) {
+            devices
+            // Below the list and not on it, where rows would show around it.
+            footer
         }
         .toolbar {
-            Button { model.sheet = .create } label: { Label("New Instance", systemImage: "plus") }
-                .help("New instance").disabled(model.needsSetup)
+            Button { model.sheet = .create } label: { Label("New Device", systemImage: "plus") }
+                .help("New device")
         }
     }
-}
 
-private struct InstanceRowView: View {
-    let instance: Instance
-    let state: AppModel.Live
-    let isBusy: Bool
-
-    var body: some View {
-        HStack(spacing: 10) {
-            StatusDot(state: state, isBusy: isBusy)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(instance.name).fontWeight(.medium).lineLimit(1)
-                Text(verbatim: "\(instance.width)×\(instance.height) · " + tr("\(instance.cores) cores") + " · \(instance.memoryMB) MB")
-                    .font(.caption).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+    private var devices: some View {
+        List(selection: Binding { model.selection } set: { if $0 != nil { model.selection = $0 } }) {
+            Section {
+                ForEach(model.instances) { instance in
+                    DeviceRow(instance: instance, picture: model.state(of: instance).picture, port: model.port(of: instance), word: model.word(for: instance),
+                              isSelected: instance.id == model.selection)
+                        .contextMenu { InstanceActions(model: model, instance: instance) }
+                }
+            } header: {
+                Text("Devices").foregroundStyle(.quiet)
             }
         }
-        .padding(.vertical, 4)
+    }
+
+    @ViewBuilder
+    private var footer: some View {
+        if model.isRestoring {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Restoring a backup…")
+            }
+            .padding(10)
+        } else if let record = model.deleted {
+            Divider()
+            HStack {
+                Text("Deleted \(record.instance.name)").lineLimit(1).truncationMode(.middle).help(record.instance.name)
+                Spacer()
+                Button("Undo") { model.undoDelete() }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 10)
+        }
     }
 }
 
-/// Color carries the state, and the tooltip and VoiceOver say it in words.
-struct StatusDot: View {
-    let state: AppModel.Live
-    let isBusy: Bool
-
-    private var look: (Color, String) {
-        if isBusy || [.spawning, .booting].contains(state.life.phase) && state.isRunning { return (.orange, tr("Busy")) }
-        if state.isRunning { return (.green, tr("Running")) }
-        return state.life.phase == .failed ? (.red, tr("Failed")) : (.secondary.opacity(0.5), tr("Stopped"))
-    }
+private struct DeviceRow: View {
+    let instance: Instance
+    let picture: ScreenPicture?
+    let port: PortState
+    let word: String
+    let isSelected: Bool
 
     var body: some View {
-        Circle().fill(look.0).frame(width: 8, height: 8).help(look.1).accessibilityLabel(look.1)
+        HStack(spacing: 8) {
+            // A new device has the wallpaper that it will start with.
+            SmallDevice(panel: picture?.image.size ?? instance.panel, picture: picture?.small ?? ScreenPicture.wallpaper(for: instance.panel, side: 96),
+                        light: ScreenLight(port))
+                .frame(width: 36, height: 36)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                // Names often differ at their end: "Pixel", "Pixel 2".
+                // In a colour of ours: macOS fades the names of a list while another window is in front, and
+                // then they were paler than what is said about them.
+                Text(instance.name).lineLimit(1).truncationMode(.middle).foregroundStyle(Color(nsColor: .labelColor))
+                Text(word).font(.callout).lineLimit(1).foregroundStyle(isSelected ? Color(nsColor: .labelColor) : .quiet)
+            }
+            Spacer(minLength: 4)
+            Port(state: port, light: isSelected ? .live : .liveFill, edge: isSelected ? .quiet : .portEdge).accessibilityHidden(true)
+        }
+        .padding(.vertical, 4)
+        .background(OwnSelection())
+        .listRowBackground(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(isSelected ? Color.chosenRow : .clear).padding(.horizontal, 10))
+        .help(instance.name)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+/// Tells whether the window can be seen: it is open, not minimized, and not behind others.
+private struct Visibility: NSViewRepresentable {
+    let changed: (Bool) -> Void
+
+    final class Watcher: NSView {
+        var changed: (Bool) -> Void = { _ in }
+        override func viewDidMoveToWindow() {
+            NotificationCenter.default.removeObserver(self)
+            if let window { NotificationCenter.default.addObserver(self, selector: #selector(look), name: NSWindow.didChangeOcclusionStateNotification, object: window) }
+            look()
+        }
+        @objc private func look() {
+            let isSeen = window?.occlusionState.contains(.visible) == true
+            // Not in the middle of drawing the window.
+            DispatchQueue.main.async { [changed] in changed(isSeen) }
+        }
+    }
+
+    func makeNSView(context: Context) -> Watcher { Watcher() }
+    func updateNSView(_ view: Watcher, context: Context) { view.changed = changed }
+}
+
+/// Takes the system's highlight, which is in the system's colour, off the list that it lies in. Choosing
+/// with the mouse, the keyboard or VoiceOver, and the menu of a row, stay the list's. The list also has the
+/// keyboard when the window opens: left to macOS, the filter of the apps took it, with a ring around it.
+private struct OwnSelection: NSViewRepresentable {
+    final class Finder: NSView {
+        override func viewDidMoveToWindow() { quiet() }
+        func quiet() {
+            var view = superview
+            while let next = view, !(next is NSTableView) { view = next.superview }
+            (view as? NSTableView)?.selectionHighlightStyle = .none
+            window?.initialFirstResponder = view
+        }
+    }
+
+    func makeNSView(context: Context) -> Finder { Finder() }
+    func updateNSView(_ view: Finder, context: Context) { view.quiet() }
+}
+
+extension Instance {
+    var panel: CGSize { CGSize(width: width, height: height) }
+}
+
+extension AppModel {
+    /// The state of a device in one word.
+    func word(for instance: Instance) -> String {
+        let life = state(of: instance).life
+        switch port(of: instance) {
+        case .running: return tr("Running")
+        case .filling: return tr("Starting")
+        case .asking: return tr("Needs your permission")
+        case .failed: return life.failure?.kind == .died ? tr("Ended unexpectedly") : tr("Could not start")
+        case .stopped:
+            if operations[instance.id]?.kind == .stop || life.phase == .stopping { return tr("Stopping") }
+            return life.milestones.spawnedAt == nil ? tr("New") : tr("Stopped")
+        }
     }
 }

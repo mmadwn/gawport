@@ -69,7 +69,7 @@ public enum AppPackage {
             let name = (path as NSString).lastPathComponent
             return !others.contains { name.contains($0) } || arm64.isEmpty && name.contains("armeabi_v7a")
         }
-        guard !apks.isEmpty else { throw GawportError.failed(tr("The archive has no app for this phone in it.")) }
+        guard !apks.isEmpty else { throw GawportError.failed(tr("This archive has no app for this device.")) }
         return Contents(apks: apks, data: data)
     }
 }

@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
-import GawportCore
+@testable import GawportApp
+@testable import GawportCore
 
 func testSdkIndex() {
     func package(_ path: String, channel: Int = 0, file: String = "a.zip", hosts: String = "") -> String {
@@ -58,6 +59,7 @@ func testUnpackingGoogleArchives() {
     try? Data(base64Encoded: packed, options: .ignoreUnknownCharacters)?.write(to: archive)
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     do { try SdkInstaller.unpack(archive, into: folder) } catch { expect(false, "it unpacks: \(error.localizedDescription)") }
+    expect(SdkInstaller.contentSize(of: archive) == 3016, "the size of what is in it is known before: \(SdkInstaller.contentSize(of: archive))")
     func size(_ name: String) -> Int? { (try? Data(contentsOf: folder.appendingPathComponent("arm64-v8a/" + name)))?.count }
     expect(size("build.prop") == 9 && size("system.img") == 3000 && size("vendor.img") == 7, "with every file whole")
     let bad = box.file("bad.zip", "no archive")
@@ -66,39 +68,139 @@ func testUnpackingGoogleArchives() {
     }
 }
 
-/// One lost connection ended the download of Google's image for good. Runs
-/// after `testDelete`, in the throwaway home that it leaves the process with.
-func testDownloadGoesOnAfterADrop() async {
-    guard Sdk.managed.path.contains("/gawport-home-") else { return expect(false, "downloads go to a throwaway home") }
-    defer { try? FileManager.default.removeItem(at: Sdk.managed) }
-    let box = Sandbox()
-    let content = Data((0..<400_000).map { _ in UInt8.random(in: 0...255) })
-    try? FileManager.default.createDirectory(at: box.home.appendingPathComponent("platform-tools"), withIntermediateDirectories: true)
-    try? content.write(to: box.home.appendingPathComponent("platform-tools/adb"))
-    _ = try? Shell.run(URL(fileURLWithPath: "/bin/sh"), ["-c", "cd '\(box.home.path)' && zip -qr a.zip platform-tools && gzip -kn a.zip"])
-    guard let file = try? Data(contentsOf: box.home.appendingPathComponent("a.zip")),
-          let zipped = try? Data(contentsOf: box.home.appendingPathComponent("a.zip.gz")),
-          let server = LocalServer({ flakyAnswer($0, $1, file, zipped) }) else { return expect(false, "the test server starts") }
-    defer { server.stop() }
-    let sha1 = Insecure.SHA1.hash(data: file).map { String(format: "%02x", $0) }.joined()
-    let index = try? SdkIndex.parse(Data("""
-    <r><license id="t">Terms</license><remotePackage path="platform-tools"><revision><major>1</major></revision><display-name>adb</display-name>
-    <uses-license ref="t"/><channelRef ref="channel-0"/><archives><archive><complete><size>\(file.count)</size><checksum>\(sha1)</checksum>
-    <url>a.zip</url></complete><host-os>macosx</host-os></archive></archives></remotePackage></r>
-    """.utf8), from: server.url)
-    guard let package = index?["platform-tools"] else { return expect(false, "the package is offered") }
+/// Offers adb for download from a server on this Mac, in Google's own format.
+private final class Offer {
+    /// What happens to the first download.
+    enum Trouble { case none, drops, stalls }
 
-    let work = Task { try await SdkInstaller.install(package) { _ in } }
-    let limit = Task { try await Task.sleep(for: .seconds(20)); work.cancel() }
+    let package: SdkPackage, server: LocalServer
+    private let content = Data((0..<400_000).map { _ in UInt8.random(in: 0...255) })
+    private let box = Sandbox()
+
+    init?(_ trouble: Trouble) {
+        try? FileManager.default.createDirectory(at: box.home.appendingPathComponent("platform-tools"), withIntermediateDirectories: true)
+        try? content.write(to: box.home.appendingPathComponent("platform-tools/adb"))
+        _ = try? Shell.run(URL(fileURLWithPath: "/bin/sh"), ["-c", "cd '\(box.home.path)' && zip -qr a.zip platform-tools && gzip -kn a.zip"])
+        guard let file = try? Data(contentsOf: box.home.appendingPathComponent("a.zip")),
+              let zipped = try? Data(contentsOf: box.home.appendingPathComponent("a.zip.gz")),
+              let server = LocalServer(stalls: trouble == .stalls, {
+                  flakyAnswer($0, isWhole: $1 > 1 || trouble == .none, file, zipped)
+              }) else { expect(false, "the test server starts"); return nil }
+        guard let package = Self.package(bytes: file.count, sha1: Insecure.SHA1.hash(data: file).map { String(format: "%02x", $0) }.joined(), at: server.url)
+        else { expect(false, "the package is offered"); return nil }
+        (self.server, self.package) = (server, package)
+    }
+
+    deinit {
+        server.stop()
+        try? FileManager.default.removeItem(at: Sdk.managed)
+    }
+
+    static func package(bytes: Int, sha1: String, at url: URL) -> SdkPackage? {
+        (try? SdkIndex.parse(Data("""
+        <r><license id="t">Terms</license><remotePackage path="platform-tools"><revision><major>1</major></revision><display-name>adb</display-name>
+        <uses-license ref="t"/><channelRef ref="channel-0"/><archives><archive><complete><size>\(bytes)</size><checksum>\(sha1)</checksum>
+        <url>a.zip</url></complete><host-os>macosx</host-os></archive></archives></remotePackage></r>
+        """.utf8), from: url))?["platform-tools"]
+    }
+
+    var hasArrived: Bool { (try? Data(contentsOf: Sdk.managed.appendingPathComponent("platform-tools/adb"))) == content }
+}
+
+/// Steps come from the download's own thread.
+private final class Steps: @unchecked Sendable {
+    private let lock = NSLock()
+    private var list: [SdkInstaller.Step] = []
+    func add(_ step: SdkInstaller.Step) { lock.withLock { list.append(step) } }
+    var all: [SdkInstaller.Step] { lock.withLock { list } }
+    var hasBytes: Bool { all.contains { if case .downloading(let bytes) = $0 { bytes > 0 } else { false } } }
+}
+
+/// One lost connection ended the download of Google's image for good.
+func testDownloadGoesOnAfterADrop() async {
+    guard let offer = Offer(.drops) else { return }
+    let steps = Steps(), package = offer.package
+    offer.server.isSeen = { steps.hasBytes }
+    let work = Task { try await SdkInstaller.install(package) { steps.add($0) } }
+    let limit = Task { try await Task.sleep(for: .seconds(60)); work.cancel() }
     let result = await work.result
     limit.cancel()
-    let arrived = try? Data(contentsOf: Sdk.managed.appendingPathComponent("platform-tools/adb"))
-    expect(server.requests > 1 && arrived == content, "it goes on after \(server.requests) requests: \(result)")
+    expect(offer.server.requests.count > 1 && offer.hasArrived, "it goes on after \(offer.server.requests.count) requests: \(result)")
+    let waits = steps.all.contains { if case .waiting(let bytes) = $0 { bytes > 0 } else { false } }
+    expect(waits, "and says that it waits, and with how much: \(steps.all.suffix(6))")
+}
+
+/// Whoever cancelled at 90% started from zero the next time.
+func testCancelledDownloadGoesOn() async {
+    guard let offer = Offer(.stalls) else { return }
+    let steps = Steps(), package = offer.package
+    let first = Task { try await SdkInstaller.install(package) { steps.add($0) } }
+    for _ in 0..<100 where !steps.hasBytes { try? await Task.sleep(for: .milliseconds(50)) }
+    first.cancel()
+    let result = await first.result
+    expect(steps.hasBytes && !offer.hasArrived, "it is cancelled halfway: \(result)")
+    // The rest is put away right after.
+    try? await Task.sleep(for: .seconds(1))
+    do { try await SdkInstaller.install(package) { _ in } } catch { expect(false, "the next try works: \(error)") }
+    let starts = offer.server.requests.map(start)
+    expect(offer.hasArrived && (starts.last ?? 0) > 0, "and goes on where it was: \(starts)")
+}
+
+/// What is wrong is told apart, because the way out differs.
+@MainActor
+func testSetupFailures() async {
+    func run(_ setup: Setup) async {
+        setup.install()
+        for _ in 0..<200 {
+            if case .installing = setup.phase { try? await Task.sleep(for: .milliseconds(50)) } else { return }
+        }
+    }
+    let nowhere = URL(string: "http://127.0.0.1:9/")!
+    let huge = Setup(showing: .ready, packages: [Offer.package(bytes: 1 << 58, sha1: "00", at: nowhere)!])
+    await run(huge)
+    if case .failed(.full(let needed, let free)) = huge.phase { expect(needed == 1 << 60 && free > 0, "with the two sizes") } else {
+        expect(false, "a full disk is seen before the download: \(huge.phase)")
+    }
+    let alone = Setup(showing: .ready, packages: [Offer.package(bytes: 100, sha1: "00", at: nowhere)!])
+    await run(alone)
+    expect(alone.phase == .failed(.offline), "without a network it says so: \(alone.phase)")
+
+    guard let offer = Offer(.none) else { return }
+    let package = offer.package, setup = Setup(showing: .ready, packages: [package])
+    setup.report(package, .downloading(package.bytes / 2))
+    let half = setup.progress
+    expect(half > 0.3 && half < 0.5 && !setup.isUnpacking, "half of the bytes are not half of the way, because they still have to be unpacked: \(half)")
+    setup.report(package, .waiting(package.bytes / 2))
+    expect(setup.progress == half && setup.secondsLeft == nil, "waiting takes nothing back and promises nothing")
+    let way = [SdkInstaller.Step.checking, .unpacking(0.2), .unpacking(0.8), .unpacking(1)].map { step in
+        setup.report(package, step)
+        return setup.progress
+    }
+    expect(way[0] > half && way[0] < 0.9 && zip(way, way.dropFirst()).allSatisfy { $0 < $1 } && setup.isUnpacking, "unpacking fills the rest: \(way)")
+    await run(setup)
+    expect(setup.phase == .done && setup.progress == 1 && offer.hasArrived, "at the end it is full: \(setup.phase) \(setup.progress)")
+    setup.late(package, .unpacking(0.9))
+    expect(setup.phase == .done, "a report that comes late does not start it again: \(setup.phase)")
+}
+
+@MainActor
+func testDownloadPace() {
+    let start = Date(timeIntervalSince1970: 0)
+    var pace = Pace()
+    pace.add(0, at: start)
+    expect(pace.seconds(for: 100) == nil, "one look tells no pace")
+    pace.add(20, at: start.addingTimeInterval(2))
+    expect(pace.seconds(for: 100) == nil, "nor do two seconds")
+    pace.add(50, at: start.addingTimeInterval(5))
+    expect(pace.seconds(for: 100) == 10, "10 bytes a second: \(pace.seconds(for: 100) ?? -1)")
+    pace.add(50, at: start.addingTimeInterval(24))
+    pace.add(50, at: start.addingTimeInterval(30))
+    expect(pace.seconds(for: 100) == nil, "a download that stands still has no end in sight")
+    expect(timeLeft(350) == "About 6 minutes left" && timeLeft(20) == "Less than a minute left" && timeLeft(7200) == "About 2 hours left", "it is told roughly")
 }
 
 /// Setup downloaded whatever was newest that day.
 func testSetupKeepsTheTestedEngine() async {
-    guard Sdk.managed.path.contains("/gawport-home-") else { return expect(false, "setup looks at a throwaway home") }
     /// The engine that setup downloads while Google lists `version`.
     func engine(listed version: String, isGone: Bool = false, license: String = "android-sdk-license") async -> SdkPackage? {
         let number = version.split(separator: ".")
@@ -133,27 +235,36 @@ func testSetupKeepsTheTestedEngine() async {
 }
 
 /// Like Google's: compresses for whoever allows it, and can start anywhere in
-/// what it sends. The first connection is lost halfway.
-private func flakyAnswer(_ request: String, _ number: Int, _ plain: Data, _ zipped: Data) -> Data {
-    func header(_ name: String) -> Substring? { request.split(separator: "\r\n").first { $0.hasPrefix(name + ":") } }
-    let compresses = header("accept-encoding")?.contains("gzip") == true
-    let body = compresses ? zipped : plain
-    let start = header("range")?.split(separator: "=").last?.split(separator: "-").first.flatMap { Int($0) } ?? 0
-    let end = number == 1 ? body.count / 2 : body.count
+/// what it sends. The first connection may come to trouble halfway.
+private func flakyAnswer(_ request: String, isWhole: Bool, _ plain: Data, _ zipped: Data) -> Data {
+    let compresses = header("accept-encoding", of: request)?.contains("gzip") == true
+    let body = compresses ? zipped : plain, start = start(of: request), end = isWhole ? body.count : body.count / 2
     let head = (start > 0 ? "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes \(start)-\(body.count - 1)/\(body.count)" : "HTTP/1.1 200 OK")
         + "\r\nContent-Length: \(body.count - start)\r\nAccept-Ranges: bytes\r\nETag: \"\(compresses ? "z" : "p")\"\r\nConnection: close"
         + (compresses ? "\r\nContent-Encoding: gzip" : "") + "\r\n\r\n"
     return Data(head.utf8) + (start < end ? body[start..<end] : Data())
 }
 
+private func header(_ name: String, of request: String) -> Substring? { request.split(separator: "\r\n").first { $0.hasPrefix(name + ":") } }
+
+/// Where in the file a request wants to start.
+private func start(of request: String) -> Int {
+    header("range", of: request)?.split(separator: "=").last?.split(separator: "-").first.flatMap { Int($0) } ?? 0
+}
+
 /// Sends what `answer` makes of a request in lower case and its number.
 private final class LocalServer: @unchecked Sendable {
     let url: URL
+    /// After the first answer it waits until the other side gives up.
+    private let stalls: Bool
     private let socketID: Int32, answer: @Sendable (String, Int) -> Data
-    private(set) var requests = 0
+    private(set) var requests: [String] = []
+    /// The first connection ends once this is true. On a busy Mac the other side heard of the end before
+    /// it had told anybody what had arrived.
+    var isSeen: @Sendable () -> Bool = { true }
 
-    init?(_ answer: @escaping @Sendable (String, Int) -> Data) {
-        (self.answer, socketID) = (answer, socket(AF_INET, SOCK_STREAM, 0))
+    init?(stalls: Bool = false, _ answer: @escaping @Sendable (String, Int) -> Data) {
+        (self.stalls, self.answer, socketID) = (stalls, answer, socket(AF_INET, SOCK_STREAM, 0))
         var address = sockaddr_in(), size = socklen_t(MemoryLayout<sockaddr_in>.size)
         address.sin_family = sa_family_t(AF_INET)
         address.sin_addr.s_addr = inet_addr("127.0.0.1")
@@ -181,10 +292,14 @@ private final class LocalServer: @unchecked Sendable {
             guard count > 0 else { return }
             request += String(decoding: buffer[..<count], as: UTF8.self).lowercased()
         }
-        requests += 1
-        answer(request, requests).withUnsafeBytes { bytes in
+        requests.append(request)
+        answer(request, requests.count).withUnsafeBytes { bytes in
             var sent = 0
             while sent < bytes.count, case let n = write(client, bytes.baseAddress! + sent, bytes.count - sent), n > 0 { sent += n }
         }
+        guard requests.count == 1 else { return }
+        wait { isSeen() }
+        // Until the other side gives up.
+        if stalls { while read(client, &buffer, buffer.count) > 0 {} }
     }
 }

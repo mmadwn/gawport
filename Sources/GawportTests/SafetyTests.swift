@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+@testable import GawportCore
 
 // Findings E1–E4 of the 2026-12-23 audit, plus the boot monitor race. They go
 // through `gawport`, so they can also run against an older build.
@@ -96,7 +97,7 @@ private struct Saved {
     func save() { box.file("\(snapshots)/default_boot/ram.bin") }
     var hasState: Bool { box.exists("\(snapshots)/default_boot/ram.bin") }
     var hasNamed: Bool { box.exists("\(snapshots)/mine/ram.bin") }
-    var saysWhy: Bool { box.ctl("status", "One").out.contains("cold boot: last state not saved") }
+    var saysWhy: Bool { box.ctl("status", "One").out.contains("started fresh: the last state was not saved") }
 
     /// Boots and tells whether the engine may go on from a saved state.
     func resumes() -> Bool {
@@ -110,6 +111,16 @@ private struct Saved {
         guard let pid = box.enginePid else { return }
         kill(pid, signal)
         for _ in 0..<100 where kill(pid, 0) == 0 { usleep(50_000) }
+    }
+
+    /// As if it had been started this long ago, or only as if the Mac's clock had been set.
+    func age(_ seconds: TimeInterval, onlyByTheClock: Bool = false) {
+        let file = box.support.appendingPathComponent("lifecycle/gawport_1.json")
+        guard let was = try? String(contentsOf: file, encoding: .utf8) else { return }
+        let start = ISO8601DateFormatter().string(from: Date(timeIntervalSinceNow: -seconds))
+        var now = was.replacingOccurrences(of: #""spawnedAt" : "[^"]*""#, with: #""spawnedAt" : "\#(start)""#, options: .regularExpression)
+        if !onlyByTheClock { now = now.replacingOccurrences(of: #""launchedAt" : [0-9.]+"#, with: #""launchedAt" : \#(ProcessInfo.processInfo.systemUptime - seconds)"#, options: .regularExpression) }
+        try? now.write(to: file, atomically: true, encoding: .utf8)
     }
 
     func log(_ text: String) {
@@ -143,6 +154,87 @@ func testHalfSavedStateIsDropped() {
     one.end(SIGTERM)
     expect(one.resumes() && one.hasState && !one.saysWhy, "a state that was saved unseen is used again")
     box.ctl("stop", "One")
+}
+
+/// A stop followed by a start within a second: the watcher of the first engine found it gone, and the
+/// new start stood there as failed until Android was up.
+func testAWatcherBelongsToItsStart() {
+    let box = Sandbox()
+    box.addInstance(1, name: "One")
+    box.file("booting")
+    box.ctl("boot", "One")
+    _ = box.engineArguments
+    box.ctl("stop", "One")
+    // Time for its watcher to look again.
+    sleep(2)
+    let status = box.ctl("status", "One").out
+    expect(status.contains("phase:   stopped"), "a start that somebody stopped has not failed: \(status)")
+
+    let store = LifecycleStore.shared, avd = "gawport_watched"
+    let device = Instance(id: "watched", name: "Watched", avdName: avd, port: 5690, cores: 2, memoryMB: 2048, width: 720, height: 1600, dpi: 320,
+                          systemImage: "", device: "", createdAt: Date(), lastPid: 0)
+    let gone = Process()
+    gone.executableURL = URL(fileURLWithPath: "/usr/bin/true")
+    try? gone.run()
+    gone.waitUntilExit()
+    let old = gone.processIdentifier
+    store.begin(avd)
+    Engine.runBootMonitor(device, engine: old)
+    expect(store.snapshot(avd).phase == .spawning, "the old watcher leaves a start alone that has no engine yet")
+    store.launched(avd, getpid())
+    Engine.runBootMonitor(device, engine: old)
+    store.grpcReady(avd, by: old)
+    expect(store.snapshot(avd).phase == .spawning && store.snapshot(avd).milestones.grpcReadyAt == nil, "and one that has")
+    store.begin(avd)
+    store.launched(avd, old)
+    store.observe(avd, running: false, grpcOpen: false, booted: false)
+    expect(store.snapshot(avd).phase == .failed && store.snapshot(avd).failure?.kind == .engineExited, "an engine that is gone before Android is up has failed, for whoever looks first")
+    store.fail(avd, .engineExited, "dyld: Library not loaded", by: old)
+    expect(store.snapshot(avd).failure?.message == "dyld: Library not loaded", "and its watcher still says why")
+    store.begin(avd)
+    store.launched(avd, getpid())
+    store.observe(avd, running: false, grpcOpen: false, booted: false)
+    expect(store.snapshot(avd).phase == .spawning, "one that runs, and is not in the list yet, has not")
+    store.begin(avd)
+    store.launched(avd, getpid())
+    store.stopping(avd)
+    store.observe(avd, running: false, grpcOpen: false, booted: false)
+    store.fail(avd, .engineExited, "", by: getpid())
+    expect(store.snapshot(avd).phase == .stopped, "one that somebody stops has not, whether or not they wait for it")
+    store.begin(avd)
+    store.launched(avd, getpid())
+    store.bootCompleted(avd, by: getpid())
+    store.observe(avd, running: false, grpcOpen: false, booted: false)
+    expect(store.snapshot(avd).phase == .stopped, "nor has one that was up, and said goodbye")
+    store.begin(avd)
+    store.launched(avd, old)
+    store.bootCompleted(avd, by: old)
+    store.observe(avd, running: false, grpcOpen: false, booted: false) { false }
+    expect(store.snapshot(avd).failure?.kind == .died, "one that did not has ended unexpectedly: \(store.snapshot(avd).phase)")
+    store.begin(avd)
+    store.observe(avd, running: false, grpcOpen: false, booted: false)
+    expect(store.snapshot(avd).phase == .spawning, "but not before it was there")
+    store.launched(avd, old)
+    Engine.runBootMonitor(device, engine: old)
+    expect(store.snapshot(avd).failure?.kind == .engineExited, "its own engine that quits is a failure")
+    store.stopping(avd)
+    store.bootCompleted(avd, by: old)
+    expect(store.snapshot(avd).phase == .stopping, "an Android that comes up while it is stopped is not ready")
+    store.observe(avd, running: true, grpcOpen: true, booted: true)
+    expect(store.snapshot(avd).phase == .stopping, "nor is one that still answers until its engine is gone")
+    store.forget(avd)
+}
+
+/// Such a snapshot, saved in the middle of a game, looked like the state of a complete stop.
+func testGawportsOwnSnapshotNameIsRefused() {
+    let box = Sandbox()
+    box.addInstance(1, name: "One")
+    for name in ["default_boot", " Default_Boot "] {
+        let refused = box.ctl("snapshot-save", "One", name)
+        expect(!refused.ok && refused.combined.contains("Choose another name"), "“\(name)” is refused: \(refused.combined)")
+        expect((try? Engine.validateSnapshotName(name)) == nil, "in the app's form too")
+    }
+    expect((try? Engine.validateSnapshotName(" before-boss ")) == "before-boss", "any other name will do")
 }
 
 /// The engine had saved by itself, and a stop came just after that.
@@ -187,6 +279,71 @@ func testStateOfADeadRun() {
         expect(one.saysWhy != isKept && one.hasNamed, "\(run): the status says \(isKept ? "nothing" : "why"), and a named snapshot stays")
         one.box.ctl("stop", "One")
     }
+}
+
+/// Lines of Android Emulator 37.3.10 on its way out.
+private let asked = "INFO         | Wait for emulator (pid 48066) 120 seconds to shutdown gracefully before kill;you can set environment variable "
+    + "ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL(in seconds) to change the default value (20 seconds)\n\n"
+private let saved = "INFO         | Saving with gfxstream=1\nINFO         | Saving snapshot 'default_boot' took 9907 ms\n"
+
+/// Switched off from its own menu, Android was saved as well, and the next start waited four minutes for it.
+func testWhatIsOffIsNotWoken() {
+    let ran = "INFO         | Successfully loaded snapshot 'default_boot' using 1697 ms\n", gone = "INFO         | removeAll\n"
+    expect(Engine.stateLeft(by: ran + saved + asked + gone) == .off, "an engine that saves before anybody asks it to quit saves an Android that is off")
+    expect(Engine.stateLeft(by: ran + asked + saved + gone) == .saved, "one that is asked first saves a state to go on from")
+    expect(Engine.stateLeft(by: ran + saved + gone) == .saved, "and so does one that does not say")
+    for (log, isKept) in [(ran + saved + asked + gone, false), (ran + asked + saved + gone, true)] {
+        let one = Saved()
+        one.box.file("Library/Logs/Gawport/gawport_1.log", log)
+        expect(one.resumes() == isKept && one.hasState == isKept && one.hasNamed, "before a start, the state of an Android that is \(isKept ? "on stays" : "off goes"), and only that")
+        expect(!one.saysWhy, "nothing was lost, so nothing is said")
+        one.box.ctl("stop", "One")
+    }
+    // Stop, clicked while Android was on its way.
+    let one = Saved()
+    one.box.env = ["GAWPORT_STUB_UNSAVED": "1"]
+    _ = one.resumes()
+    one.log(saved + asked)
+    one.box.ctl("stop", "One")
+    expect(!one.hasState && one.hasNamed, "nor does a stop keep it")
+}
+
+/// Whatever else is wrong with a saved state: Stop saved it again, and the next start hung again.
+func testAStateThatHangsIsNotSavedAgain() {
+    let loaded = "INFO         | Successfully loaded snapshot 'default_boot' using 1697 ms"
+    /// Starts from the saved state, and stops after this long.
+    func isKept(after seconds: TimeInterval, _ silence: String?, isReady: Bool = false, onlyByTheClock: Bool = false, _ words: String = "") -> Bool {
+        let one = Saved()
+        let booting = isReady ? nil : one.box.file("booting")
+        one.box.ctl("boot", "One")
+        _ = one.box.engineArguments
+        if isReady { wait { one.box.ctl("status", "One").out.contains("phase:   ready") } }
+        silence.map { _ = one.box.file($0) }
+        one.log(loaded + words)
+        one.age(seconds, onlyByTheClock: onlyByTheClock)
+        one.box.ctl("stop", "One")
+        expect(one.hasNamed, "a snapshot with a name stays")
+        for file in [booting, silence.map { one.box.home.appendingPathComponent($0) }] { file.map { try? FileManager.default.removeItem(at: $0) } }
+        let isKept = one.hasState
+        expect(one.resumes() == isKept && one.saysWhy != isKept, "the next start is \(isKept ? "from it" : "fresh, and says why")")
+        one.box.ctl("stop", "One")
+        return isKept
+    }
+    expect(!isKept(after: 60, "offline"), "a state that Android did not answer from is not saved again")
+    expect(isKept(after: 3, "offline"), "but a start that has only begun may still be fine")
+    expect(isKept(after: 8, "hung"), "also when adb takes long to say nothing")
+    expect(isKept(after: 60, "offline", onlyByTheClock: true), "or somebody set the clock")
+    expect(isKept(after: 60, "offline", "\n" + saved), "nobody wrote down that Android was up, but the engine has just saved it")
+    expect(isKept(after: 60, "unapproved"), "so is one that waits for a yes on its screen")
+    expect(isKept(after: 60, "offline", isReady: true), "and one that was up, whatever became of adb")
+}
+
+/// What Gawport adds to a log may quote the guest, and a hostile one could claim a complete save.
+func testTheGuestCannotFakeASave() {
+    let ran = "INFO         | Boot completed in 29414 ms\n", claim = "Saving snapshot 'default_boot' took 5 ms"
+    expect(Engine.stateLeft(by: ran + "INFO         | \(claim)") == .saved, "the engine's own word counts")
+    expect(Engine.stateLeft(by: ran + "Gawport      | the wallpaper was not set: \(claim)") == .lost, "a quoted one does not")
+    expect(Engine.stateLeft(by: ran + "Gawport      | Gawport stopped this run before Android ran") == .untouched, "what Gawport knows itself does")
 }
 
 /// Boot, clicked by mistake, then Stop: the engine is not on adb yet. The state

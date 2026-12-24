@@ -1,13 +1,14 @@
-/* Neutrals and accent share the hue of the green in the app icon. */
+/* The colours of the app, from Brand.swift: teal on warm paper, or on cool graphite. */
 :root {
 	color-scheme: light dark;
-	--ground: light-dark(oklch(0.985 0.004 170), oklch(0.18 0.012 200));
-	--text: light-dark(oklch(0.24 0.02 200), oklch(0.95 0.006 170));
-	--soft: light-dark(oklch(0.44 0.02 200), oklch(0.78 0.012 180));
-	--rule: light-dark(oklch(0.24 0.02 200 / 0.12), oklch(1 0 0 / 0.12));
-	--accent: light-dark(oklch(0.46 0.095 165), oklch(0.8 0.14 165));
-	--button: oklch(0.46 0.095 165);
-	--button-hover: oklch(0.41 0.085 165);
+	--ground: light-dark(#FCFAF6, #121417);
+	--text: light-dark(#24221D, #ECEEF0);
+	--soft: light-dark(#5C584F, #A7ADB5);
+	--rule: light-dark(rgb(0 0 0 / 0.12), rgb(255 255 255 / 0.12));
+	--accent: light-dark(#09736C, #32D8CD);
+	--button: light-dark(#09736C, #32D8CD);
+	--button-hover: light-dark(#075D57, #6FEDE4);
+	--on-button: light-dark(#FFF, #06201E);
 	--shot-edge: light-dark(oklch(0 0 0 / 0.1), oklch(1 0 0 / 0.12));
 	--wide: 68rem;
 }
@@ -30,9 +31,11 @@ a { color: var(--accent); text-underline-offset: 0.2em; text-decoration-thicknes
 a, button { touch-action: manipulation; }
 :focus-visible { outline: 2px solid var(--text); outline-offset: 3px; border-radius: 4px; }
 
-h1, h2 { font-weight: 650; text-wrap: balance; }
-h1 { font-size: clamp(2.375rem, 6.2vw, 4.25rem); line-height: 1.04; letter-spacing: -0.026em; max-width: 15ch; }
-h2 { font-size: clamp(1.625rem, 3vw, 2.125rem); line-height: 1.15; letter-spacing: -0.022em; }
+/* SF Pro Expanded speaks for the brand, here as in the app. */
+h1, h2, .brand { font-stretch: expanded; font-weight: 600; }
+h1, h2 { text-wrap: balance; }
+h1 { font-size: clamp(2rem, 5.2vw, 3.625rem); line-height: 1.08; letter-spacing: -0.015em; max-width: 16ch; }
+h2 { font-size: clamp(1.375rem, 2.6vw, 1.75rem); line-height: 1.2; letter-spacing: -0.01em; }
 h3 { font-size: 1.0625rem; font-weight: 600; }
 p, li, dd { text-wrap: pretty; }
 p { max-width: 60ch; }
@@ -43,7 +46,7 @@ code { font: 0.9em/1.5 ui-monospace, "SF Mono", Menlo, monospace; }
 
 header { display: flex; align-items: center; justify-content: space-between; padding-block: 1.25rem; }
 header a { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--text); text-decoration: none; }
-.brand { gap: 0.5rem; font-weight: 600; margin-left: -0.375rem; }
+.brand { gap: 0.5rem; margin-left: -0.375rem; }
 .source { padding-inline: 0.75rem; margin-right: -0.75rem; }
 
 .hero { padding-block: clamp(2.5rem, 7vw, 5rem) 2.5rem; }
@@ -51,7 +54,7 @@ header a { display: inline-flex; align-items: center; min-height: 2.75rem; color
 .get { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.25rem; margin-top: 2rem; }
 .button {
 	display: inline-flex; align-items: center; min-height: 3.125rem; padding-inline: 1.375rem; border-radius: 0.75rem;
-	background: var(--button); color: oklch(0.99 0.005 165); font-weight: 600; text-decoration: none;
+	background: var(--button); color: var(--on-button); font-weight: 600; text-decoration: none;
 	transition: background-color 150ms ease-out, transform 150ms ease-out;
 }
 .button:active { transform: scale(0.97); }

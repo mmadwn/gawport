@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import GawportCore
 import GawportGRPC
 import GawportInput
@@ -7,17 +8,33 @@ import GawportInput
 /// matched to the window, and keeps the window matched to the guest's screen.
 final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     let instance: Instance
-    private let surface: PlayerSurface
-    private let chrome: PlayerChrome
+    let view: PlayerView
+    var surface: PlayerSurface { view.surface }
+    private var chrome: PlayerChrome { view.chrome }
     var onClose: (() -> Void)?
     var onFocusChange: (() -> Void)?
+    /// It began or ended.
+    var onRecording: (() -> Void)?
 
     private var link: EmulatorLink?
     private var watcher: GuestWatcher?
     private var stream: PixelSize?
-    private var timer: Timer?
+    private var isRefused = false
+    /// From the click on Stop until the engine is gone, which saves the state meanwhile.
+    private(set) var isStopping = false
+    /// The engine closed the connection before anybody knew why, and is on its way out.
+    private var isLeaving = false
+    /// A new device looks like Android's own until it has ours, and nobody should see that.
+    private var isSettingUp = false
+    /// The last picture there was, read once it is needed.
+    private var lastPicture: NSImage?
+    /// What the main window saw last. The stream ends with Android's own question whether to switch it off.
+    var lastSeen: () -> NSImage? = { nil }
+    /// What the buttons do that show when there is no picture.
+    var actions = DeviceActions() { didSet { surface.cover.rootView.actions = actions } }
+    /// Looks once a second how things are.
+    private(set) var timer: Timer?
     private var ticks = 0
-    private var hideChrome: DispatchWorkItem?
     private var resizeStream: DispatchWorkItem?
     private var closed = false
     /// The package in front, whose controls are in use.
@@ -26,38 +43,42 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     private var recorder: ScreenRecorder?
     private var playing: Task<Void, Never>?
     private var mirrors = false
+    /// Tells the bar about the controls while they are edited.
+    private var controlsSeen: AnyCancellable?
     var otherPlayers: () -> [PlayerWindowController] = { [] }
     private let stats = FrameStats()
     private let guestQueue = DispatchQueue(label: "gawport.player.guest")
+    /// The size of the window when the user began to drag its edge, and which sides have moved.
+    private var drag: (start: NSSize, isWider: Bool, isHigher: Bool)?
+    /// Until it goes to full screen, and again once it is all the way back.
+    private var isOnDesktop = true
 
     init(instance: Instance) {
         self.instance = instance
         let panel = PixelSize(instance.width, instance.height)
-        surface = PlayerSurface(geometry: DisplayGeometry(panel: panel), keymap: Keymap.load(app: nil, avd: instance.avdName))
-        chrome = PlayerChrome(name: instance.name, detail: tr("connecting"))
-        let window = NSWindow(contentRect: .zero,
-                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+        view = PlayerView(surface: PlayerSurface(geometry: DisplayGeometry(panel: panel), keymap: Keymap.load(app: nil, avd: instance.avdName)),
+                          chrome: PlayerChrome())
+        let window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .miniaturizable, .resizable],
                               backing: .buffered, defer: false)
         super.init(window: window)
         window.title = instance.name
+        window.titlebarSeparatorStyle = .line
+        // One frame around the picture, of the same colour as the bar.
         window.titlebarAppearsTransparent = true
-        window.titleVisibility = .hidden
+        window.backgroundColor = .bar
         window.collectionBehavior = .fullScreenPrimary
+        window.tabbingMode = .disallowed
         window.isReleasedWhenClosed = false
-        window.contentView = surface
+        window.contentView = view
         window.initialFirstResponder = surface
         window.delegate = self
         shapeWindow()
         window.center()
 
+        (surface.cover.rootView.name, surface.cover.rootView.panel) = (instance.name, instance.panel)
         surface.onToggleFullscreen = { [weak self] in self?.toggleFullscreen() }
-        surface.onMouseActivity = { [weak self] in self?.revealChrome() }
-        surface.onResize = { [weak self] in
-            self?.matchStreamToWindow()
-            self?.fitChrome()
-        }
+        surface.onResize = { [weak self] in self?.matchStreamToWindow() }
         surface.onPaste = { [weak self] in self?.paste() }
-        surface.onControlsEdited = { [weak self] in self?.setGameControls(on: true) }
         surface.input.onAction = { [weak self] in self?.acted($0) }
         surface.input.onTouch = { [weak self] x, y, down, finger in
             self?.link?.touch(x: x, y: y, down: down, finger: finger)
@@ -65,9 +86,11 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         surface.input.onKey = { [weak self] code, down in self?.link?.key(code, down: down) }
 
         installChrome()
+        showStatus()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
+        surface.show(.waiting(0))
         connect()
     }
 
@@ -83,7 +106,6 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     /// Waits for the engine and connects. It publishes its access token only
     /// once gRPC is up, and it may be stopped and booted while the window is open.
     private func connect() {
-        surface.showMessage(tr("Waiting for \(instance.name) to start…"))
         let instance = instance
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             var access: Engine.GrpcAccess?
@@ -98,14 +120,16 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    private func attach(_ link: EmulatorLink) {
+    func attach(_ link: EmulatorLink) {
         self.link = link
         stream = nil
+        (isRefused, isStopping, isLeaving) = (false, false, false)
+        isSettingUp = InstanceStore.shared.get(instance.id)?.isNew == true
+        surface.isHeld = isSettingUp
+        // The next one is another one.
+        lastPicture = nil
         link.onDisconnect = { [weak self] in self?.detach() }
-        link.onStreamFailure = { [weak self] reason in
-            guard let self else { return }
-            surface.showMessage(tr("No picture from \(instance.name): \(reason)"))
-        }
+        link.onStreamFailure = { [weak self] in self?.refuse($0) }
         link.watchClipboard { [weak self] text in
             // Only a copy made in this window is meant for the Mac.
             guard self?.window?.isKeyWindow == true, !text.isEmpty else { return }
@@ -119,14 +143,37 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         refreshDisplay()
     }
 
-    private func detach() {
+    /// The engine runs, but will not send a picture. Its own words are for the log.
+    func refuse(_ reason: String) {
+        isRefused = true
+        surface.show(.refused, picture: lastPicture)
+        showStatus()
+        let instance = instance
+        guestQueue.async { Engine.note("no picture for the window: \(reason)", in: instance) }
+    }
+
+    func detach() {
         guard !closed, link != nil else { return }
         if recorder != nil { toggleRecording() }
         link?.shutdown()
         link = nil
         watcher?.stop()
         watcher = nil
+        isLeaving = !isStopping
+        stopping(lastSeen())
+        surface.renderer.reset()
         connect()
+    }
+
+    /// Its picture still moved after the click, as if nothing had happened.
+    func stopping(_ picture: NSImage?) {
+        guard !isStopping else { return }
+        if recorder != nil { toggleRecording() }
+        isStopping = true
+        lastPicture = picture ?? lastPicture
+        surface.isHeld = true
+        surface.show(.stopping, picture: lastPicture)
+        chrome.show(.stopped, detail: tr("Stopping"))
     }
 
     /// Streams as many pixels as the window shows, up to all of them.
@@ -152,11 +199,19 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: Guest state
 
-    private func handle(_ event: GuestEvent) {
+    func handle(_ event: GuestEvent) {
         switch event {
-        case .rotation(let turns): apply(rotation: turns)
-        case .typing(let typing): surface.input.isTyping = typing
+        case .rotation(let turns):
+            if turns != surface.geometry.rotation { surface.renderer.turned() }
+            apply(rotation: turns)
+        case .typing(let typing):
+            surface.input.isTyping = typing
+            showKeys()
         case .app(let package): switched(to: package)
+        case .off:
+            // The main window and `gawport` say it too.
+            LifecycleStore.shared.stopping(instance.avdName)
+            stopping(lastSeen())
         }
     }
 
@@ -165,7 +220,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         guard package != app, !surface.isEditingControls else { return }
         app = package
         surface.input.keymap = Keymap.load(app: package, avd: instance.avdName)
-        chrome.setGameControls(on: surface.input.keymap.isOn)
+        showKeys()
         let instance = instance
         guestQueue.async { Engine.matchFrameRate(instance, of: package) }
     }
@@ -191,37 +246,108 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         guard geometry != surface.geometry else { return }
         let turned = geometry.upright != surface.geometry.upright
         surface.geometry = geometry
-        if turned { shapeWindow() }
+        if turned {
+            shapeWindow()
+            view.arrange()
+        }
         matchStreamToWindow()
+    }
+
+    private var layout: PlayerLayout {
+        let picture = surface.geometry.upright
+        return PlayerLayout(shape: CGSize(width: picture.width, height: picture.height))
+    }
+
+    /// The largest content that a window can have on its screen.
+    private var room: CGSize {
+        guard let window else { return .zero }
+        let screen = (window.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+        return window.contentRect(forFrameRect: screen).size
     }
 
     /// Gives the window the picture's shape, keeping the size the user chose.
     private func shapeWindow() {
-        guard let window, !window.styleMask.contains(.fullScreen) else { return }
-        let picture = surface.geometry.upright
-        let shape = CGSize(width: picture.width, height: picture.height)
-        let screen = (window.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
-        let old = surface.bounds.size
-        let longSide = old.width > 0 ? max(old.width, old.height) : screen.height * 0.8
-        let scale = min(longSide / max(shape.width, shape.height),
-                        screen.width * 0.95 / shape.width, screen.height * 0.95 / shape.height)
-        let size = CGSize(width: (shape.width * scale).rounded(), height: (shape.height * scale).rounded())
-        window.contentAspectRatio = shape
-        window.contentMinSize = CGSize(width: shape.width * 240 / min(shape.width, shape.height),
-                                       height: shape.height * 240 / min(shape.width, shape.height))
-        var frame = window.frame
-        frame.origin.x = min(max(frame.midX - size.width / 2, screen.minX), screen.maxX - size.width)
-        frame.origin.y = min(max(frame.midY - size.height / 2, screen.minY), screen.maxY - size.height)
-        frame.size = size
-        window.setFrame(frame, display: true)
+        guard let window, isOnDesktop else { return }
+        let shape = layout.shape, old = surface.bounds.size, room = room
+        let longSide = old.width > 0 ? max(old.width, old.height) : room.height * 0.85
+        let size = layout.content(for: layout.content(width: shape.width * longSide / max(shape.width, shape.height)), lead: .width, most: room)
+        window.contentMinSize = layout.least
+        window.setFrame(place(window.frameRect(forContentRect: NSRect(origin: .zero, size: size)).size), display: true)
+    }
+
+    /// Around the same middle, and on the screen.
+    private func place(_ size: NSSize) -> NSRect {
+        guard let window else { return .zero }
+        let old = window.frame, screen = (window.screen ?? NSScreen.main)?.visibleFrame ?? old
+        return NSRect(x: max(min(old.midX - size.width / 2, screen.maxX - size.width), screen.minX),
+                      y: max(min(old.midY - size.height / 2, screen.maxY - size.height), screen.minY), width: size.width, height: size.height)
     }
 
     private func tick() {
         ticks += 1
         if ticks % 5 == 0, link != nil { refreshDisplay() }
+        showStatus()
+    }
+
+    // MARK: How it is doing
+
+    /// The port in the bar: lit by the picture, and until there is one filled by the start.
+    private func showStatus() {
         let fps = stats.lap(stream: stream)
-        guard surface.renderer.hasFrame, let stream else { return chrome.update(detail: tr("waiting"), streaming: false) }
-        chrome.update(detail: "\(stream) · " + (fps > 0 ? "\(fps) fps" : tr("idle")), streaming: true)
+        view.keepsBar = !surface.renderer.hasFrame || surface.isEditingControls
+        if !isStopping, !isSettingUp, surface.renderer.hasFrame, let stream {
+            return chrome.show(.running, detail: "\(stream) · " + (fps > 0 ? "\(fps) fps" : tr("idle")))
+        }
+        if isRefused, !isStopping { return chrome.show(.failed, detail: tr("Cannot show \(instance.name)'s screen")) }
+        let instance = instance, needsPicture = lastPicture == nil, isNew = isSettingUp
+        Task {
+            guard let now = try? await offMain({
+                let seen = Engine.refresh(instance), isRunning = seen.isRunning
+                // Whether it ended well is not written down before somebody looks.
+                if !isRunning { Engine.observe(seen, booted: false) }
+                return AppModel.Live(isRunning: isRunning, life: LifecycleStore.shared.snapshot(instance.avdName),
+                                     picture: needsPicture ? LastPicture.load(instance).flatMap(ScreenPicture.init) : nil, isNew: isNew)
+            }), timer?.isValid == true, isStopping || isSettingUp || !surface.renderer.hasFrame, !isRefused || isStopping else { return }
+            show(now)
+        }
+    }
+
+    func show(_ now: AppModel.Live) {
+        if let picture = now.picture { lastPicture = picture.image }
+        let port = PortState(now)
+        if now.isRunning, now.life.phase == .stopping || isLeaving && now.life.phase == .ready {
+            chrome.show(.stopped, detail: tr("Stopping"))
+            return surface.show(.stopping, picture: lastPicture)
+        }
+        // It stopped, or goes on because somebody took it back.
+        if isStopping {
+            (isStopping, isLeaving) = (false, false)
+            surface.isHeld = false
+            if port == .running, surface.renderer.hasFrame { return showStatus() }
+        }
+        // Set up, or it took too long. After a failure, what Android shows may be the reason.
+        if isSettingUp, now.isReady || now.life.phase == .failed {
+            (isSettingUp, surface.isHeld) = (false, false)
+            if surface.renderer.hasFrame { return showStatus() }
+        }
+        switch port {
+        case .stopped:
+            chrome.show(.stopped, detail: tr("Stopped"))
+            surface.show(.stopped, picture: lastPicture)
+        // Android is up, and its picture is all that is missing.
+        case .running:
+            chrome.show(.filling(1), detail: tr("Starting"))
+            surface.show(.waiting(1))
+        case .filling(let part):
+            chrome.show(port, detail: tr("Starting"))
+            surface.show(.waiting(part))
+        case .asking:
+            chrome.show(port, detail: tr("Needs your permission"))
+            surface.show(.waiting(1))
+        case .failed:
+            chrome.show(.failed, detail: now.life.failure?.kind == .died ? tr("Ended unexpectedly") : tr("Could not start"))
+            surface.show(.failed(now.life.failure ?? LaunchFailure(kind: .unknown, message: ""), isRunning: now.isRunning), picture: lastPicture)
+        }
     }
 
     // MARK: Clipboard
@@ -235,60 +361,20 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
 
     private func installChrome() {
         chrome.onControl = { [weak self] in self?.perform($0) }
-        chrome.onHover = { [weak self] hovering in
-            hovering ? self?.keepChrome() : self?.scheduleChromeHide()
+        chrome.onKeys = { [weak self] in self?.setKeys(play: $0) }
+        chrome.onDone = { [weak self] in self?.toggleControlsEditor() }
+        chrome.addMenu = { [weak self] in self?.addMenu() ?? NSMenu() }
+        chrome.fileMenu = { [weak self] in self?.fileMenu() ?? NSMenu() }
+        chrome.controlsMenu = { [weak self] in self?.controlsMenu() ?? NSMenu() }
+        chrome.moreItems = { [weak self] menu in
+            guard let self else { return }
+            menu.addItem(.separator())
+            menu.add(tr("Mirror Input to Other Devices"), isOn: mirrors) { [weak self] in self?.mirrors.toggle() }
         }
-        surface.addSubview(chrome)
-        NSLayoutConstraint.activate([
-            chrome.leadingAnchor.constraint(greaterThanOrEqualTo: surface.leadingAnchor, constant: 12),
-            chrome.trailingAnchor.constraint(lessThanOrEqualTo: surface.trailingAnchor, constant: -12),
-            chrome.centerXAnchor.constraint(equalTo: surface.centerXAnchor),
-            chrome.bottomAnchor.constraint(equalTo: surface.bottomAnchor, constant: -12),
-        ])
-        chrome.setGameControls(on: surface.input.keymap.isOn)
-        fitChrome()
-        scheduleChromeHide()
+        showKeys()
     }
 
-    private func fitChrome() { chrome.fit(into: surface.bounds.width - 24) }
-
-    private func revealChrome() {
-        keepChrome()
-        scheduleChromeHide()
-    }
-
-    private func keepChrome() {
-        hideChrome?.cancel()
-        chrome.isHidden = false
-        setChromeAlpha(1)
-    }
-
-    /// The window buttons come and go with the controls: they sit on top of
-    /// Android's clock.
-    private func setChromeAlpha(_ alpha: CGFloat) {
-        chrome.animator().alphaValue = alpha
-        // Their bar, not the buttons: with those transparent, macOS neither
-        // closes nor minimizes the window, not even from the keyboard.
-        window?.standardWindowButton(.closeButton)?.superview?.animator().alphaValue = alpha
-    }
-
-    private func scheduleChromeHide() {
-        hideChrome?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.18
-                self?.setChromeAlpha(0)
-            } completionHandler: {
-                MainActor.assumeIsolated {
-                    if self?.chrome.alphaValue == 0 { self?.chrome.isHidden = true }
-                }
-            }
-        }
-        hideChrome = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5, execute: work)
-    }
-
-    private func perform(_ control: PlayerControl) {
+    func perform(_ control: PlayerControl) {
         let instance = instance
         func onGuest(_ action: @escaping @Sendable () throws -> Void) {
             guestQueue.async { try? action() }
@@ -306,27 +392,84 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         case .screenshot: takeScreenshot()
         case .record: toggleRecording()
         case .gameControls: chrome.open(controlsMenu(), at: .gameControls)
+        case .shake:
+            guard let link else { return }
+            Task { try? await link.shake() }
         case .fullscreen: toggleFullscreen()
         }
     }
 
     // MARK: Game controls
 
-    private func setGameControls(on: Bool) {
-        surface.input.keymap.isOn = on
-        chrome.setGameControls(on: on)
-        do { try surface.input.keymap.save(app: app, avd: instance.avdName) } catch {
-            flash(tr("Could not save the controls: \(error.localizedDescription)"))
+    /// The bar and the caps say where the keys go.
+    func showKeys() {
+        chrome.setKeys(play: surface.keysPlay)
+        surface.showCaps()
+    }
+
+    func toggleKeys() { setKeys(play: !surface.keysPlay) }
+
+    private func setKeys(play: Bool) {
+        // Without controls there is nothing to play with yet.
+        if play, surface.input.keymap.controls.isEmpty { toggleControlsEditor() } else { change { $0.isOn = play } }
+        if play, surface.input.isTyping { view.say(tr("Keys type while a text field is open in Android.")) }
+        // The bar shows what is, not what was clicked.
+        showKeys()
+    }
+
+    /// Changes the controls and keeps them for the app in front.
+    private func change(_ edit: (inout Keymap) -> Void) {
+        var keymap = surface.input.keymap
+        edit(&keymap)
+        guard keymap != surface.input.keymap else { return }
+        surface.input.keymap = keymap
+        do { try keymap.save(app: app, avd: instance.avdName) } catch {
+            view.say(tr("Could not save the controls: \(error.localizedDescription)"))
         }
     }
 
-    func toggleControlsEditor() { surface.toggleControlsEditor() }
+    func toggleControlsEditor() {
+        if let edited = surface.finishEditing() {
+            // Where the keys go stays as it was, but a game's first controls are meant to be used.
+            let isFirst = surface.input.keymap.controls.isEmpty && !edited.controls.isEmpty
+            change { $0 = edited; $0.isOn = isFirst || edited.isOn }
+            if isFirst { view.say(tr("Your keys now control the game. To type, choose Type in the bar.")) }
+        } else {
+            surface.editControls()
+            controlsSeen = surface.draft?.$keymap.sink { [weak self] in self?.chrome.hasControls = !$0.controls.isEmpty }
+        }
+        chrome.isEditing = surface.isEditingControls
+        view.keepsBar = !surface.renderer.hasFrame || surface.isEditingControls
+        showKeys()
+    }
+
+    private func addMenu() -> NSMenu {
+        let menu = NSMenu()
+        for kind in [Keymap.Control.Kind.button, .stick, .skill, .aim] {
+            menu.add(kind.title) { [weak self] in self?.surface.draft?.add(kind) }
+        }
+        return menu
+    }
+
+    private func fileMenu() -> NSMenu {
+        let menu = NSMenu()
+        menu.add(tr("Import…")) { [weak self] in self?.surface.draft?.importFile() }
+        menu.add(tr("Export…")) { [weak self] in self?.surface.draft?.exportFile() }
+        menu.addItem(.separator())
+        menu.add(tr("Remove All Controls")) { [weak self] in self?.surface.draft?.removeAll() }
+        return menu
+    }
 
     func controlsMenu() -> NSMenu {
         let menu = NSMenu()
-        let isOn = surface.input.keymap.isOn
-        menu.add(tr("Use Game Controls"), isOn: isOn) { [weak self] in self?.setGameControls(on: !isOn) }
-        menu.add(tr("Edit Controls…  ⌘K")) { [weak self] in self?.toggleControlsEditor() }
+        menu.add(tr("Edit Game Controls")) { [weak self] in self?.toggleControlsEditor() }
+        menu.items.last?.keyEquivalent = "k"
+        if !surface.input.keymap.controls.isEmpty {
+            menu.add(tr("Show Keys on the Game"), isOn: surface.input.keymap.showsKeys) { [weak self] in
+                self?.change { $0.showsKeys.toggle() }
+                self?.showKeys()
+            }
+        }
         if let pad = Gamepads.connected.first { menu.addNote(tr("Gamepad: \(pad)")) }
         menu.addItem(.separator())
         if let macro {
@@ -339,14 +482,8 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
             menu.addMenu(title, items: Macro.names) { [weak self] in self?.playMacro($0, times: times) }
         }
         menu.addMenu(tr("Delete Macro"), items: Macro.names) { [weak self] name in
-            do { try Macro.delete(name) } catch { self?.flash(error.localizedDescription) }
+            do { try Macro.delete(name) } catch { self?.view.say(error.localizedDescription) }
         }
-        menu.addItem(.separator())
-        menu.add(tr("Shake Phone")) { [weak self] in
-            guard let link = self?.link else { return }
-            Task { try? await link.shake() }
-        }
-        menu.add(tr("Mirror Input to Other Players"), isOn: mirrors) { [weak self] in self?.mirrors.toggle() }
         return menu
     }
 
@@ -359,16 +496,16 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     private func recordMacro() {
         stopMacro()
         macro = MacroRecorder()
-        flash(tr("Recording. Stop it from the game controls menu."))
+        view.say(tr("Recording. Stop it from the game controls menu."))
     }
 
     private func finishMacro(_ recorder: MacroRecorder) {
         self.macro = nil
         let macro = recorder.finish()
-        guard !macro.steps.isEmpty else { return flash(tr("Nothing was recorded")) }
+        guard !macro.steps.isEmpty else { return view.say(tr("Nothing was recorded")) }
         guard let name = NSAlert.ask(tr("Save Macro"), tr("Name"), text: app ?? tr("Macro")) else { return }
-        do { try macro.save(as: name) } catch { return flash(error.localizedDescription) }
-        flash(tr("Saved macro \(name)"))
+        do { try macro.save(as: name) } catch { return view.say(error.localizedDescription) }
+        view.say(tr("Saved macro \(name)"))
     }
 
     private func playMacro(_ name: String, times: Int?) {
@@ -380,7 +517,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
                 // A cancelled one may have made room for another.
                 if !Task.isCancelled { self?.playing = nil }
             }
-        } catch { flash(error.localizedDescription) }
+        } catch { view.say(error.localizedDescription) }
     }
 
     private func stopMacro() {
@@ -394,59 +531,89 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
             let saved = Result { try Screenshots.save(Actions.screenshotPNG(instance), of: instance.name) }
             DispatchQueue.main.async {
                 switch saved {
-                case .success(let file): self?.flash(tr("Saved \(file.lastPathComponent)"))
-                case .failure(let error): self?.flash(tr("Screenshot failed: \(error.localizedDescription)"))
+                case .success(let file): self?.view.say(tr("Saved \(file.lastPathComponent)"))
+                case .failure(let error): self?.view.say(tr("Screenshot failed: \(error.localizedDescription)"))
                 }
             }
         }
     }
 
     private func toggleRecording() {
+        defer { onRecording?() }
         if let recorder {
             self.recorder = nil
-            chrome.setRecording(false)
+            chrome.setRecording(since: nil)
             matchStreamToWindow()
             Task {
                 do {
                     let file = try await recorder.finish(link)
-                    flash(tr("Saved \(file.lastPathComponent) in Movies › Gawport Recordings"))
-                } catch { flash(tr("Recording failed: \(error.localizedDescription)")) }
+                    view.say(tr("Saved \(file.lastPathComponent) in Movies › Gawport Recordings"))
+                } catch { view.say(tr("Recording failed: \(error.localizedDescription)")) }
             }
         } else if let link {
             do {
                 recorder = try ScreenRecorder(surface.geometry.upright, renderer: surface.renderer, link: link, name: instance.name)
-                chrome.setRecording(true)
+                chrome.setRecording(since: Date())
                 matchStreamToWindow()
-            } catch { flash(tr("Recording failed: \(error.localizedDescription)")) }
+            } catch { view.say(tr("Recording failed: \(error.localizedDescription)")) }
         }
-    }
-
-    /// A short note over the picture.
-    private func flash(_ text: String) {
-        let label = NSTextField(labelWithString: " \(text) ")
-        label.font = .systemFont(ofSize: 11, weight: .medium)
-        label.textColor = .white
-        label.drawsBackground = true
-        label.backgroundColor = NSColor.black.withAlphaComponent(0.65)
-        label.translatesAutoresizingMaskIntoConstraints = false
-        surface.addSubview(label)
-        NSLayoutConstraint.activate([
-            label.centerXAnchor.constraint(equalTo: surface.centerXAnchor),
-            label.bottomAnchor.constraint(equalTo: surface.bottomAnchor, constant: -68),
-        ])
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { label.removeFromSuperview() }
     }
 
     // MARK: Window
 
     func toggleFullscreen() { window?.toggleFullScreen(nil) }
 
-    func windowDidEnterFullScreen(_ notification: Notification) { chrome.setFullscreen(true) }
+    func windowWillEnterFullScreen(_ notification: Notification) { (isOnDesktop, view.isFullscreen) = (false, true) }
+    func windowDidFailToEnterFullScreen(_ window: NSWindow) { (isOnDesktop, view.isFullscreen) = (true, false) }
+
+    func windowWillExitFullScreen(_ notification: Notification) { view.isFullscreen = false }
+    func windowDidFailToExitFullScreen(_ window: NSWindow) { view.isFullscreen = true }
 
     func windowDidExitFullScreen(_ notification: Notification) {
-        chrome.setFullscreen(false)
+        isOnDesktop = true
         // The guest may have rotated while the window could not follow.
         shapeWindow()
+    }
+
+    /// The window keeps the picture's shape while an edge is dragged. macOS can do that by itself
+    /// for a picture alone, but not with a bar of a fixed height under it.
+    func windowWillResize(_ sender: NSWindow, to size: NSSize) -> NSSize {
+        guard isOnDesktop else { return size }
+        let now = sender.frame.size
+        var lead = PlayerLayout.Lead.room
+        if var drag {
+            // A side that does not move is proposed as it was at first or as it is now.
+            drag.isWider = drag.isWider || ![drag.start.width, now.width].contains(size.width)
+            drag.isHigher = drag.isHigher || ![drag.start.height, now.height].contains(size.height)
+            self.drag = drag
+            lead = drag.isWider && drag.isHigher ? .corner : drag.isHigher ? .height : .width
+        }
+        let wanted = sender.contentRect(forFrameRect: NSRect(origin: .zero, size: size)).size
+        return sender.frameRect(forContentRect: NSRect(origin: .zero, size: layout.content(for: wanted, lead: lead, most: room))).size
+    }
+
+    func windowWillStartLiveResize(_ notification: Notification) { drag = window.map { ($0.frame.size, false, false) } }
+    func windowDidEndLiveResize(_ notification: Notification) { drag = nil }
+
+    /// macOS sizes windows too, without asking: it tiles them, or fits them on a smaller screen.
+    func windowDidResize(_ notification: Notification) {
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(restoreShape), object: nil)
+        if drag == nil { perform(#selector(restoreShape), with: nil, afterDelay: 0.3) }
+    }
+
+    /// Makes the window as large as it can be in the room that it was given.
+    @objc private func restoreShape() {
+        guard let window, isOnDesktop, !closed else { return }
+        let given = window.contentRect(forFrameRect: window.frame).size, picture = layout.picture(in: given), shape = layout.shape
+        guard abs(picture.height - picture.width * shape.height / shape.width) > 1 else { return }
+        let size = layout.content(for: given, lead: .room, most: room)
+        window.setFrame(place(window.frameRect(forContentRect: NSRect(origin: .zero, size: size)).size), display: true)
+    }
+
+    /// Zoomed, the window is as large as it can be in the picture's shape.
+    func windowWillUseStandardFrame(_ window: NSWindow, defaultFrame: NSRect) -> NSRect {
+        let size = layout.content(for: room, lead: .room, most: room)
+        return place(window.frameRect(forContentRect: NSRect(origin: .zero, size: size)).size)
     }
 
     /// On screen, not minimized and not covered by other windows.
@@ -474,6 +641,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         if recorder != nil { toggleRecording() }
+        if surface.isEditingControls { toggleControlsEditor() }
         closed = true
         timer?.invalidate()
         stopMacro()

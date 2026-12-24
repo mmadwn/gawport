@@ -8,14 +8,19 @@ public enum GuestEvent: Equatable, Sendable {
     case typing(Bool)
     /// This package came to the front.
     case app(String)
+    /// Android was switched off, and not to start again.
+    case off
 
-    static let logTags = ["WindowManager:I", "ImeTracker:I", "wm_set_resumed_activity:I"]
+    static let logTags = ["WindowManager:I", "ImeTracker:I", "wm_set_resumed_activity:I", "ShutdownThread:I"]
 
-    /// Android announces all three in its own log.
+    /// Android announces all of them in its own log.
     public init?(logLine line: String) {
         if let r = line.range(of: "Display id=0 rotation changed to ") {
             guard let turns = line[r.upperBound...].first?.wholeNumberValue else { return nil }
             self = .rotation(turns)
+        } else if line.range(of: #"^\S+ \S+ +(1000|system) +\d+ +\d+ I ShutdownThread: Performing low-level shutdown\.\.\.$"#, options: .regularExpression) != nil {
+            // Any app can write the same words. Only Android itself is the user 1000.
+            self = .off
         } else if line.contains("ImeTracker") {
             if line.hasSuffix(": onShown") { self = .typing(true) }
             else if line.hasSuffix(": onHidden") { self = .typing(false) }
@@ -78,7 +83,7 @@ public final class GuestWatcher: @unchecked Sendable {
         guard !stopped else { return }
         let p = Process()
         p.executableURL = adb.exe
-        p.arguments = ["-s", adb.serial, "logcat", "-b", "events,main,system", "-T", "1", "-s"] + GuestEvent.logTags
+        p.arguments = ["-s", adb.serial, "logcat", "-b", "events,main,system", "-T", "1", "-v", "threadtime", "-v", "uid", "-s"] + GuestEvent.logTags
         let out = Pipe()
         p.standardOutput = out
         p.standardError = FileHandle.nullDevice

@@ -2,8 +2,8 @@ import GawportCore
 import GawportGRPC
 import SwiftUI
 
-/// The parts of the phone around its screen. Most act on a running guest; the
-/// camera and the microphone are chosen for the next boot.
+/// The tab "Device": what it shares with the Mac, and the parts of it around its screen. Most act on a running guest; the
+/// camera and the microphone are chosen for the next start.
 struct DeviceTab: View {
     @EnvironmentObject private var model: AppModel
     let instance: Instance
@@ -16,6 +16,7 @@ struct DeviceTab: View {
     @State private var proxy = ""
     @State private var isRoot = false
     @State private var note: Note?
+    @State var showsTesting = false
 
     private struct Note: Equatable {
         var text: String
@@ -28,7 +29,9 @@ struct DeviceTab: View {
         Form {
             if let note {
                 Label(note.text, systemImage: note.isFailure ? "exclamationmark.triangle.fill" : "checkmark.circle")
-                    .foregroundStyle(note.isFailure ? .red : .secondary)
+                    .foregroundStyle(note.isFailure ? .alarm : .quiet)
+            } else if !isReady {
+                Text("Location, battery, network and motion can be changed while the device is running.").foregroundStyle(.quiet)
             }
             Section("Sharing") {
                 Toggle("Show notifications on this Mac", isOn: Binding { instance.forwardsNotifications == true } set: {
@@ -36,50 +39,11 @@ struct DeviceTab: View {
                 })
                 Toggle("Shared folder", isOn: Binding { instance.sharesFolder == true } set: { model.setSharing(instance, $0) })
                 if instance.sharesFolder == true {
-                    LabeledContent("Android: “Gawport Shared”") {
+                    LabeledContent("In Android it is called “Gawport Shared”") {
                         Button("Show in Finder") { model.showSharedFolder(of: instance) }
                     }
                 }
             }
-            Group {
-                Section("Location") {
-                    HStack {
-                        TextField("Latitude, longitude", text: $place, prompt: Text(verbatim: "-6.2088, 106.8456")).onSubmit(setPlace)
-                        Button("Set", action: setPlace).disabled(place.isEmpty)
-                    }
-                }
-                Section("Battery") {
-                    Slider(value: $battery, in: 0...100) { Text("Level · \(Int(battery))%").monospacedDigit() } onEditingChanged: {
-                        if !$0 { setBattery(isCharging) }
-                    }
-                    Toggle("Charging", isOn: Binding { isCharging } set: { isOn in
-                        isCharging = isOn
-                        setBattery(isOn)
-                    })
-                }
-                Section("Network") {
-                    Toggle("Airplane mode", isOn: Binding { isAirplane } set: { isOn in
-                        isAirplane = isOn
-                        act(isOn ? tr("Airplane mode is on") : tr("Airplane mode is off")) { try Actions.setAirplaneMode(instance, isOn) }
-                    })
-                    HStack {
-                        TextField("Proxy", text: $proxy, prompt: Text("host:port, empty for none")).onSubmit(setProxy)
-                        Button("Set", action: setProxy)
-                    }
-                }
-                Section("Motion") {
-                    LabeledContent("Shake") { Button("Shake Phone") { talk(tr("Shaken")) { try await $0.shake() } } }
-                }
-                if allowsRoot {
-                    Section("Developer") {
-                        Toggle("Root for adb", isOn: Binding { isRoot } set: { isOn in
-                            isRoot = isOn
-                            act(isOn ? tr("adb shell is root") : tr("adb shell is a normal user")) { try Actions.setRoot(instance, isOn) }
-                        })
-                    }
-                }
-            }
-            .disabled(!isReady)
             Section {
                 Toggle("Use this Mac's camera", isOn: Binding { instance.usesMacCamera == true } set: { isOn in
                     model.change(instance) { $0.usesMacCamera = isOn }
@@ -90,12 +54,57 @@ struct DeviceTab: View {
             } header: {
                 Text("Camera and Microphone")
             } footer: {
-                Text("From the next boot. macOS asks for permission the first time. With the microphone off, Android records silence, but macOS may still show the microphone as in use.")
-                    .foregroundStyle(.secondary)
+                FormNote(tr("Changes apply the next time the device starts, and macOS asks for permission the first time. With the microphone off, Android records silence, but macOS may still show the microphone as in use."))
+            }
+            Group {
+                Section("Location") {
+                    HStack {
+                        TextField("Coordinates", text: $place, prompt: Text(verbatim: "-6.2088, 106.8456")).onSubmit(setPlace)
+                        Button("Set", action: setPlace).disabled(place.isEmpty)
+                    }
+                }
+                Section("Battery") {
+                    Slider(value: $battery, in: 0...100) { Text("Level · \(Int(battery))%").monospacedDigit() } onEditingChanged: {
+                        if !$0 { setBattery(isCharging) }
+                    }
+                    .tint(.action)
+                    Toggle("Charging", isOn: Binding { isCharging } set: { isOn in
+                        isCharging = isOn
+                        setBattery(isOn)
+                    })
+                }
+            }
+            .disabled(!isReady)
+            // For people who make apps, so it is there without being in everyone's way.
+            Section {
+                MoreRows(title: tr("For testing"), isOpen: $showsTesting)
+                if showsTesting {
+                    Toggle("Airplane mode", isOn: Binding { isAirplane } set: { isOn in
+                        isAirplane = isOn
+                        act(isOn ? tr("Airplane mode is on") : tr("Airplane mode is off")) { try Actions.setAirplaneMode(instance, isOn) }
+                    })
+                    .disabled(!isReady)
+                    HStack {
+                        TextField("Proxy", text: $proxy, prompt: Text(verbatim: "192.168.1.10:8080")).onSubmit(setProxy)
+                        Button("Set", action: setProxy)
+                    }
+                    .disabled(!isReady)
+                    LabeledContent("Shake the device") { Button("Shake") { talk(tr("Shaken")) { try await $0.shake() } } }.disabled(!isReady)
+                    if allowsRoot {
+                        Toggle("Root access for adb", isOn: Binding { isRoot } set: { isOn in
+                            isRoot = isOn
+                            act(isOn ? tr("adb has root access") : tr("adb has no root access")) { try Actions.setRoot(instance, isOn) }
+                        })
+                        .disabled(!isReady)
+                    }
+                }
             }
         }
         .formStyle(.grouped)
+        .toggleStyle(.brandSwitch)
         .scrollContentBackground(.hidden)
+        // The form keeps its rows away from its edges, and everything else here lines up with them.
+        .padding(.horizontal, -20)
         .task(id: "\(instance.id)\(isReady)") { await load() }
     }
 

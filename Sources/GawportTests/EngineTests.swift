@@ -10,8 +10,14 @@ func testOldEngineIsRefused() {
     let refused = box.ctl("boot", "One")
     expect(!refused.ok && refused.combined.contains("37.2.12"),
            "an engine with the streaming crash is refused with the version to get: \(refused.combined)")
+    let accepted = ["37.2.11", "37.2.12", "37.10.0", "38.0.0"].filter { version in
+        box.setEngineVersion(version)
+        return EngineBinary(url: box.sdk.appendingPathComponent("emulator/emulator")).isSupported
+    }
+    expect(accepted == ["37.2.12", "37.10.0", "38.0.0"], "versions compare as numbers: \(accepted)")
     box.setEngineVersion("37.10.0")
-    expect(box.ctl("boot", "One", "--wait").out.hasSuffix("ready"), "versions compare as numbers")
+    let started = box.ctl("boot", "One")
+    expect(!started.combined.contains("37.2.12"), "and a boot takes one that is new enough: \(started.combined)")
     box.ctl("stop", "One")
 }
 
@@ -42,7 +48,10 @@ func testTestedEngineIsPreferred() {
     expect(used() == "Android Emulator 37.10.0 (untested)", "and not one that is too old: \(used())")
     expect(box.ctl("engine").out.contains("(too old, needs 37.2.12)"), "which says so")
     box.setEngineVersion("37.2.12")
-    expect(used() == "Android Emulator 37.2.12 (tested)", "the oldest that works is tested as well: \(used())")
+    expect(used() == "Android Emulator 37.2.12", "the oldest that works is taken, but nobody says that it was tested: \(used())")
+    let oldest = EngineBinary(url: tested.url)
+    expect(EngineBinary.wayBack(from: oldest, automatic: oldest) == nil && Support.systemDetails(version: "", engine: oldest).hasSuffix("37.2.12"),
+           "and no other one is asked for")
 }
 
 func testLocalBuildFindsItsLibraries() {
@@ -91,17 +100,26 @@ func testApprovalIsAskedFor() {
     box.addInstance(1, name: "One")
     let unapproved = box.file("unapproved")
     box.ctl("boot", "One")
-    func status(contains text: String) -> Bool {
-        for _ in 0..<40 {
-            if box.ctl("status", "One").out.contains(text) { return true }
-            usleep(250_000)
-        }
-        return false
-    }
+    func status(contains text: String) -> Bool { wait { box.ctl("status", "One").out.contains(text) } }
     expect(status(contains: "choose Allow"), "a guest that waits for approval says what to do: \(box.ctl("status", "One").out)")
     try? FileManager.default.removeItem(at: unapproved)
     expect(status(contains: "phase:   ready"), "and is ready once it is given")
     expect(!box.ctl("status", "One").out.contains("failure"), "without the failure lingering")
+    box.ctl("stop", "One")
+}
+
+/// Half a minute lies between the engine and a booted Android. The step in the middle was not told apart.
+func testAndroidAnswersBeforeItIsUp() {
+    let box = Sandbox()
+    box.addInstance(1, name: "One")
+    let booting = box.file("booting")
+    func life() -> String { (try? String(contentsOf: box.support.appendingPathComponent("lifecycle/gawport_1.json"), encoding: .utf8)) ?? "" }
+    box.ctl("boot", "One")
+    wait { life().contains("adbReadyAt") }
+    expect(life().contains("adbReadyAt") && !life().contains("bootCompletedAt"), "the step is seen while Android starts: \(life())")
+    try? FileManager.default.removeItem(at: booting)
+    wait { life().contains("bootCompletedAt") }
+    expect(box.ctl("status", "One").out.contains("phase:   ready"), "and the start goes on to its end")
     box.ctl("stop", "One")
 }
 

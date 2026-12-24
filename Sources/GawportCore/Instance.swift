@@ -25,11 +25,22 @@ public struct Instance: Codable, Identifiable, Sendable {
     public var sharesFolder: Bool?
     /// Shows the guest's notifications on the Mac while the app runs.
     public var forwardsNotifications: Bool?
+    /// False for a new one that is still to get Gawport's wallpaper, true once it was set or left out for
+    /// one that somebody chose. Nil for those from before there was one: what they show is a choice too.
+    public var hasWallpaper: Bool?
+    /// The same for our home screen and the short list of apps, which come together.
+    public var hasHome: Bool?
+    /// Starts at which Android refused our home screen, as long as it is still to come.
+    var homeRefusals: Int?
+    /// Apps of the short list that somebody switched on in Gawport. They stay on.
+    var keptOn: Set<String>?
+    /// Whether the app shows everything that came with Android. Nil until somebody opens or closes it.
+    public var showsAllApps: Bool?
 
     public init(id: String, name: String, avdName: String, port: Int,
                 cores: Int, memoryMB: Int, width: Int, height: Int, dpi: Int,
                 systemImage: String, device: String, createdAt: Date, lastPid: Int32,
-                graphicsDriver: GraphicsDriver? = nil) {
+                graphicsDriver: GraphicsDriver? = nil, hasWallpaper: Bool? = nil, hasHome: Bool? = nil) {
         self.id = id
         self.name = name
         self.avdName = avdName
@@ -44,8 +55,12 @@ public struct Instance: Codable, Identifiable, Sendable {
         self.createdAt = createdAt
         self.lastPid = lastPid
         self.graphicsDriver = graphicsDriver
+        self.hasWallpaper = hasWallpaper
+        self.hasHome = hasHome
     }
 
+    /// It still gets our wallpaper or our home screen after its first start.
+    public var isNew: Bool { hasWallpaper == false || hasHome == false }
     public var serial: String { "emulator-\(port)" }
     public var grpcPort: Int { port + 1000 }
     public var isRunning: Bool { EngineProcess.isEngine(lastPid, avd: avdName) }
@@ -121,8 +136,8 @@ public final class InstanceStore: @unchecked Sendable {
     public func find(_ text: String) throws -> Instance {
         let all = all, named = all.filter { $0.name == text }
         if let instance = all.first(where: { $0.id == text }) ?? (named.count == 1 ? named[0] : nil) { return instance }
-        throw GawportError.failed(named.isEmpty ? "No instance named \(text)" :
-            "\(named.count) instances are named \(text). Say which by its number: \(named.map(\.id).joined(separator: ", "))")
+        throw GawportError.failed(named.isEmpty ? "No device named \(text)" :
+            "\(named.count) devices are named \(text). Say which by its number: \(named.map(\.id).joined(separator: ", "))")
     }
 
     /// Without a list yet, the one that is rebuilt from the disk already has
@@ -227,7 +242,7 @@ public final class InstanceStore: @unchecked Sendable {
             let image = (cfg["image.sysdir.1"] ?? "").split(separator: "/").joined(separator: ";")
             func setting(_ key: String, _ fallback: Int) -> Int { cfg[key].flatMap(Int.init) ?? fallback }
             found.append(Instance(
-                id: String(id), name: cfg["avd.ini.displayname"] ?? "Instance \(id)", avdName: avd,
+                id: String(id), name: cfg["avd.ini.displayname"] ?? "Device \(id)", avdName: avd,
                 port: port ?? Engine.allocatePort(excluding: Set(found.map(\.port))),
                 cores: setting("hw.cpu.ncore", 4), memoryMB: setting("hw.ramSize", 3072),
                 width: setting("hw.lcd.width", 720), height: setting("hw.lcd.height", 1600),

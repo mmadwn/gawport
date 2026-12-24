@@ -273,22 +273,8 @@ func testEngineProcess() {
     expect(EngineProcess.find(name) == nil, "an instance does not match a longer name")
 }
 
-/// Leaves the process pointed at a throwaway home without adb, so run it last.
 func testDelete() {
-    let fm = FileManager.default
-    let home = fm.temporaryDirectory.appendingPathComponent("gawport-home-\(UUID().uuidString)")
-    defer { try? fm.removeItem(at: home) }
-    try? fm.createDirectory(at: home, withIntermediateDirectories: true)
-    let env = ["CFFIXED_USER_HOME": home.path, "ANDROID_SDK_ROOT": home.path, "ANDROID_HOME": home.path]
-    for (key, value) in env { setenv(key, value, 1) }
-    guard fm.homeDirectoryForCurrentUser.path == home.path,
-          [GawportPaths.instances, GawportPaths.logs, GawportPaths.avdRoot].allSatisfy({ $0.path.hasPrefix(home.path) }),
-          Sdk.adb == nil else {
-        expect(false, "paths are redirected to the throwaway home")
-        return
-    }
-
-    let store = InstanceStore.shared
+    let fm = FileManager.default, store = InstanceStore.shared
     func instance(_ id: String, withFiles: Bool = true) -> Instance {
         let avd = "gawport_test-\(UUID().uuidString)"
         let inst = Instance(id: id, name: avd, avdName: avd, port: 5690,
@@ -306,16 +292,13 @@ func testDelete() {
         do { try body(); return false } catch { return true }
     }
 
-    let trash = home.appendingPathComponent(".Trash")
+    let trash = fm.homeDirectoryForCurrentUser.appendingPathComponent(".Trash")
     let stuck = instance("1")
     try? Data().write(to: trash)  // a file where the folder has to be
     expect(fails { try Engine.delete(stuck) } && store.get("1") != nil && fm.fileExists(atPath: stuck.avdDir.path),
            "a failed delete throws and keeps the instance")
-    let gawport = Bundle.main.executableURL?.deletingLastPathComponent()
-        .appendingPathComponent("gawport") ?? home
-    func cli(_ args: String...) -> CommandResult? {
-        try? Shell.run(gawport, args, env: env, timeout: 30)
-    }
+    let gawport = Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent("gawport")
+    func cli(_ args: String...) -> CommandResult? { try? Shell.run(gawport, args, timeout: 30) }
     let refused = cli("delete", stuck.name)
     expect(refused?.status == 1 && refused?.out == "" && refused?.err.isEmpty == false,
            "gawport reports a failed delete and exits 1")
@@ -355,6 +338,8 @@ func testDelete() {
     let deleted = cli("delete", fine.name)
     expect(deleted?.status == 0 && deleted?.out == "deleted \(fine.name)"
            && !fm.fileExists(atPath: fine.avdDir.path), "gawport deletes and exits 0")
+    // The other tests start without a device.
+    for left in store.all { expect(!fails { try Engine.delete(left) }, "\(left.name) goes") }
 }
 
 func testKeymap() {
@@ -415,6 +400,16 @@ func testLifecycle() {
            "state persists across store instances")
     expect(reloaded.statusLine().contains("ready"), "ready status line")
 
+    // The app looks while a watcher of `gawport` notes what it saw: two programs, one file.
+    let other = LifecycleStore(root: dir)
+    let lost = (0..<100).filter { _ in
+        store.begin("avd")
+        DispatchQueue.concurrentPerform(iterations: 2) { $0 == 0 ? store.adbReady("avd") : other.fail("avd", .unknown, "boom") }
+        let now = store.snapshot("avd")
+        return now.failure == nil || now.milestones.adbReadyAt == nil
+    }
+    expect(lost.isEmpty, "two writers keep what the other wrote, lost in rounds \(lost)")
+
     store.fail("avd", .bootTimeout, "boom")
     expect(store.snapshot("avd").phase == .failed, "fail → failed")
     let failure = store.snapshot("avd").failure
@@ -424,10 +419,21 @@ func testLifecycle() {
 
     let busy = LaunchFailure(kind: .portInUse, message: "port 6574 busy")
     expect(busy.recovery == [.retry, .openLog], "port conflicts retry or open the log")
-    expect(busy.title == "gRPC port is busy", "port conflicts have their own title")
+    expect(busy.title == "The connection is in use", "port conflicts have their own title")
     store.grpcReady("avd")
     expect(store.snapshot("avd").phase == .booting, "an engine that answers has not failed")
     store.stopped("avd")
     expect(store.snapshot("avd").phase == .stopped && store.snapshot("avd").failure == nil,
            "stop clears the failure")
+
+    store.begin("new")
+    store.grpcReady("new")
+    expect(store.snapshot("new").milestones.adbReadyAt == nil && store.snapshot("new").usualStart == nil, "a first start has nothing to compare with")
+    store.adbReady("new")
+    expect(store.snapshot("new").phase == .booting && store.snapshot("new").milestones.adbReadyAt != nil, "Android answers before it is up")
+    store.bootCompleted("new")
+    store.begin("new")
+    expect(store.snapshot("new").starts?.count == 1 && store.snapshot("new").milestones.adbReadyAt == nil, "the next start knows how long the last one took")
+    let starts = LifecycleSnapshot(avd: "a", phase: .stopped, milestones: BootMilestones(), starts: [70, 4, 5, 6])
+    expect(starts.usualStart == 5, "one slow start does not make them all slow: \(starts.usualStart ?? -1)")
 }

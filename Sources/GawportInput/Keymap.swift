@@ -67,6 +67,8 @@ public struct Keymap: Codable, Equatable, Sendable {
 
     /// Whether keys play instead of type.
     public var isOn = true
+    /// Whether the keys lie on the game while they play. They work either way.
+    public var showsKeys = true
     public var controls: [Control]
 
     public static let standardControls = [
@@ -79,7 +81,7 @@ public struct Keymap: Codable, Equatable, Sendable {
 
     // MARK: Reading older files
 
-    private enum CodingKeys: String, CodingKey { case isOn, controls }
+    private enum CodingKeys: String, CodingKey { case isOn, showsKeys, controls }
     private enum OldKeys: String, CodingKey { case stick, buttons, mouse }
     private struct OldStick: Decodable { var x, y, radius: Double?; var up, down, left, right: String? }
     private struct OldButton: Decodable { var label, key: String?; var x, y, radius: Double? }
@@ -87,6 +89,7 @@ public struct Keymap: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         isOn = try c.decodeIfPresent(Bool.self, forKey: .isOn) ?? true
+        showsKeys = try c.decodeIfPresent(Bool.self, forKey: .showsKeys) ?? true
         if let controls = try c.decodeIfPresent([Control].self, forKey: .controls) {
             self.controls = controls
             return
@@ -115,11 +118,11 @@ public struct Keymap: Codable, Equatable, Sendable {
     // MARK: Files
 
     /// The controls of an app, else the ones this instance had before controls
-    /// were kept per app, else the standard ones, switched off.
+    /// were kept per app, else none.
     public static func load(app: String?, avd: String) -> Keymap {
         let files = [app.map(file(app:)), GawportPaths.keymapFile(avd)].compactMap { $0 }
         if let saved = files.lazy.compactMap({ try? read($0) }).first { return saved }
-        var unset = Keymap()
+        var unset = Keymap(controls: [])
         unset.isOn = false
         return unset
     }
@@ -153,6 +156,8 @@ public struct Keymap: Codable, Equatable, Sendable {
     /// How a key is called on screen.
     public static func displayName(_ key: String) -> String {
         let names = ["space": tr("Space"), "return": "↩", "tab": "⇥", "delete": "⌫", "esc": "Esc", "shift": "⇧",
+                     // Hardly more than a dot on a key cap.
+                     "`": tr("Backtick"), "'": tr("Apostrophe"), ",": tr("Comma"), ".": tr("Period"),
                      "ctrl": "⌃", "alt": "⌥", "up": "↑", "down": "↓", "left": "←", "right": "→",
                      "mouse.left": tr("Left Click"), "mouse.right": tr("Right Click"), "mouse.middle": tr("Middle Click"),
                      "mouse.back": tr("Mouse Back"), "mouse.forward": tr("Mouse Forward"),

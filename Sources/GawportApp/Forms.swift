@@ -1,7 +1,7 @@
 import GawportCore
 import SwiftUI
 
-/// Hardware of a new instance, or of an existing one. Raw numbers only show
+/// A new device, or the hardware of one that is there. Raw numbers only show
 /// once someone asks for them.
 struct InstanceForm: View {
     @EnvironmentObject private var model: AppModel
@@ -14,10 +14,16 @@ struct InstanceForm: View {
     @State private var image = Engine.playImage
     @State private var images: [SystemImage] = []
     @State private var storage = 16
+    @State private var showsAdvanced: Bool
     @State private var customScreen = false
     @State private var customPower = false
     @State private var failure: String?
     @State private var isWorking = false
+
+    init(instance: Instance?, showsAdvanced: Bool = false) {
+        self.instance = instance
+        _showsAdvanced = State(initialValue: showsAdvanced)
+    }
 
     /// "preset 720p", "device pixel_9", or "" for numbers of one's own.
     private var screen: Binding<String> {
@@ -39,40 +45,38 @@ struct InstanceForm: View {
         }
     }
 
+    private var panel: CGSize {
+        CGSize(width: Double(draft.width) ?? 720, height: Double(draft.height) ?? 1600)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
+            heading
             Form {
-                if instance == nil {
-                    Section {
+                Section {
+                    if instance == nil {
                         TextField("Name", text: $name)
-                        Picker("Android", selection: $image) {
-                            ForEach(images, id: \.id) { image in
-                                Text(verbatim: "\(image.release) · " + (image.hasPlayStore ? "Play Store" : tr("root, no Play Store"))).tag(image.id)
-                            }
-                        }
-                        Picker("Storage", selection: $storage) {
-                            ForEach(Engine.storageSizes, id: \.self) { Text(verbatim: "\($0) GB").tag($0) }
+                        Picker("System", selection: $image) {
+                            ForEach(images, id: \.id) { Text(verbatim: $0.title(among: images)).tag($0.id) }
                         }
                     }
-                }
-                Section {
                     Picker("Screen", selection: screen) {
+                        ForEach(ResolutionPreset.all, id: \.name) { Text(verbatim: $0.title).tag("preset " + $0.name) }
+                        Divider()
+                        ForEach(DeviceModel.all, id: \.id) { Text(verbatim: $0.title).tag("device " + $0.id) }
+                        Divider()
                         Text("Custom").tag("")
-                        Divider()
-                        ForEach(ResolutionPreset.all, id: \.name) { Text(verbatim: $0.label).tag("preset " + $0.name) }
-                        Divider()
-                        ForEach(DeviceModel.all, id: \.id) { Text(verbatim: $0.name).tag("device " + $0.id) }
                     }
                     if screen.wrappedValue.isEmpty {
                         number("Width", $draft.width, InstancePreferences.widthRange)
                         number("Height", $draft.height, InstancePreferences.heightRange)
                         number("Density (DPI)", $draft.dpi, InstancePreferences.dpiRange)
                     }
-                    Picker("Refresh rate", selection: $draft.refreshRate) {
-                        ForEach(InstancePreferences.refreshRates, id: \.self) { Text(verbatim: "\($0) Hz").tag($0) }
+                    if instance == nil {
+                        Picker("Storage", selection: $storage) {
+                            ForEach(Engine.storageSizes, id: \.self) { Text(verbatim: "\($0) GB").tag($0) }
+                        }
                     }
-                }
-                Section {
                     Picker("Performance", selection: profile) {
                         ForEach(PerformanceProfile.allCases, id: \.self) { Text($0.title).tag(PerformanceProfile?.some($0)) }
                         Divider()
@@ -82,34 +86,38 @@ struct InstanceForm: View {
                         number("CPU cores", $draft.cores, InstancePreferences.coreRange)
                         number("Memory (MB)", $draft.memoryMB, InstancePreferences.memoryRange)
                     }
-                    Picker("Graphics driver", selection: $driver) {
-                        ForEach(GraphicsDriver.allCases, id: \.self) { Text($0.title).tag($0).selectable($0.isAvailable()) }
-                    }
-                    // Before macOS 14 an item of a picker cannot be switched off.
-                    .onChange(of: driver) { if !$0.isAvailable() { driver = .automatic } }
                 } footer: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        if let profile = profile.wrappedValue { Text(profile.explanation) }
-                        Text(driver.explanation)
-                        if instance != nil {
-                            Text("Changes apply on the next boot, which will be a cold boot. Named snapshots only load with the hardware they were saved with.")
-                        }
-                    }
-                    .font(.callout).foregroundStyle(.secondary)
+                    if let profile = profile.wrappedValue { FormNote(profile.explanation) }
                 }
-                if let failure { Label(failure, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red) }
+                Section {
+                    MoreRows(title: tr("Advanced"), isOpen: $showsAdvanced)
+                    if showsAdvanced {
+                        Picker("Refresh rate", selection: $draft.refreshRate) {
+                            ForEach(InstancePreferences.refreshRates, id: \.self) { Text(verbatim: "\($0) Hz").tag($0) }
+                        }
+                        Picker("Graphics driver", selection: $driver) {
+                            ForEach(GraphicsDriver.allCases, id: \.self) { Text($0.title).tag($0).selectable($0.isAvailable()) }
+                        }
+                        // Before macOS 14 an item of a picker cannot be switched off.
+                        .onChange(of: driver) { if !$0.isAvailable() { driver = .automatic } }
+                    }
+                } footer: {
+                    if showsAdvanced { FormNote(driver.explanation) }
+                }
+                if let failure { Label(failure, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.alarm) }
             }
             .formStyle(.grouped)
             HStack {
                 if isWorking { ProgressView().controlSize(.small) }
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(instance == nil ? tr("Create") : tr("Save Changes"), action: save)
-                    .keyboardShortcut(.defaultAction).disabled(isWorking)
+                Button(instance == nil ? tr("Create and Start") : tr("Save Changes"), action: save)
+                    .primaryAction().keyboardShortcut(.defaultAction).disabled(isWorking)
             }
             .padding(16)
         }
-        .frame(width: 440)
+        .capsuleButtons()
+        .frame(width: 460)
         .fixedSize(horizontal: false, vertical: true)
         .onAppear {
             if let instance {
@@ -117,18 +125,43 @@ struct InstanceForm: View {
                 // Also what it boots with when its own is not available.
                 driver = instance.graphicsDriver.flatMap { $0.isAvailable() ? $0 : nil } ?? .automatic
             } else {
-                name = tr("Instance \(model.instances.count + 1)")
+                name = Self.freeName(among: model.instances)
                 images = SystemImage.installed
                 image = images.first?.id ?? Engine.playImage
             }
         }
     }
 
+    /// What the form is about, and the shape that is chosen in it.
+    private var heading: some View {
+        HStack(alignment: .top, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(instance.map { tr("Hardware for \($0.name)") } ?? tr("New Device")).font(.screenTitle).lineLimit(3)
+                if instance != nil {
+                    FormNote(tr("The next start takes longer and begins fresh. Snapshots only work with the hardware they were saved with."))
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            // Nobody has typed a whole number yet, or one that no screen has.
+            if panel.width >= 100, panel.height >= 100 {
+                SmallDevice(panel: panel, picture: ScreenPicture.wallpaper(for: panel, side: 160)).frame(width: 56, height: 56).accessibilityHidden(true)
+            }
+        }
+        .padding(.horizontal, 20).padding(.top, 20)
+    }
+
+    /// "Phone", then "Phone 2": a name that somebody might keep.
+    static func freeName(among devices: [Instance]) -> String {
+        let taken = Set(devices.map(\.name)), name = tr("Phone")
+        return taken.contains(name) ? (2...).lazy.map { "\(name) \($0)" }.first { !taken.contains($0) }! : name
+    }
+
     /// The allowed range is part of the label, before anyone gets it wrong.
     private func number(_ title: LocalizedStringKey, _ text: Binding<String>, _ range: ClosedRange<Int>) -> some View {
         TextField(text: text) {
             Text(title)
-            Text(verbatim: "\(range.lowerBound)–\(range.upperBound)")
+            Text(verbatim: "\(range.lowerBound)–\(range.upperBound)").foregroundStyle(.quiet)
         }
     }
 
@@ -170,9 +203,9 @@ private extension PerformanceProfile {
 
     var explanation: String {
         switch self {
-        case .economy: return tr("For several instances at once: 2 cores, 2 GB")
-        case .balanced: return tr("For most apps and games: 4 cores, 4 GB")
-        case .high: return tr("For one demanding game: more cores and memory, 120 Hz")
+        case .economy: return tr("For several devices at once. Uses 2 cores and 2 GB of memory.")
+        case .balanced: return tr("For most apps and games. Uses 4 cores and 4 GB of memory.")
+        case .high: return tr("For one demanding game. Uses more cores and memory, and runs at up to 120 frames per second.")
         }
     }
 }
@@ -188,9 +221,9 @@ private extension GraphicsDriver {
 
     var explanation: String {
         switch self {
-        case .automatic: return tr("KosmicKrisp on macOS 26 and later, MoltenVK before.")
-        case .kosmickrisp: return tr("Runs more games. Needs macOS 26.")
-        case .moltenvk: return tr("Faster at 4K, but some newer games do not start with it.")
+        case .automatic: return tr("Automatic is right for almost everyone. Change it only if a game does not start or shows wrong colors.")
+        case .kosmickrisp: return tr("KosmicKrisp runs more games. It needs macOS 26.")
+        case .moltenvk: return tr("MoltenVK is faster on very large screens, but some newer games do not start with it.")
         }
     }
 }
@@ -214,19 +247,20 @@ struct NameForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(title).font(.headline)
+            Text(title).font(.screenTitle).lineLimit(4).fixedSize(horizontal: false, vertical: true)
             TextField(label, text: $text).onSubmit(run)
             if let failure {
-                Label(failure, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                Label(failure, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.alarm)
             } else if let note {
-                Text(note).font(.callout).foregroundStyle(.secondary)
+                Text(note).font(.callout).foregroundStyle(.quiet).fixedSize(horizontal: false, vertical: true)
             }
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(action, action: run).keyboardShortcut(.defaultAction)
+                Button(action, action: run).primaryAction().keyboardShortcut(.defaultAction)
             }
         }
+        .capsuleButtons()
         .padding(20)
         .frame(width: 360)
     }

@@ -22,7 +22,7 @@ public enum GawportError: LocalizedError {
         switch self {
         case .missingTool(let tool): return tr("\(tool) is not installed.")
         case .failed(let msg): return msg
-        case .alreadyRunning: return tr("Instance is already running.")
+        case .alreadyRunning: return tr("This device is already running.")
         case .timedOut(let tool, let limit): return tr("\(tool) did not finish within \(Int(limit)) s.")
         }
     }
@@ -60,10 +60,19 @@ public enum Shell {
     }
 
     public static func data(_ exe: URL, _ args: [String], timeout: TimeInterval? = nil) throws -> Data {
+        try raw(exe, args, timeout: timeout).out
+    }
+
+    /// Like `run`, but byte for byte, and with a file as the input: a pipe
+    /// takes only so much before someone reads it.
+    static func raw(_ exe: URL, _ args: [String], input: URL? = nil,
+                    timeout: TimeInterval? = nil) throws -> (status: Int32, out: Data, err: Data) {
         let p = Process()
         p.executableURL = exe
         p.arguments = args
-        return try capture(p, timeout: timeout).out
+        p.standardInput = try input.map(FileHandle.init(forReadingFrom:)) ?? FileHandle.nullDevice
+        let (out, err) = try capture(p, timeout: timeout)
+        return (p.terminationStatus, out, err)
     }
 
     /// Runs `p` to its end and returns both streams. They are read while it

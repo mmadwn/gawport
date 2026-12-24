@@ -60,7 +60,7 @@ public enum Engine {
             cores: hardware.cores, memoryMB: hardware.memoryMB,
             width: hardware.width, height: hardware.height, dpi: hardware.dpi,
             systemImage: systemImage, device: "medium_phone",
-            createdAt: Date(), lastPid: 0, graphicsDriver: driver
+            createdAt: Date(), lastPid: 0, graphicsDriver: driver, hasWallpaper: false, hasHome: false
         )
         var config = ConfigFile(contents: """
         avd.ini.encoding=UTF-8
@@ -138,15 +138,18 @@ public enum Engine {
         wanted.write(to: &cfg)
         try cfg.write(to: instance.configFile)
         dropQuickBoot(instance)
+        // It has the shape of the old screen.
+        if (wanted.width, wanted.height) != (instance.width, instance.height) { LastPicture.forget(instance) }
         return InstanceStore.shared.update(instance.id) { $0 = wanted.applied(to: $0) } ?? instance
     }
 
     // MARK: - Boot / stop
 
+    /// Without `monitored` the caller has to see to `runBootMonitor`.
     @discardableResult
     public static func boot(_ instance: Instance, headless: Bool = true,
                             cold: Bool = false,
-                            snapshot: String? = nil) throws -> Int32 {
+                            snapshot: String? = nil, monitored: Bool = true) throws -> Int32 {
         let engine = try EngineBinary.usable()
         guard EngineProcess.pid(of: instance) == nil else { throw GawportError.alreadyRunning }
 
@@ -171,8 +174,8 @@ public enum Engine {
             // it starts, and nobody would see the question.
             "-no-metrics",
         ]
-        let lostState = stateLeft(by: log(of: instance)) == .lost
-        if lostState { dropQuickBoot(instance) }
+        let left = stateLeft(by: log(of: instance)), isFresh = left == .lost || left == .off
+        if isFresh { dropQuickBoot(instance) }
         // Snapshots are enabled by default: the guest resumes from the last
         // clean shutdown and saves again on the next stop.
         if ProcessInfo.processInfo.environment["GAWPORT_NO_SNAPSHOT"] == "1" {
@@ -189,7 +192,7 @@ public enum Engine {
                 throw GawportError.failed(tr("Snapshot \(snapshot) was saved with other hardware settings. Restore them to use it."))
             }
             args.append(contentsOf: ["-snapshot", snapshot])
-        } else if lostState {
+        } else if isFresh {
             args.append("-no-snapshot-load")
         }
         if headless { args.append("-no-window") }
@@ -204,7 +207,7 @@ public enum Engine {
         // The engine looks for the image in the one SDK it is told about.
         let image = SystemImage(id: instance.systemImage)
         guard let sdk = image.flatMap(Sdk.root) else {
-            throw GawportError.failed(tr("The Android image of \(instance.name) is not installed: \(instance.systemImage)"))
+            throw SystemImage.isMissing(instance.systemImage)
         }
         childEnv["ANDROID_SDK_ROOT"] = sdk.path
         childEnv["ANDROID_HOME"] = sdk.path
@@ -219,25 +222,29 @@ public enum Engine {
 
         try GawportPaths.ensure()
         if portIsOpen(instance.grpcPort) {
-            let message = tr("gRPC port \(String(instance.grpcPort)) is already in use")
+            let message = tr("Port \(String(instance.grpcPort)) of this Mac is used by another program")
             LifecycleStore.shared.fail(instance.avdName, .portInUse, message)
-            throw GawportError.failed(message)
+            // Or the log would only show the run before, which went well.
+            note(message, in: instance)
+            throw GawportError.failed(LaunchFailure.portInUse)
         }
         // One log per run, so a failure is explained by its own output.
         let log = instance.logFile
         let previous = log.deletingPathExtension().appendingPathExtension("previous.log")
         try? FileManager.default.removeItem(at: previous)
         try? FileManager.default.moveItem(at: log, to: previous)
-        LifecycleStore.shared.begin(instance.avdName, lostState: lostState && args.contains("-no-snapshot-load"))
+        LifecycleStore.shared.begin(instance.avdName, lostState: left == .lost && args.contains("-no-snapshot-load"))
         let pid: Int32
         do {
             pid = try spawnDetached(executable: engine.url, arguments: args,
                                     environment: childEnv, log: log)
         } catch {
-            LifecycleStore.shared.fail(instance.avdName, .spawn, "spawn failed: \(error.localizedDescription)")
+            LifecycleStore.shared.fail(instance.avdName, .spawn, error.localizedDescription)
+            note(error.localizedDescription, in: instance)
             throw error
         }
-        monitorBoot(instance)
+        LifecycleStore.shared.launched(instance.avdName, pid)
+        if monitored { DispatchQueue.global(qos: .utility).async { followBoot(instance, engine: pid) } }
 
         InstanceStore.shared.update(instance.id) { $0.lastPid = pid }
         return pid
@@ -266,7 +273,12 @@ public enum Engine {
         var attributes: posix_spawnattr_t? = nil
         posix_spawnattr_init(&attributes)
         defer { posix_spawnattr_destroy(&attributes) }
-        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID))
+        // The threads that the app does this on block every signal, and the engine would inherit that:
+        // it did not hear a request to quit, neither from `stop` nor from macOS at logout.
+        var none = sigset_t()
+        sigemptyset(&none)
+        posix_spawnattr_setsigmask(&attributes, &none)
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID | POSIX_SPAWN_SETSIGMASK))
 
         let argStrings: [String] = [executable.path] + arguments
         let argv = argStrings.map { strdup($0) }
@@ -288,7 +300,7 @@ public enum Engine {
             }
         }
         guard result == 0 else {
-            throw GawportError.failed(tr("posix_spawn failed: \(String(cString: strerror(result)))"))
+            throw GawportError.failed(tr("macOS could not start Android Emulator: \(String(cString: strerror(result)))"))
         }
         return pid
     }
@@ -319,20 +331,45 @@ public enum Engine {
     /// Drops the state of the last shutdown. Snapshots the user named are theirs.
     private static func dropQuickBoot(_ instance: Instance) {
         try? FileManager.default.removeItem(
-            at: instance.avdDir.appendingPathComponent("snapshots/default_boot"))
+            at: instance.avdDir.appendingPathComponent("snapshots/\(quickBoot)"))
     }
 
     /// What a run did to the state that the next boot goes on from.
-    public enum StateLeft { case saved, lost, untouched }
+    public enum StateLeft {
+        case saved, lost, untouched
+        /// Android was switched off from inside. The engine saves that too, and nothing wakes what is off.
+        case off
+    }
 
     /// Only the log of the run can tell, however it ended. If Android ran, half
     /// a new state or the one from the stop before does not fit the disk any
     /// more. A run that ended before that, or after a moment, changed nothing.
     public static func stateLeft(by log: String) -> StateLeft {
+        // What Gawport adds may quote the guest, which could claim anything.
+        let own = [stoppedEarly, neverAnswered].map { GuestHelper.mark + $0 }
+        let log = log.split(separator: "\n").filter { !$0.hasPrefix(GuestHelper.mark) || own.contains(String($0)) }.joined(separator: "\n")
+        if log.contains(neverAnswered) { return .lost }
         // The engine says how long a save took once it is complete.
-        if log.contains("Saving snapshot 'default_boot' took") { return .saved }
+        if let saved = log.range(of: "Saving snapshot 'default_boot' took") {
+            // Whoever asks an engine to quit, it first says how long it waits for itself, and then it saves. When
+            // Android goes off, it saves first. An engine that says nothing of the kind was asked.
+            let asked = log.range(of: "Wait for emulator (pid")
+            return asked.map { $0.lowerBound > saved.lowerBound } == true ? .off : .saved
+        }
         let isBrief = log.contains("Not saving state: emulator ran for just") || log.contains(stoppedEarly)
         return androidRan(log) && !isBrief ? .lost : .untouched
+    }
+
+    /// An engine that is closed says what becomes of its state. One that crashed or was killed says nothing.
+    static func endedInOrder(_ log: String) -> Bool {
+        ["Saving with gfxstream", "Not saving state", "Saving snapshot 'default_boot' took"].contains { log.contains($0) }
+    }
+
+    /// Writes down what can be seen of an instance right now.
+    public static func observe(_ instance: Instance, booted: Bool) {
+        LifecycleStore.shared.observe(instance.avdName, running: instance.isRunning, grpcOpen: instance.isRunning && grpcReady(instance), booted: booted) {
+            endedInOrder(log(of: instance))
+        }
     }
 
     private static func androidRan(_ log: String) -> Bool {
@@ -343,16 +380,19 @@ public enum Engine {
     /// quits, and says nothing about it. So Gawport adds this to the log.
     private static let stoppedEarly = "Gawport stopped this run before Android ran"
 
+    /// Loaded again, such a state would hang again. Only Gawport knows that nothing came of it.
+    private static let neverAnswered = "Android never answered after its state was loaded, so that state is not used again"
+
+    /// Seconds after which an Android that goes on from a saved state has answered, also on a busy Mac: it
+    /// usually takes five.
+    private static let resumeTime = 20.0
+
     private static func log(of instance: Instance) -> String {
         (try? Data(contentsOf: instance.logFile)).map { String(decoding: $0, as: UTF8.self) } ?? ""
     }
 
-    private static func note(_ line: String, in instance: Instance) {
-        guard let file = try? FileHandle(forWritingTo: instance.logFile) else { return }
-        defer { try? file.close() }
-        _ = try? file.seekToEnd()
-        try? file.write(contentsOf: Data("INFO         | \(line)\n".utf8))
-    }
+    /// Adds something to the log of an instance that is worth knowing when somebody looks for a reason.
+    public static func note(_ text: String, in instance: Instance) { GuestHelper.note(text, in: instance.logFile, isFirst: true) }
 
     /// Seconds an engine gets to stop. Saving gigabytes of the guest's memory
     /// takes a second or two, but far longer on a busy Mac.
@@ -381,8 +421,9 @@ public enum Engine {
             return false
         }
 
+        let life = LifecycleStore.shared.snapshot(instance.avdName), words = log(of: instance)
         LifecycleStore.shared.stopping(instance.avdName)
-        let hadRun = androidRan(log(of: instance))
+        let hadRun = androidRan(words)
         var logOffset = (try? FileManager.default.attributesOfItem(
             atPath: instance.logFile.path)[.size] as? Int) ?? 0
         func scanLog() {
@@ -416,7 +457,14 @@ public enum Engine {
 
         let adb = Adb(serial: instance.serial)
         // Flush the guest filesystem first, so installs survive a kill.
-        _ = try? adb?.shell("sync", timeout: Adb.probeTimeout)
+        // A silent adb takes a while to give up, and that is not time that Android had.
+        let age = life.launchedAt.map { ProcessInfo.processInfo.systemUptime - $0 } ?? 0
+        let isFlushed = (try? adb?.shell("sync", timeout: Adb.probeTimeout)) != nil
+        if !isFlushed, words.contains("Successfully loaded snapshot"), life.engine == pid, life.milestones.bootCompletedAt == nil,
+           // Whoever writes down that Android is up may be gone, and the engine has saved it as it ran.
+           age > resumeTime, stateLeft(by: log(of: instance)) == .lost, adb?.needsApproval == false {
+            GuestHelper.note(neverAnswered, in: instance.logFile)
+        }
         var cancelled = false
         if discardState {
             report(tr("discarding state"))
@@ -452,42 +500,62 @@ public enum Engine {
                 report(cancelled ? tr("cancelling") : tr("forcing shutdown"))
                 forceKill()
             }
-            let words = log(of: instance)
-            if stateLeft(by: words) == .lost {
-                if hadRun || words.contains("Saving with gfxstream") { dropQuickBoot(instance) } else { note(stoppedEarly, in: instance) }
+            let words = log(of: instance), left = stateLeft(by: words)
+            if left == .off || left == .lost && (hadRun || words.contains("Saving with gfxstream")) {
+                dropQuickBoot(instance)
+            } else if left == .lost {
+                GuestHelper.note(stoppedEarly, in: instance.logFile)
             }
         }
         finish()
         return cancelled
     }
 
-    /// Non-blocking boot milestones: gRPC listening, then adb boot completed.
-    private static func monitorBoot(_ instance: Instance) {
-        DispatchQueue.global(qos: .utility).async { runBootMonitor(instance) }
+    /// Everything that a start needs somebody for until Android is up and looks like it should.
+    public static func followBoot(_ instance: Instance, engine: Int32) {
+        runBootMonitor(instance, engine: engine)
+        let now = LifecycleStore.shared.snapshot(instance.avdName)
+        guard now.phase == .ready, now.engine == engine else { return }
+        let isNew = InstanceStore.shared.get(instance.id)?.isNew == true
+        // Before the wallpaper: on a busy Mac people may see the device before both are there.
+        if InstanceStore.shared.get(instance.id)?.hasHome == true { GuestHome.keepCurrent(on: instance.id) } else { GuestHome.giveOnce(to: instance.id) }
+        Wallpaper.giveOnce(to: instance.id)
+        // Android takes the picture, and draws it a moment later. The home screen reads its apps meanwhile.
+        if isNew { Thread.sleep(forTimeInterval: 2) }
+        LifecycleStore.shared.settled(instance.avdName, by: engine)
     }
 
-    /// Blocking form used by `gawport monitor` and `boot --wait`.
-    public static func runBootMonitor(_ instance: Instance) {
+    /// Follows one engine until Android is up: gRPC listens, adb answers, the
+    /// boot is complete. Blocks. `gawport monitor` and `boot --wait` do it too.
+    /// The caller gives the wallpaper afterwards: Android is ready without it.
+    public static func runBootMonitor(_ instance: Instance, engine: Int32) {
         let avd = instance.avdName
         var deadline = Date().addingTimeInterval(240)
-        var grpcSeen = false, asked = false
+        var grpcSeen = false, adbSeen = false, asked = false
         while Date() < deadline {
-            if EngineProcess.find(avd) == nil {
-                LifecycleStore.shared.fail(avd, .engineExited, lastWords(instance))
-                return
+            // Asked by its PID, which was ours a moment ago, and not looked for among all programs.
+            guard pidAlive(engine) else {
+                // Another watcher saw it up already, so its start has not failed.
+                if LifecycleStore.shared.snapshot(avd).milestones.bootCompletedAt != nil { return }
+                return LifecycleStore.shared.fail(avd, .engineExited, lastWords(instance), by: engine)
             }
             if !grpcSeen, portIsOpen(instance.grpcPort) {
                 grpcSeen = true
-                LifecycleStore.shared.grpcReady(avd)
+                LifecycleStore.shared.grpcReady(avd, by: engine)
             }
             if grpcSeen {
                 guard let adb = Adb(serial: instance.serial) else {
-                    LifecycleStore.shared.fail(avd, .adbUnavailable, tr("adb is not installed."))
+                    LifecycleStore.shared.fail(avd, .adbUnavailable, tr("adb is not installed."), by: engine)
                     return
                 }
-                if adb.isBooted() {
-                    prepareGuest(adb)
-                    LifecycleStore.shared.bootCompleted(avd)
+                let state = adb.bootState()
+                if !adbSeen, state != .silent {
+                    adbSeen = true
+                    LifecycleStore.shared.adbReady(avd, by: engine)
+                }
+                if state == .ready {
+                    prepareGuest(adb, hasHome: InstanceStore.shared.get(instance.id)?.hasHome == true)
+                    LifecycleStore.shared.bootCompleted(avd, by: engine)
                     return
                 }
                 if !asked, adb.needsApproval {
@@ -495,23 +563,24 @@ public enum Engine {
                     asked = true
                     deadline = Date().addingTimeInterval(1800)
                     LifecycleStore.shared.fail(avd, .adbUnavailable,
-                                               tr("Android asks whether this Mac may control it. Open the player and choose Allow."))
+                                               tr("Android asks whether this Mac may control it. Open the device in Gawport and choose Allow."), by: engine)
                 }
             }
             Thread.sleep(forTimeInterval: 1)
         }
-        if !asked { LifecycleStore.shared.fail(avd, .bootTimeout, tr("boot timed out after 240 s")) }
+        if !asked { LifecycleStore.shared.fail(avd, .bootTimeout, tr("Android was not ready after 4 minutes"), by: engine) }
     }
 
     /// Settings that keep a fresh Android from getting in the way of a player:
     /// the screen stays on, games go full screen without a lesson, and the
     /// keyboard does not open a stylus tutorial over the text field.
-    private static func prepareGuest(_ adb: Adb) {
+    private static func prepareGuest(_ adb: Adb, hasHome: Bool) {
         _ = try? adb.shell("""
         settings put global stay_on_while_plugged_in 7; \
         settings put secure immersive_mode_confirmations confirmed; \
         settings put secure stylus_handwriting_enabled 0
         """, timeout: Adb.probeTimeout)
+        if hasHome { _ = try? adb.shell(GuestHome.comeBack, timeout: Adb.probeTimeout) }
     }
 
     /// Why the engine died, in its own words: the last errors in its log, or
@@ -573,8 +642,11 @@ public enum Engine {
             ? try moveToTrash(instance.avdDir) : nil
         let iniTrash = try? moveToTrash(instance.avdIni)
         try? FileManager.default.removeItem(at: instance.logFile)
-        LifecycleStore.shared.forget(instance.avdName)
+        // First, so that nothing is kept for it any more.
         InstanceStore.shared.remove(instance.id)
+        LifecycleStore.shared.forget(instance.avdName)
+        GuestApps.forget(instance)
+        LastPicture.forget(instance)
         progress?(tr("deleted"))
         return avdTrash.map { TrashRecord(instance: instance, avdTrash: $0, iniTrash: iniTrash) }
     }
@@ -636,7 +708,20 @@ public enum Engine {
         return dest
     }
 
+    /// The state that a device goes on from, and the only snapshot that is Gawport's.
+    public static let quickBoot = "default_boot"
+
+    /// The name for a new snapshot.
     public static func validateSnapshotName(_ raw: String) throws -> String {
+        let name = try snapshotName(raw)
+        // The engine saves its state here at every stop, and a Mac's disk does not tell capitals apart.
+        guard name.lowercased() != quickBoot else {
+            throw GawportError.failed(tr("Gawport keeps the state of the last stop under the name \(quickBoot). Choose another name."))
+        }
+        return name
+    }
+
+    private static func snapshotName(_ raw: String) throws -> String {
         let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard name.range(of: "^[A-Za-z0-9_.-]+$", options: .regularExpression) != nil else {
             throw GawportError.failed(tr("Snapshot name may only contain letters, digits, dot, dash and underscore"))
@@ -644,12 +729,15 @@ public enum Engine {
         return name
     }
 
+    /// Its console writes the file with the token when it starts.
+    private static var noAnswer: String { tr("Android Emulator did not answer. Stop the device, start it again, then try once more.") }
+
     /// Runs one command through the emulator console and returns its output.
     private static func consoleCommand(_ instance: Instance, _ command: String) throws -> String {
         let tokenURL = GawportPaths.engineHome.appendingPathComponent(".emulator_console_auth_token")
         guard let token = try? String(contentsOf: tokenURL, encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines), !token.isEmpty else {
-            throw GawportError.failed(tr("Emulator console auth token not found"))
+            throw GawportError.failed(noAnswer)
         }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/nc")
@@ -675,7 +763,7 @@ public enum Engine {
         progress?(tr("saving snapshot"))
         let text = try consoleCommand(instance, "avd snapshot save \(name)")
         guard text.contains("OK"), !text.contains("KO") else {
-            throw GawportError.failed(text.isEmpty ? tr("No response from the emulator console") : text)
+            throw GawportError.failed(text.isEmpty ? noAnswer : text)
         }
         progress?(tr("saved snapshot \(name)"))
     }
@@ -683,14 +771,14 @@ public enum Engine {
     /// Deletes a stored snapshot through the emulator console.
     public static func deleteSnapshot(_ instance: Instance, name raw: String,
                                       progress: ((String) -> Void)? = nil) throws {
-        let name = try validateSnapshotName(raw)
+        let name = try snapshotName(raw)
         guard Engine.refresh(instance).isRunning else {
-            throw GawportError.failed(tr("Boot the instance first: snapshots are deleted through the emulator console"))
+            throw GawportError.failed(tr("Start the device first. Its snapshots can only be deleted while it is running."))
         }
         progress?(tr("deleting snapshot"))
         let text = try consoleCommand(instance, "avd snapshot del \(name)")
         guard text.contains("OK"), !text.contains("KO") else {
-            throw GawportError.failed(text.isEmpty ? tr("No response from the emulator console") : text)
+            throw GawportError.failed(text.isEmpty ? noAnswer : text)
         }
         progress?(tr("deleted snapshot \(name)"))
     }
