@@ -98,6 +98,25 @@ func testTheSidesGoStraightIntoThePort() {
     }
 }
 
+/// Between the long round ends of a port, a small upright device looked like something else.
+@MainActor
+func testThePortSuitsItsDevice() {
+    let rooms = stride(from: CGFloat(60), through: 900, by: 12).flatMap { [CGSize(width: $0, height: 900), CGSize(width: 900, height: $0), CGSize(width: $0, height: $0)] }
+    for panel in [CGSize(width: 720, height: 1600), CGSize(width: 1080, height: 2424), CGSize(width: 1600, height: 720), CGSize(width: 2560, height: 1600)] {
+        let shapes = rooms.map { ($0, DeviceShape.onPort(panel, in: $0)) }, isUpright = panel.height > panel.width
+        for (room, shape) in shapes {
+            let whole = shape.sizeOnPort
+            expect(whole.width <= room.width + 1 && whole.height <= room.height + 1, "\(panel) fits with its port into \(room): \(whole)")
+            expect(shape.overhang <= 26 && shape.overhang <= shape.size.width / 10, "the port of \(panel) stays close to it in \(room): \(shape.overhang) beside \(shape.size.width)")
+            expect(shape.hasPort || isUpright && shape.size.width < 110, "only a small upright one goes without: \(shape.size)")
+            expect(!shape.hasPort || !isUpright || shape.size.width >= 100, "and all of those do: \(shape.size)")
+            // It is not cut off where the port would be.
+            if !shape.hasPort { expect(shape.outline().boundingRect.height == shape.size.height && whole == shape.size, "and it is seen whole: \(shape)") }
+        }
+        expect(shapes.contains { $0.1.overhang == 26 } && shapes.contains { !$0.1.hasPort } == isUpright, "\(panel) is seen both ways")
+    }
+}
+
 /// The fill is exactly as long as the work that is done, and never spills over.
 @MainActor
 func testPortFill() {

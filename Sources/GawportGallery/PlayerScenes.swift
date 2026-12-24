@@ -42,6 +42,16 @@ private func player(_ name: String, _ device: Instance, _ picture: NSImage?, wid
 @MainActor
 private func finds(_ device: AppModel.Live) -> (PlayerWindowController) -> Void { { $0.show(device) } }
 
+/// The same in the lowest window there is: the device was turned, and its window still is.
+@MainActor
+private func isLow(_ device: AppModel.Live) -> (PlayerWindowController) -> Void {
+    { player in
+        player.handle(.rotation(1))
+        player.window!.setContentSize(player.window!.contentMinSize)
+        player.show(device)
+    }
+}
+
 @MainActor
 private func records(_ seconds: TimeInterval) -> (PlayerWindowController) -> Void {
     { $0.view.chrome.setRecording(since: Date(timeIntervalSinceNow: -seconds)) }
@@ -99,7 +109,10 @@ private let crowded = Keymap(controls: [
     player("waiting", Samples.pixel, nil, then: finds(Samples.starting())),
     player("waiting-off", long, nil, width: PlayerLayout.narrowest, then: finds(Samples.stopped())),
     player("waiting-landscape", Samples.racing, nil, width: 700, then: finds(Samples.starting())),
+    player("waiting-turned", Samples.pixel, nil, then: isLow(Samples.starting())),
+    player("failed-turned", Samples.pixel, nil, then: isLow(Samples.failed(.engineExited, nil))),
     player("stopping", Samples.pixel, nil) { $0.stopping(Samples.home720) },
+    player("stopped", Samples.pixel, nil, then: finds(Samples.stopped())),
     player("failed", Samples.pixel, nil, then: finds(Samples.failed())),
     player("refused", Samples.racing, nil, width: 700) { $0.refuse("Failed to open shared memory region: permission denied") },
     player("recording", Samples.pixel, Samples.home720, width: 392, then: records(42)),

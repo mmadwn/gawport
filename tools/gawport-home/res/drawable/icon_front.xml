@@ -1,17 +1,66 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The lit port alone, as in the wallpaper. -->
+<!-- A device that is a G, its crossbar the lit slot, as on the Mac. It is 50 wide, so that every mask leaves room around it. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <group android:pivotX="54" android:pivotY="54" android:scaleY="0.55">
-        <path android:pathData="M54,18a36,36 0 1 0 0.1,0z">
+    <!-- The screen, dark but for the opening on the right. -->
+    <path android:pathData="M76.19,53.38L76.19,48.57C76.19,45.55 76.19,44.03 75.67,42.4C75.03,40.63 73.62,39.22 71.85,38.58C70.22,38.06 68.7,38.06 65.68,38.06L42.32,38.06C39.3,38.06 37.78,38.06 36.15,38.58C34.38,39.22 32.97,40.63 32.33,42.4C31.81,44.03 31.81,45.55 31.81,48.57L31.81,58.18C31.81,61.2 31.81,62.72 32.33,64.35C32.97,66.12 34.38,67.53 36.15,68.17C37.78,68.69 39.3,68.69 42.32,68.69L65.68,68.69C68.7,68.69 70.22,68.69 71.85,68.17C73.62,67.53 75.03,66.12 75.67,64.35C76.19,62.72 76.19,61.2 76.19,58.18Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="51.5" android:startY="0" android:endX="75.7" android:endY="0">
+                <item android:offset="0" android:color="#061718" />
+                <item android:offset="1" android:color="#00061718" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- The light of the slot. -->
+    <group android:pivotX="64.94" android:pivotY="55.56" android:scaleY="0.65">
+        <path android:pathData="M33.69,55.56a31.25,31.25 0 1 0 62.5,0a31.25,31.25 0 1 0 -62.5,0z">
             <aapt:attr name="android:fillColor">
-                <gradient android:type="radial" android:centerX="54" android:centerY="54" android:gradientRadius="36">
-                    <item android:offset="0" android:color="#8032D8CD" />
-                    <item android:offset="0.5" android:color="#2632D8CD" />
+                <gradient android:type="radial" android:centerX="64.94" android:centerY="55.56" android:gradientRadius="31.25">
+                    <item android:offset="0" android:color="#7332D8CD" />
+                    <item android:offset="0.25" android:color="#4032D8CD" />
+                    <item android:offset="0.5" android:color="#1D32D8CD" />
+                    <item android:offset="0.75" android:color="#0732D8CD" />
                     <item android:offset="1" android:color="#0032D8CD" />
                 </gradient>
             </aapt:attr>
         </path>
     </group>
-    <path android:fillColor="#32D8CD" android:pathData="M36.5,50.5h35a3.5,3.5 0 0 1 0,7h-35a3.5,3.5 0 0 1 0,-7z" />
+    <path android:pathData="M53.69,55.56H76.19" android:strokeColor="#1632D8CD" android:strokeWidth="12.4" android:strokeLineCap="round" />
+    <path android:pathData="M53.69,55.56H76.19" android:strokeColor="#1632D8CD" android:strokeWidth="10.8" android:strokeLineCap="round" />
+    <path android:pathData="M53.69,55.56H76.19" android:strokeColor="#1632D8CD" android:strokeWidth="9.4" android:strokeLineCap="round" />
+    <path android:pathData="M53.69,55.56H76.19" android:strokeColor="#1632D8CD" android:strokeWidth="8.2" android:strokeLineCap="round" />
+    <path android:pathData="M53.69,55.56H76.19" android:strokeColor="#1632D8CD" android:strokeWidth="7.2" android:strokeLineCap="round" />
+    <path android:pathData="M53.69,55.56H76.19" android:strokeColor="#1632D8CD" android:strokeWidth="6.4" android:strokeLineCap="round" />
+    <!-- The body: one line, open on the right. -->
+    <path android:strokeWidth="5.625" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M76.07,44.31C75.99,43.63 75.87,43.03 75.67,42.4C75.03,40.63 73.62,39.22 71.85,38.58C70.22,38.06 68.7,38.06 65.68,38.06L42.32,38.06C39.3,38.06 37.78,38.06 36.15,38.58C34.38,39.22 32.97,40.63 32.33,42.4C31.81,44.03 31.81,45.55 31.81,48.57L31.81,58.18C31.81,61.2 31.81,62.72 32.33,64.35C32.97,66.12 34.38,67.53 36.15,68.17C37.78,68.69 39.3,68.69 42.32,68.69L65.68,68.69C68.7,68.69 70.22,68.69 71.85,68.17C73.62,67.53 75.03,66.12 75.67,64.35C76.19,62.72 76.19,61.2 76.19,58.18L76.19,55.56">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="linear" android:startX="0" android:startY="35.25" android:endX="0" android:endY="71.5">
+                <item android:offset="0" android:color="#E6EAEE" />
+                <item android:offset="0.5" android:color="#C2C8D0" />
+                <item android:offset="1" android:color="#9AA0A8" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- The slot's shadow on it. -->
+    <path android:pathData="M73.38,55.56H79V60.6H73.38z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="0" android:startY="57.6" android:endX="0" android:endY="60.4">
+                <item android:offset="0" android:color="#73062422" />
+                <item android:offset="1" android:color="#00062422" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- The slot. -->
+    <path android:pathData="M53.69,52.75H76.19a2.81,2.81 0 0 1 0,5.62H53.69a2.81,2.81 0 0 1 0,-5.62z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="50.88" android:startY="0" android:endX="79" android:endY="0">
+                <item android:offset="0" android:color="#32D8CD" />
+                <item android:offset="0.25" android:color="#68E5DD" />
+                <item android:offset="0.5" android:color="#9EF1EB" />
+                <item android:offset="0.75" android:color="#68E5DD" />
+                <item android:offset="1" android:color="#32D8CD" />
+            </gradient>
+        </aapt:attr>
+    </path>
 </vector>

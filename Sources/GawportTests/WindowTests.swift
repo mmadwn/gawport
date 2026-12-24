@@ -241,6 +241,31 @@ func testANewDeviceIsShownOnceItIsSetUp() {
     player.controller.close()
 }
 
+/// A device that was turned keeps its low window. While it starts again it is upright and too small for a port,
+/// so the words and the bar have to say what the port would.
+@MainActor
+func testASmallDeviceTellsHowItIs() {
+    let player = Player(1)
+    player.controller.handle(.rotation(1))
+    player.resize(player.window.contentMinSize.width)
+    let area = player.surface.cover.frame.size, panel = player.surface.cover.rootView.panel
+    expect(!DeviceShape.onPort(panel, in: CGSize(width: area.width - 48, height: area.height / 2)).hasPort, "it has no port in \(area)")
+    let quit = LaunchFailure(kind: .engineExited, message: "")
+    for (phase, isRunning, failure, port, words) in [
+        (InstancePhase.booting, true, nil, PortState.filling(0.6), "Waiting for Player 1 to start…"), (.stopped, false, nil, .stopped, "Stopped"),
+        (.failed, false, quit, .failed, "Could not start Player 1"),
+    ] as [(InstancePhase, Bool, LaunchFailure?, PortState, String)] {
+        let steps = BootMilestones(spawnedAt: Date(), grpcReadyAt: Date(), adbReadyAt: Date())
+        player.controller.show(.init(isRunning: isRunning, life: LifecycleSnapshot(avd: "", phase: phase, milestones: steps, failure: failure)))
+        player.view.layoutSubtreeIfNeeded()
+        let mark = player.chrome.status, place = mark.convert(mark.bounds, to: player.view)
+        expect(mark.state == port && !mark.isHiddenOrHasHiddenAncestor && player.view.bounds.contains(place), "the bar shows \(port): \(mark.state) at \(place)")
+        let found = spoken(player.surface.cover.rootView, area)
+        expect(found.contains { $0.hasSuffix(words) }, "and the cover says it: \(found)")
+    }
+    player.controller.close()
+}
+
 /// A macro started while another one played could not be stopped any more.
 @MainActor
 func testMacroMenu() async {

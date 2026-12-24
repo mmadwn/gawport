@@ -11,8 +11,8 @@ Emulator (qemu + gfxstream) over gRPC. Public repo.
   `Keycaps` and `KeymapEditor` over it), `PlayerChrome` (the bar), `FrameRenderer` (Metal). It is a
   library, so that tests can open its windows; `GawportMain` starts it.
   `Brand.swift` holds every colour, type style and measure of the brand; `Port` and `DeviceFrame` are its
-  parts. Screens use those names, never a value of their own. Every device that is drawn, the icon's phone
-  too, is built as `DeviceShape` says.
+  parts. Screens use those names, never a value of their own. Every device that a screen draws is built as
+  `DeviceShape` says. The icon is a G, not one of them.
 - `gawport` — CLI over the same core. Unknown or malformed arguments are errors.
 - `GawportGallery` — pictures of every screen, with sample data. Not shipped.
 - `GawportCore` — instances, AVD config, engine choice and lifecycle, adb, display geometry.
@@ -36,7 +36,7 @@ swift build                 # compile only
 swift run GawportTests      # unit checks (no XCTest: CLT-only machines)
 swift run GawportGallery <folder> [scene …]  # every screen as PNG: light, dark, English, Indonesian; no display needed.
                             # GALLERY_STRONG=1: with Increase Contrast
-swift scripts/make-icon.swift  # draws the app icon and the site's copies
+swift scripts/make-icon.swift  # draws the app icon, the site's copies and its og.jpg
 ./scripts/check.sh          # the merge gate; CI runs the same script
 ./scripts/make-guest-helper.sh   # after a change to Helper.java: needs the Android SDK, commit the result
 ./scripts/make-gawport-home.sh   # after a change in tools/gawport-home: the same
