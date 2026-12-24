@@ -24,7 +24,7 @@ Gawport was only tested on macOS 26.5, on an Apple M5 with 16 GB. Older versions
 of macOS and Macs with 8 GB are untested.
 
 1. [Download Gawport](https://github.com/mmadwn/gawport/releases/latest/download/Gawport.dmg)
-   (15 MB), open the disk image and drag Gawport into Applications.
+   (12 MB), open the disk image and drag Gawport into Applications.
 2. Open it. macOS says it cannot check the app, because Gawport is not signed with
    a paid Apple developer account. Click Done, then open System Settings ›
    Privacy & Security and click Open Anyway. You do this once.
