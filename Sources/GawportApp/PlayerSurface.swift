@@ -44,7 +44,7 @@ final class PlayerSurface: NSView {
         caps.sizingOptions = []
         for view in [caps, cover] { addSubview(view) }
         showCaps()
-        renderer.onFirstFrame = { [weak self] in self?.cover.isHidden = true }
+        renderer.onFirstFrame = { [weak self] in self?.uncover() }
         input.onAimChange = { [weak self] isAiming in
             // The pointer stays put and out of sight while the mouse turns the
             // view, and over the player, or its clicks go to another app.
@@ -58,6 +58,11 @@ final class PlayerSurface: NSView {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    /// Frames that still come do not lift the cover.
+    var isHeld = false { didSet { if !isHeld { uncover() } } }
+
+    private func uncover() { cover.isHidden = !isHeld && renderer.hasFrame }
 
     /// Covers the picture with why there is none, until the next frame.
     func show(_ content: PlayerCover.Content, picture: NSImage? = nil) {

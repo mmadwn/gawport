@@ -123,7 +123,7 @@ private extension NSImage {
 /// The bar under the picture, in which the device is docked: how the device is doing, the phone's
 /// own buttons, where the keys go, and the tools. While game controls are edited, it holds the
 /// editor's tools instead.
-final class PlayerChrome: NSVisualEffectView {
+final class PlayerChrome: NSView {
     var onControl: ((PlayerControl) -> Void)?
     /// Whether keys are to play, or else to type.
     var onKeys: ((Bool) -> Void)?
@@ -143,10 +143,12 @@ final class PlayerChrome: NSVisualEffectView {
     private var playerParts: [NSView] = [], editorParts: [NSView] = []
     private static let margin: CGFloat = 12
 
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() { layer?.backgroundColor = NSColor.bar.cgColor }
+
     init() {
         super.init(frame: .zero)
-        material = .titlebar
-        blendingMode = .withinWindow
+        wantsLayer = true
 
         let buttons = PlayerControl.allCases.filter { !PlayerControl.onlyInMenu.contains($0) }.map { control in
             let button = ChromeButton(symbol: control.symbol, label: control.label)

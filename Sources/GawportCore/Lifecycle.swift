@@ -17,6 +17,8 @@ public struct BootMilestones: Codable, Equatable, Sendable {
     public var adbReadyAt: Date?
     public var bootCompletedAt: Date?
     public var firstFrameAt: Date?
+    /// A new device has its wallpaper, or will not get it.
+    public var settledAt: Date?
 
     public init(spawnedAt: Date? = nil, grpcReadyAt: Date? = nil, adbReadyAt: Date? = nil,
                 bootCompletedAt: Date? = nil, firstFrameAt: Date? = nil) {
@@ -211,6 +213,11 @@ public final class LifecycleStore: @unchecked Sendable {
             snap.failure = nil
             if snap.milestones.bootCompletedAt == nil { snap.milestones.bootCompletedAt = Date() }
         }
+    }
+
+    /// Nothing more is done to a new device.
+    func settled(_ avd: String, by engine: Int32) {
+        mutate(avd, by: engine) { $0.milestones.settledAt = Date() }
     }
 
     public func firstFrame(_ avd: String) {

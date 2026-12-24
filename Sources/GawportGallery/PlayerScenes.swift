@@ -93,6 +93,7 @@ private let crowded = Keymap(controls: [
     player("waiting", Samples.pixel, nil, then: finds(Samples.starting())),
     player("waiting-off", long, nil, width: PlayerLayout.narrowest, then: finds(Samples.stopped())),
     player("waiting-landscape", Samples.racing, nil, width: 700, then: finds(Samples.starting())),
+    player("stopping", Samples.pixel, nil) { $0.stopping(Samples.home720) },
     player("failed", Samples.pixel, nil, then: finds(Samples.failed())),
     player("refused", Samples.racing, nil, width: 700) { $0.refuse("Failed to open shared memory region: permission denied") },
     player("recording", Samples.pixel, Samples.home720, width: 392, then: records(42)),
@@ -102,9 +103,8 @@ private let crowded = Keymap(controls: [
     player("playing-worst", longWide, Samples.game, width: 620, controls: crowded),
     player("playing-hidden", Samples.racing, Samples.game, width: 1000, controls: hiddenControls),
     player("typing", Samples.racing, Samples.game, width: 1000, controls: racingControls, isOn: false),
-    // Its bar is a material, which only the screen can mix.
-    player("full-screen", Samples.racing, Samples.game, width: 1400, controls: racingControls, isFullscreen: true, isOnScreen: true),
-    player("full-screen-tablet", Samples.tablet, Samples.homeTablet, width: 1400, isFullscreen: true, isOnScreen: true),
+    player("full-screen", Samples.racing, Samples.game, width: 1400, controls: racingControls, isFullscreen: true),
+    player("full-screen-tablet", Samples.tablet, Samples.homeTablet, width: 1400, isFullscreen: true),
     player("first-controls", Samples.pixel, Samples.home720, width: 392) { player in
         player.toggleControlsEditor()
         player.view.surface.draft?.add(.stick)

@@ -25,6 +25,8 @@ final class Setup: ObservableObject {
     @Published private(set) var packages: [SdkPackage] = []
     /// Of all packages, what has arrived. Never an estimate.
     @Published private(set) var arrived: Int64 = 0
+    /// Somebody has read the terms and agrees.
+    @Published var isAccepted = false
     private(set) var terms = ""
     private(set) var pace = Pace()
     /// Packages that need no second download when a later one fails.
@@ -148,7 +150,6 @@ struct Pace {
 /// Google's terms and the yes that Google asks for, then the download.
 struct Agreement: View {
     @ObservedObject var setup: Setup
-    @State private var isAccepted = false
     @State private var showsTerms = false
 
     var body: some View {
@@ -156,13 +157,13 @@ struct Agreement: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Android comes straight from Google, under Google's terms.").fixedSize(horizontal: false, vertical: true)
                 Button("Read Google's Terms") { showsTerms = true }.textLink()
-                Toggle("I have read Google's terms and accept them", isOn: $isAccepted).toggleStyle(.brandCheckbox).padding(.top, 4)
+                Toggle("I have read Google's terms and accept them", isOn: $setup.isAccepted).toggleStyle(.brandCheckbox).padding(.top, 4)
             }
             if let engine = setup.packages.first(where: \.isUntestedEngine) {
                 Label("Gawport was not tested with Android Emulator \(engine.version). It may not work.", systemImage: "exclamationmark.triangle.fill")
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Button("Download") { setup.install() }.primaryAction().controlSize(.large).keyboardShortcut(.defaultAction).disabled(!isAccepted)
+            Button("Download") { setup.install() }.primaryAction().controlSize(.large).keyboardShortcut(.defaultAction).disabled(!setup.isAccepted)
             HStack(spacing: 6) {
                 Text("\(size(setup.bytes)) to download, about \(roughSize(SdkInstaller.space(for: setup.packages))) of free space needed").foregroundStyle(.quiet).monospacedDigit()
                 PackageDetails(setup: setup)
@@ -308,7 +309,10 @@ struct SetupView: View {
             case .loading, .done: ProgressView().frame(maxWidth: .infinity, minHeight: 120)
             case .ready: Agreement(setup: setup)
             case .installing(_, let step):
-                Port(state: .filling(setup.progress), size: CGSize(width: 440, height: Metrics.portStage)).accessibilityLabel("Download")
+                GeometryReader { area in
+                    Port(state: .filling(setup.progress), size: CGSize(width: area.size.width, height: Metrics.portStage)).accessibilityLabel("Download")
+                }
+                .frame(height: Metrics.portStage)
                 DownloadStatus(setup: setup, step: step)
             case .failed(let failure):
                 Text(failure.title).foregroundStyle(.alarm)

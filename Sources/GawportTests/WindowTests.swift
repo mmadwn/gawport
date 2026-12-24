@@ -129,6 +129,17 @@ func testTheCoverFollowsTheDevice() {
     expect(cover().content == .waiting(0.6) && player.chrome.status.state == .filling(0.6), "the screen wakes up with the port: \(cover().content)")
     show(.stopped, isRunning: false)
     expect(cover().content == .stopped && cover().picture === picture?.image, "a stopped device shows its last picture")
+    // The picture still moved after the click on Stop, and once it was gone the window waited for a start.
+    show(.ready, isRunning: true)
+    player.controller.stopping(picture?.image)
+    expect(cover().content == .stopping && cover().picture === picture?.image && player.chrome.status.state == .stopped, "a stop shows at once: \(cover().content)")
+    show(.stopping, isRunning: true)
+    expect(cover().content == .stopping && player.surface.isHeld, "and frames that still come do not lift the cover")
+    show(.ready, isRunning: true)
+    expect(!player.surface.isHeld && cover().content == .waiting(1), "unless somebody took it back")
+    player.controller.stopping(nil)
+    show(.stopped, isRunning: false)
+    expect(cover().content == .stopped && !player.surface.isHeld, "after it, the device can be started")
     let failure = LaunchFailure(kind: .bootTimeout, message: "")
     show(.failed, isRunning: true, BootMilestones(), failure)
     expect(cover().content == .failed(failure, isRunning: true), "a failed start says so")
@@ -241,7 +252,9 @@ func testWindowKeepsTheShape() async {
     func check(_ what: String) {
         player.view.layoutSubtreeIfNeeded()
         let picture = player.surface.frame, bar = player.chrome.frame, shape = player.surface.geometry.upright
-        expect(abs(picture.height - picture.width * CGFloat(shape.height) / CGFloat(shape.width)) <= 0.25, "no letterbox \(what): \(picture)")
+        // To the nearest pixel, and those are larger on some screens.
+        let least = 0.51 / window.backingScaleFactor
+        expect(abs(picture.height - picture.width * CGFloat(shape.height) / CGFloat(shape.width)) <= least, "no letterbox \(what): \(picture)")
         expect(bar.maxY == picture.minY && bar.minY == 0 && picture.maxY == player.view.bounds.height && abs(bar.height - PlayerLayout.bar) <= 1,
                "the bar is under the picture \(what): \(bar)")
     }
@@ -486,7 +499,7 @@ func testBarIsReadable() {
         player.chrome.setRecording(since: recording)
         for look in [NSAppearance.Name.aqua, .darkAqua] {
             for case let button as ChromeButton in player.shown {
-                let ratio = button.contentTintColor.map { contrast($0, .windowBackgroundColor, look) } ?? 0
+                let ratio = button.contentTintColor.map { contrast($0, .bar, look) } ?? 0
                 expect(button.isEnabled && ratio >= 4.5, "\(button.accessibilityLabel() ?? "") on the bar in \(look.rawValue): \(ratio)")
             }
         }

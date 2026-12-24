@@ -33,6 +33,11 @@ private let noSpace = Setup.Failure.full(needed: 9_588_800_000, free: 5_213_000_
         return Setup(showing: .loading)
     },
     firstRun("terms") { Setup(showing: .ready, packages: Samples.packages, terms: Samples.terms) },
+    firstRun("terms-accepted") {
+        let setup = Setup(showing: .ready, packages: Samples.packages, terms: Samples.terms)
+        setup.isAccepted = true
+        return setup
+    },
     firstRun("terms-small", CGSize(width: 760, height: 480)) { Setup(showing: .ready, packages: Samples.packages, terms: Samples.terms) },
     firstRun("download-0") { downloading(0) },
     firstRun("download-40") { downloading(0.4) },

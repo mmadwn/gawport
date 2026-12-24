@@ -238,6 +238,7 @@ public enum Engine {
                                     environment: childEnv, log: log)
         } catch {
             LifecycleStore.shared.fail(instance.avdName, .spawn, error.localizedDescription)
+            note(error.localizedDescription, in: instance)
             throw error
         }
         LifecycleStore.shared.launched(instance.avdName, pid)
@@ -472,7 +473,9 @@ public enum Engine {
     public static func followBoot(_ instance: Instance, engine: Int32) {
         runBootMonitor(instance, engine: engine)
         let now = LifecycleStore.shared.snapshot(instance.avdName)
-        if now.phase == .ready, now.engine == engine { Wallpaper.giveOnce(to: instance.id) }
+        guard now.phase == .ready, now.engine == engine else { return }
+        Wallpaper.giveOnce(to: instance.id)
+        LifecycleStore.shared.settled(instance.avdName, by: engine)
     }
 
     /// Follows one engine until Android is up: gRPC listens, adb answers, the

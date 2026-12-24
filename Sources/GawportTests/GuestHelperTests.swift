@@ -164,7 +164,17 @@ func testReadyDoesNotWaitForTheWallpaper() {
     box.file("helper-hangs")
     let start = Date(), booted = box.ctl("boot", "New", "--wait"), seconds = Date().timeIntervalSince(start)
     expect(booted.out.hasSuffix("ready") && seconds < 40, "Android is ready without it: \(Int(seconds)) s, \(booted.combined)")
+    let life = "Library/Application Support/Gawport/lifecycle/gawport_2.json"
+    expect(box.read(life).contains("bootCompletedAt") && !box.read(life).contains("settledAt"), "and not done yet: \(box.read(life))")
     box.ctl("stop", "New")
+    // Whether it gets one or not.
+    for isBroken in [true, false] {
+        try? FileManager.default.removeItem(at: box.home.appendingPathComponent("helper-hangs"))
+        if isBroken { box.file("helper-breaks", "no") } else { try? FileManager.default.removeItem(at: box.home.appendingPathComponent("helper-breaks")) }
+        box.ctl("boot", "New", "--wait")
+        expect(wait { box.read(life).contains("settledAt") }, "the watcher says when it is done with a new device: \(box.read(life))")
+        box.ctl("stop", "New")
+    }
 }
 
 func testWallpaperPicture() {

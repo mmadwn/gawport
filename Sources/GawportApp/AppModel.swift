@@ -24,8 +24,15 @@ final class AppModel: ObservableObject {
         /// The screen as it is now, or as it was before the stop.
         var picture: ScreenPicture?
 
-        var isReady: Bool { isRunning && life.phase == .ready }
-        var isStarting: Bool { life.phase == .spawning || life.phase == .booting && isRunning }
+        /// A new device gets our wallpaper right after its first start.
+        var isNew = false
+
+        /// Up, and with Android's own wallpaper still. Never for long, whatever happens to ours.
+        var isSettling: Bool {
+            isNew && life.phase == .ready && life.milestones.settledAt == nil && (life.milestones.bootCompletedAt.map { -$0.timeIntervalSinceNow < 20 } ?? false)
+        }
+        var isReady: Bool { isRunning && life.phase == .ready && !isSettling }
+        var isStarting: Bool { life.phase == .spawning || isRunning && (life.phase == .booting || isSettling) }
     }
 
     /// Something that is being done to an instance.
@@ -249,6 +256,8 @@ final class AppModel: ObservableObject {
             if let seen, seen != live { live = seen }
             grantWishes()
             for instance in instances {
+                // `gawport stop` does it too.
+                if let state = live[instance.id], state.isRunning, state.life.phase == .stopping { players[instance.id]?.stopping(state.picture?.image) }
                 guard live[instance.id]?.isReady == true else { listed.remove(instance.id); continue }
                 if instance.id == selected, turn % 15 == 0 || turn % 3 == 0 && !listed.contains(instance.id) { listApps(of: instance) }
             }
@@ -281,6 +290,7 @@ final class AppModel: ObservableObject {
         let instance = Engine.refresh(instance)
         var now = before ?? Live(life: LifecycleStore.shared.snapshot(instance.avdName))
         now.isRunning = instance.isRunning
+        now.isNew = instance.hasWallpaper == false
         let adb = instance.isRunning ? Engine.adb(instance) : nil
         if turn % 3 == 0 {
             // Fills in what a process that did not launch it cannot know.
@@ -347,7 +357,10 @@ final class AppModel: ObservableObject {
             if kind == .other { listed.remove(id) }
             switch result {
             case .success(let text): if let text { show(text, for: id) }
-            case .failure(let error): problem = Problem(failure, error)
+            case .failure(let error):
+                // The stage or the window of the device says it already, with the ways out.
+                let isTold = kind == .start && now?.1.phase == .failed && (id == selection || players[id] != nil)
+                if !isTold { problem = Problem(failure, error) }
             }
             refresh()
         }
@@ -455,6 +468,8 @@ final class AppModel: ObservableObject {
     func stop(_ instance: Instance, discard: Bool = false) {
         let cancel = CancelFlag(), picture = live[instance.id]?.picture
         wishes[instance.id] = nil
+        guard !isBusy(instance) else { return }
+        players[instance.id]?.stopping(picture?.image)
         perform("Stopping", kind: .stop, on: instance, cancel: discard ? nil : cancel, failure: "Could not stop \(instance.name)") {
             if let picture { LastPicture.keep(picture.png, of: instance) }
             Engine.stop(instance, discardState: discard, shouldCancel: { cancel.isSet })

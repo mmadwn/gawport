@@ -187,8 +187,10 @@ private struct DeviceRow: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 // Names often differ at their end: "Pixel", "Pixel 2".
-                Text(instance.name).lineLimit(1).truncationMode(.middle)
-                Text(word).font(.callout).lineLimit(1).foregroundStyle(isSelected ? Color.primary : .quiet)
+                // In a colour of ours: macOS fades the names of a list while another window is in front, and
+                // then they were paler than what is said about them.
+                Text(instance.name).lineLimit(1).truncationMode(.middle).foregroundStyle(Color(nsColor: .labelColor))
+                Text(word).font(.callout).lineLimit(1).foregroundStyle(isSelected ? Color(nsColor: .labelColor) : .quiet)
             }
             Spacer(minLength: 4)
             Port(state: port, light: isSelected ? .live : .liveFill, edge: isSelected ? .quiet : .portEdge).accessibilityHidden(true)

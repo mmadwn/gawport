@@ -23,13 +23,18 @@ struct FailureButtons: View {
     private var opens: Bool { isRunning && actions.open != nil }
 
     var body: some View {
+        // As few rows as the words allow.
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { first; others }
+            HStack(spacing: 8) { first; second; others }
             VStack(alignment: alignment, spacing: 8) {
                 first
+                HStack(spacing: 8) { second; others }
+            }
+            VStack(alignment: alignment, spacing: 8) {
+                HStack(spacing: 8) { first; second }
                 HStack(spacing: 8) { others }
             }
-            VStack(alignment: alignment, spacing: 8) { first; others }
+            VStack(alignment: alignment, spacing: 8) { first; second; others }
         }
         .controlSize(.large)
     }
@@ -44,12 +49,16 @@ struct FailureButtons: View {
     }
 
     @ViewBuilder
-    private var others: some View {
+    private var second: some View {
         if failure.kind == .adbUnavailable {
             if isRunning { Button("Stop") { actions.stop() } }
         } else if opens, failure.recovery.contains(.retry) {
             Button("Try Again") { actions.start(false) }
         }
+    }
+
+    @ViewBuilder
+    private var others: some View {
         if failure.recovery.contains(.coldBoot) { Button("Start Fresh") { actions.start(true) } }
         if failure.recovery.contains(.openLog) { Button("Show Log") { actions.showLog() } }
     }
@@ -60,6 +69,7 @@ struct PlayerCover: View {
     enum Content: Equatable {
         /// On its way, with the part that is done.
         case waiting(Double)
+        case stopping
         case stopped
         case failed(LaunchFailure, isRunning: Bool)
         /// Android runs, and its picture does not come.
@@ -103,6 +113,8 @@ struct PlayerCover: View {
         switch content {
         case .waiting:
             Text("Waiting for \(name) to start…").font(.title3)
+        case .stopping:
+            Text("Stopping…").font(.title3)
         case .stopped:
             Text("Stopped").font(.title3)
             Button("Start") { actions.start(false) }.primaryAction().controlSize(.large).keyboardShortcut(.defaultAction)

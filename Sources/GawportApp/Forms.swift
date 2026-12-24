@@ -94,6 +94,7 @@ struct InstanceForm: View {
                         Picker("Refresh rate", selection: $draft.refreshRate) {
                             ForEach(InstancePreferences.refreshRates, id: \.self) { Text(verbatim: "\($0) Hz").tag($0) }
                         }
+                        .padding(.top, 8)
                         Picker("Graphics driver", selection: $driver) {
                             ForEach(GraphicsDriver.allCases, id: \.self) { Text($0.title).tag($0).selectable($0.isAvailable()) }
                         }

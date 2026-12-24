@@ -58,7 +58,7 @@ private let small = CGSize(width: 760, height: 480)
     },
     .window("main-device-testing", CGSize(width: 460, height: 760)) {
         DeviceTab(instance: Samples.device(1, "Pixel", image: "system-images;android-36.1;google_apis;arm64-v8a"), isReady: true, showsTesting: true)
-            .padding(.horizontal, 20).background(.stage).environmentObject(AppModel(showing: []))
+            .padding(.horizontal, 20).background(.stage).capsuleButtons().environmentObject(AppModel(showing: []))
     },
     .window("main-drop") { DropHint().frame(maxWidth: .infinity, maxHeight: .infinity).background(.stage) },
     main("stopped-phone", then: { $0.pick(segment: 1) }) { three(Samples.pixel, Samples.stopped()) },
@@ -77,7 +77,12 @@ private let small = CGSize(width: 760, height: 480)
     main("starting-first") { fresh(Samples.pixel, .init(isRunning: true, life: Samples.life(.booting, spawned: 75, adbReady: nil, usual: nil))) },
     main("stopping") {
         three(Samples.pixel, Samples.running(Samples.pixel, Samples.home720), operations: [
-            "1": .init(title: tr("Stopping"), kind: .stop, startedAt: Date(timeIntervalSinceNow: -4.5), cancel: .init()),
+            "1": .init(title: tr("Stopping"), kind: .stop, startedAt: Date(timeIntervalSinceNow: -3), cancel: .init()),
+        ])
+    },
+    main("stopping-long") {
+        three(Samples.pixel, Samples.running(Samples.pixel, Samples.home720), operations: [
+            "1": .init(title: tr("Stopping"), kind: .stop, startedAt: Date(timeIntervalSinceNow: -14), cancel: .init()),
         ])
     },
     main("busy") {
@@ -98,6 +103,11 @@ private let small = CGSize(width: 760, height: 480)
     main("new") { fresh(Samples.tablet, Samples.new) },
     main("failed") { three(Samples.pixel, Samples.failed()) },
     main("failed-approval") { three(Samples.pixel, Samples.failed(.adbUnavailable)) },
+    main("failed-stuck") {
+        var state = Samples.failed(.bootTimeout)
+        state.isRunning = true
+        return three(Samples.pixel, state)
+    },
     main("failed-worst", small) { crowd(Samples.failed(.portInUse)) },
     GalleryScene.sheet("main-details") { DeviceDetails(instance: Samples.racing, life: Samples.life(.ready)).background(.background) },
 ]

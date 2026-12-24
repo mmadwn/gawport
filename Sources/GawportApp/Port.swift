@@ -25,6 +25,7 @@ extension PortState {
         case .spawning: self = .filling(device.life.startProgress)
         // A phase outlives an engine that died.
         case .booting where device.isRunning: self = .filling(device.life.startProgress)
+        case .ready where device.isSettling && device.isRunning: self = .filling(0.9)
         case .ready where device.isRunning: self = .running
         default: self = .stopped
         }

@@ -334,6 +334,12 @@ func testAppOnAStoppedDevice() async {
     model.open(missing, on: device)
     let isTold = await desk.wait { model.problem != nil }
     expect(isTold && model.problem?.title.contains("Gone") == true, "an app that does not open is named by its name: \(model.problem?.title ?? "nil")")
+
+    model.stop(device)
+    let cover = { model.players[device.id]?.surface.cover.rootView.content }
+    expect(cover() == .stopping, "its window says that it stops: \(String(describing: cover()))")
+    let isOff = await desk.wait { cover() == .stopped }
+    expect(isOff, "and then that it is off: \(String(describing: cover()))")
     await desk.leave(model)
 }
 
@@ -492,6 +498,32 @@ func testAnOldEngineWasPicked() async {
     expect(isTold && model.problem?.message.contains("Settings") == true, "a start says where to choose it: \(model.problem?.message ?? "nil")")
     settings.enginePath = nil
     try? settings.save()
+    await desk.leave(model)
+}
+
+/// The same words came twice, in a dialog over the note that has the buttons.
+@MainActor
+func testAFailedStartIsToldOnce() async {
+    let desk = Desk()
+    desk.box.addInstance(8, name: "Eight")
+    desk.box.addInstance(9, name: "Nine")
+    let model = desk.open()
+    guard let device = model.instances.first(where: { $0.id == "8" }) else { return expect(false, "the device is listed") }
+    // Another program has its port.
+    let other = socket(AF_INET, SOCK_STREAM, 0)
+    var address = sockaddr_in()
+    (address.sin_family, address.sin_port, address.sin_addr.s_addr) = (sa_family_t(AF_INET), UInt16(device.grpcPort).bigEndian, inet_addr("127.0.0.1"))
+    let isTaken = withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(other, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } } == 0 && listen(other, 8) == 0
+    defer { close(other) }
+    model.selection = device.id
+    model.start(device)
+    _ = await desk.wait { !model.isBusy(device) }
+    expect(isTaken && model.port(of: device) == .failed && model.state(of: device).life.failure?.kind == .portInUse, "the stage says that it failed: \(model.port(of: device))")
+    expect(model.problem == nil, "and no dialog says it again: \(model.problem?.message ?? "")")
+    model.selection = "9"
+    model.start(device)
+    _ = await desk.wait { !model.isBusy(device) }
+    expect(model.problem?.message == LaunchFailure.portInUse, "one that is not on the stage needs the dialog: \(model.problem?.message ?? "nil")")
     await desk.leave(model)
 }
 

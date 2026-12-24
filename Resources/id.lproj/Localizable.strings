@@ -90,6 +90,7 @@
 "Starting · %@" = "Sedang dinyalakan · %@";
 "Starting · %@ · usually %@" = "Sedang dinyalakan · %@ · biasanya %@";
 "Stopping" = "Sedang dimatikan";
+"Stopping…" = "Sedang dimatikan…";
 "Stopping now" = "Dimatikan paksa";
 "Cancelling" = "Membatalkan";
 "cancelling" = "membatalkan";
@@ -147,7 +148,7 @@
 "Force %@ to stop?" = "Matikan paksa %@?";
 "Whatever is open on it and not saved is lost. Its apps, accounts and snapshots stay." = "Yang sedang terbuka dan belum disimpan akan hilang. Aplikasi, akun, dan snapshot tetap ada.";
 "Start %@ again?" = "Nyalakan ulang %@?";
-"Android was not ready after 4 minutes. It may still be starting, so open the device to see. If it does not go on, try again or start it fresh: apps and accounts stay." = "Android belum siap setelah 4 menit. Mungkin masih proses menyala, jadi buka gawainya untuk melihat. Kalau tidak ada kemajuan, coba lagi atau nyalakan dari awal: aplikasi dan akun tidak hilang.";
+"Android was not ready after 4 minutes. It may still be starting, so open the device to see. If it does not go on, try again or start it fresh: apps and accounts stay." = "Android belum siap setelah 4 menit. Mungkin masih dalam proses menyala, jadi buka gawainya untuk memeriksa. Kalau tidak ada kemajuan, coba lagi atau nyalakan dari awal: aplikasi dan akun tidak hilang.";
 "Start Again" = "Nyalakan Ulang";
 "Android on it may still be running, and ends without saving. Whatever is open on it is lost. Its apps, accounts and snapshots stay." = "Android di gawai ini mungkin masih berjalan, dan akan berhenti tanpa menyimpan. Yang sedang terbuka akan hilang. Aplikasi, akun, dan snapshot tetap ada.";
 "Delete snapshot %@?" = "Hapus snapshot %@?";

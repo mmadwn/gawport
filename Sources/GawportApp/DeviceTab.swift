@@ -82,7 +82,7 @@ struct DeviceTab: View {
                         isAirplane = isOn
                         act(isOn ? tr("Airplane mode is on") : tr("Airplane mode is off")) { try Actions.setAirplaneMode(instance, isOn) }
                     })
-                    .disabled(!isReady)
+                    .disabled(!isReady).padding(.top, 8)
                     HStack {
                         TextField("Proxy", text: $proxy, prompt: Text(verbatim: "192.168.1.10:8080")).onSubmit(setProxy)
                         Button("Set", action: setProxy)

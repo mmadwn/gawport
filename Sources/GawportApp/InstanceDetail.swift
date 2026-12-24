@@ -257,7 +257,8 @@ extension LifecycleSnapshot {
     /// "Starting · 12 s · usually 26 s"
     func startLine(now: Date) -> String {
         // Before the engine is launched, the times are those of the last start.
-        guard phase == .spawning || phase == .booting, let start = milestones.spawnedAt else { return tr("Starting") }
+        let isLastStep = phase == .ready && milestones.bootCompletedAt.map { now.timeIntervalSince($0) < 20 } == true
+        guard phase == .spawning || phase == .booting || isLastStep, let start = milestones.spawnedAt else { return tr("Starting") }
         let time = shortTime(now.timeIntervalSince(start))
         if lostState == true { return tr("Starting fresh, because the last state was not saved · \(time)") }
         return usualStart.map { tr("Starting · \(time) · usually \(shortTime($0))") } ?? tr("Starting · \(time)")

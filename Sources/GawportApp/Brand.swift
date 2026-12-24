@@ -35,6 +35,9 @@ extension NSColor {
     }
     /// What a device stands on: warm paper, or cool graphite.
     static let stage = brand(light: 0xFCFAF6, dark: 0x121417)
+    /// The bar and the title bar around a device's picture. In the dark one step above the stage: the
+    /// system's grey was the lightest thing in the window.
+    static let bar = brand(light: 0xFFFFFF, dark: 0x1D2126)
     /// The outline of an empty port.
     static let portEdge = brand(light: 0x87837A, dark: 0x737981, strong: (0x55524B, 0xB4BAC2))
     /// A screen without a picture. Never black: that looks broken.

@@ -81,7 +81,14 @@ stand behind the desktop for a moment. What a player shows still has to be seen 
   VoiceOver finds.
 - **The guest helper uses calls that Android hides**, and a new Android may close them. Whatever it
   does needs a fallback and a line in the instance's log, and must not hold up a boot. Without the
-  app bundle, `GAWPORT_GUEST_HELPER=Resources/guest-helper.dex` says where it is.
+  app bundle, `GAWPORT_GUEST_HELPER=Resources/guest-helper.dex` says where it is. The gate compares
+  `Helper.java` with the hash that `make-guest-helper.sh` left next to the built file.
+- **Our wallpaper only goes on a new device by itself:** `Engine.create` sets `hasWallpaper` to false, and
+  only false is acted on. On all others somebody has to ask for it.
+- **Nothing that loses a state happens on one click.** Force Stop, and a new start of a device whose engine
+  still runs, go through `Confirmation`.
+- **One accent.** What macOS would colour with the system's accent takes `Color.action`, and the sidebar draws
+  its own selection. `.tint` on a whole view also colours its plain buttons, so tint single controls.
 - **Nothing of Google's goes into the bundle or the DMG.** `SdkInstaller` downloads it on the user's
   Mac after they accept the terms.
 - **Don't hand-edit `Sources/GawportGRPC/Generated/`.** Regenerate from `emulator_controller.proto` with

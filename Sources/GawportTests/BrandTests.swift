@@ -18,6 +18,15 @@ func testPortState() {
     expect(port(.failed, isRunning: false) == .failed, "a failed start breaks it")
     let asks = AppModel.Live(isRunning: true, life: LifecycleSnapshot(avd: "a", phase: .failed, milestones: BootMilestones(), failure: LaunchFailure(kind: .adbUnavailable, message: "")))
     expect(PortState(asks) == .asking && ScreenLight(.asking) == .on, "Android that asks for a yes is up, and nothing is broken")
+    func new(up seconds: Double, settled: Date? = nil) -> AppModel.Live {
+        var steps = BootMilestones(spawnedAt: Date(), bootCompletedAt: Date(timeIntervalSinceNow: -seconds))
+        steps.settledAt = settled
+        return .init(isRunning: true, life: LifecycleSnapshot(avd: "a", phase: .ready, milestones: steps), isNew: true)
+    }
+    let first = new(up: 2)
+    expect(first.isStarting && !first.isReady && PortState(first) == .filling(0.9), "a new device is not shown with Android's wallpaper: \(PortState(first))")
+    expect(new(up: 2, settled: Date()).isReady && PortState(new(up: 2, settled: Date())) == .running, "but as soon as it has ours or will not get it")
+    expect(new(up: 25).isReady, "and nobody waits for that for long")
     expect(port(.ready, isRunning: false) == .stopped && port(.booting, isRunning: false) == .stopped, "an engine that died leaves no light on")
 }
 

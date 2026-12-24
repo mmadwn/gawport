@@ -9,7 +9,7 @@ import GawportInput
 final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     let instance: Instance
     let view: PlayerView
-    private var surface: PlayerSurface { view.surface }
+    var surface: PlayerSurface { view.surface }
     private var chrome: PlayerChrome { view.chrome }
     var onClose: (() -> Void)?
     var onFocusChange: (() -> Void)?
@@ -20,6 +20,8 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     private var watcher: GuestWatcher?
     private var stream: PixelSize?
     private var isRefused = false
+    /// From the click on Stop until the engine is gone, which saves the state meanwhile.
+    private(set) var isStopping = false
     /// The last picture there was, read once it is needed.
     private var lastPicture: NSImage?
     /// What the buttons do that show when there is no picture.
@@ -55,6 +57,9 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         super.init(window: window)
         window.title = instance.name
         window.titlebarSeparatorStyle = .line
+        // One frame around the picture, of the same colour as the bar.
+        window.titlebarAppearsTransparent = true
+        window.backgroundColor = .bar
         window.collectionBehavior = .fullScreenPrimary
         window.isReleasedWhenClosed = false
         window.contentView = view
@@ -78,6 +83,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
+        surface.show(.waiting(0))
         connect()
     }
 
@@ -93,7 +99,6 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     /// Waits for the engine and connects. It publishes its access token only
     /// once gRPC is up, and it may be stopped and booted while the window is open.
     private func connect() {
-        surface.show(.waiting(0))
         let instance = instance
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             var access: Engine.GrpcAccess?
@@ -145,7 +150,21 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         link = nil
         watcher?.stop()
         watcher = nil
+        surface.show(isStopping ? .stopped : .waiting(0), picture: lastPicture)
+        isStopping = false
+        surface.isHeld = false
         connect()
+    }
+
+    /// Its picture still moved after the click, as if nothing had happened.
+    func stopping(_ picture: NSImage?) {
+        guard !isStopping else { return }
+        if recorder != nil { toggleRecording() }
+        isStopping = true
+        lastPicture = picture ?? lastPicture
+        surface.isHeld = true
+        surface.show(.stopping, picture: lastPicture)
+        chrome.show(.stopped, detail: tr("Stopping"))
     }
 
     /// Streams as many pixels as the window shows, up to all of them.
@@ -261,16 +280,16 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     private func showStatus() {
         let fps = stats.lap(stream: stream)
         view.keepsBar = !surface.renderer.hasFrame || surface.isEditingControls
-        if surface.renderer.hasFrame, let stream {
+        if !isStopping, surface.renderer.hasFrame, let stream {
             return chrome.show(.running, detail: "\(stream) · " + (fps > 0 ? "\(fps) fps" : tr("idle")))
         }
-        if isRefused { return chrome.show(.failed, detail: tr("Cannot show \(instance.name)'s screen")) }
+        if isRefused, !isStopping { return chrome.show(.failed, detail: tr("Cannot show \(instance.name)'s screen")) }
         let instance = instance, needsPicture = lastPicture == nil
         Task {
             guard let now = try? await offMain({
                 AppModel.Live(isRunning: Engine.refresh(instance).isRunning, life: LifecycleStore.shared.snapshot(instance.avdName),
                               picture: needsPicture ? LastPicture.load(instance).flatMap(ScreenPicture.init) : nil)
-            }), timer?.isValid == true, !surface.renderer.hasFrame, !isRefused else { return }
+            }), timer?.isValid == true, isStopping || !surface.renderer.hasFrame, !isRefused || isStopping else { return }
             show(now)
         }
     }
@@ -278,6 +297,16 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     func show(_ now: AppModel.Live) {
         if let picture = now.picture { lastPicture = picture.image }
         let port = PortState(now)
+        if now.life.phase == .stopping, now.isRunning {
+            chrome.show(.stopped, detail: tr("Stopping"))
+            return surface.show(.stopping, picture: lastPicture)
+        }
+        // It stopped, or goes on because somebody took it back.
+        if isStopping {
+            isStopping = false
+            surface.isHeld = false
+            if port == .running, surface.renderer.hasFrame { return showStatus() }
+        }
         switch port {
         case .stopped:
             chrome.show(.stopped, detail: tr("Stopped"))
