@@ -457,9 +457,12 @@ public enum Engine {
 
         let adb = Adb(serial: instance.serial)
         // Flush the guest filesystem first, so installs survive a kill.
+        // A silent adb takes a while to give up, and that is not time that Android had.
+        let age = life.launchedAt.map { ProcessInfo.processInfo.systemUptime - $0 } ?? 0
         let isFlushed = (try? adb?.shell("sync", timeout: Adb.probeTimeout)) != nil
         if !isFlushed, words.contains("Successfully loaded snapshot"), life.engine == pid, life.milestones.bootCompletedAt == nil,
-           let start = life.milestones.spawnedAt, -start.timeIntervalSinceNow > resumeTime, adb?.needsApproval == false {
+           // Whoever writes down that Android is up may be gone, and the engine has saved it as it ran.
+           age > resumeTime, stateLeft(by: log(of: instance)) == .lost, adb?.needsApproval == false {
             GuestHelper.note(neverAnswered, in: instance.logFile)
         }
         var cancelled = false

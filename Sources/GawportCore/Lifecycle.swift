@@ -103,6 +103,8 @@ public struct LifecycleSnapshot: Codable, Equatable, Sendable {
     public var lostState: Bool?
     /// PID of the engine that this is about. Nil until it is launched.
     var engine: Int32?
+    /// The Mac's `systemUptime` when it was launched: seconds that no clock change and no sleep adds to.
+    var launchedAt: Double?
 
     public init(avd: String, phase: InstancePhase, milestones: BootMilestones,
                 failure: LaunchFailure? = nil, starts: [Double]? = nil, updatedAt: Date = Date()) {
@@ -190,7 +192,7 @@ public final class LifecycleStore: @unchecked Sendable {
         }
     }
 
-    func launched(_ avd: String, _ engine: Int32) { mutate(avd) { $0.engine = engine } }
+    func launched(_ avd: String, _ engine: Int32) { mutate(avd) { ($0.engine, $0.launchedAt) = (engine, ProcessInfo.processInfo.systemUptime) } }
 
     /// Two watch each boot, and the slower one must not take back "ready".
     /// Whoever watches one engine names it in `by`. Once that one was stopped and

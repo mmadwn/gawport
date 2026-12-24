@@ -113,12 +113,14 @@ private struct Saved {
         for _ in 0..<100 where kill(pid, 0) == 0 { usleep(50_000) }
     }
 
-    /// As if it had been started this long ago.
-    func age(_ seconds: TimeInterval) {
+    /// As if it had been started this long ago, or only as if the Mac's clock had been set.
+    func age(_ seconds: TimeInterval, onlyByTheClock: Bool = false) {
         let file = box.support.appendingPathComponent("lifecycle/gawport_1.json")
         guard let was = try? String(contentsOf: file, encoding: .utf8) else { return }
         let start = ISO8601DateFormatter().string(from: Date(timeIntervalSinceNow: -seconds))
-        try? was.replacingOccurrences(of: #""spawnedAt" : "[^"]*""#, with: #""spawnedAt" : "\#(start)""#, options: .regularExpression).write(to: file, atomically: true, encoding: .utf8)
+        var now = was.replacingOccurrences(of: #""spawnedAt" : "[^"]*""#, with: #""spawnedAt" : "\#(start)""#, options: .regularExpression)
+        if !onlyByTheClock { now = now.replacingOccurrences(of: #""launchedAt" : [0-9.]+"#, with: #""launchedAt" : \#(ProcessInfo.processInfo.systemUptime - seconds)"#, options: .regularExpression) }
+        try? now.write(to: file, atomically: true, encoding: .utf8)
     }
 
     func log(_ text: String) {
@@ -310,18 +312,18 @@ func testWhatIsOffIsNotWoken() {
 func testAStateThatHangsIsNotSavedAgain() {
     let loaded = "INFO         | Successfully loaded snapshot 'default_boot' using 1697 ms"
     /// Starts from the saved state, and stops after this long.
-    func isKept(after seconds: TimeInterval, _ silence: String?, isReady: Bool = false) -> Bool {
+    func isKept(after seconds: TimeInterval, _ silence: String?, isReady: Bool = false, onlyByTheClock: Bool = false, _ words: String = "") -> Bool {
         let one = Saved()
-        let file = { (silence.map { _ = one.box.file($0) }) }
-        if !isReady { file() }
+        let booting = isReady ? nil : one.box.file("booting")
         one.box.ctl("boot", "One")
         _ = one.box.engineArguments
-        if isReady { wait { one.box.ctl("status", "One").out.contains("phase:   ready") } ; file() }
-        one.log(loaded)
-        one.age(seconds)
+        if isReady { wait { one.box.ctl("status", "One").out.contains("phase:   ready") } }
+        silence.map { _ = one.box.file($0) }
+        one.log(loaded + words)
+        one.age(seconds, onlyByTheClock: onlyByTheClock)
         one.box.ctl("stop", "One")
         expect(one.hasNamed, "a snapshot with a name stays")
-        try? FileManager.default.removeItem(at: one.box.home.appendingPathComponent(silence ?? "-"))
+        for file in [booting, silence.map { one.box.home.appendingPathComponent($0) }] { file.map { try? FileManager.default.removeItem(at: $0) } }
         let isKept = one.hasState
         expect(one.resumes() == isKept && one.saysWhy != isKept, "the next start is \(isKept ? "from it" : "fresh, and says why")")
         one.box.ctl("stop", "One")
@@ -329,6 +331,9 @@ func testAStateThatHangsIsNotSavedAgain() {
     }
     expect(!isKept(after: 60, "offline"), "a state that Android did not answer from is not saved again")
     expect(isKept(after: 3, "offline"), "but a start that has only begun may still be fine")
+    expect(isKept(after: 8, "hung"), "also when adb takes long to say nothing")
+    expect(isKept(after: 60, "offline", onlyByTheClock: true), "or somebody set the clock")
+    expect(isKept(after: 60, "offline", "\n" + saved), "nobody wrote down that Android was up, but the engine has just saved it")
     expect(isKept(after: 60, "unapproved"), "so is one that waits for a yes on its screen")
     expect(isKept(after: 60, "offline", isReady: true), "and one that was up, whatever became of adb")
 }
