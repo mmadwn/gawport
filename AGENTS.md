@@ -33,7 +33,8 @@ Setup downloads the one in `SdkPackage.testedEngine`. It moves together with
 ./scripts/make-app.sh       # swift build release + assemble build/Gawport.app (ad-hoc signed)
 swift build                 # compile only
 swift run GawportTests      # unit checks (no XCTest: CLT-only machines)
-swift run GawportGallery <folder> [scene …]  # every screen as PNG: light, dark, English, Indonesian; no display needed
+swift run GawportGallery <folder> [scene …]  # every screen as PNG: light, dark, English, Indonesian; no display needed.
+                            # GALLERY_STRONG=1: with Increase Contrast
 swift scripts/make-icon.swift  # draws the app icon and the site's copies
 ./scripts/check.sh          # the merge gate; CI runs the same script
 ./scripts/make-guest-helper.sh   # after a change to Helper.java: needs the Android SDK, commit the result

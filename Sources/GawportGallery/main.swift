@@ -1,10 +1,12 @@
 import AppKit
+@testable import GawportApp
 
 // Pictures of every screen of the app, without showing a window, so it also works while the Mac is
 // locked: swift run GawportGallery <folder> [part of a scene's name …]
 //
 // Each look and language is a process of its own: macOS settles both at launch. They run from a
-// throwaway bundle, which is where texts are looked up, in a throwaway home.
+// throwaway bundle, which is where texts are looked up, in a throwaway home. GALLERY_STRONG=1 shows
+// the brand's colours as they are with Increase Contrast.
 
 let scenes = brandScenes + firstRunScenes + mainWindowScenes + formScenes + toolScenes + playerScenes
 let looks = ["light", "dark"], languages = ["en", "id"]
@@ -17,6 +19,7 @@ func picture(_ scene: String, _ look: String, _ language: String, in folder: URL
 if let look = environment["GALLERY_LOOK"], let language = environment["GALLERY_LANGUAGE"], let folder = environment["GALLERY_FOLDER"],
    let names = environment["GALLERY_SCENES"]?.split(separator: " ").map(String.init) {
     Camera.prepare(isDark: look == "dark")
+    NSColor.isAlwaysStrong = environment["GALLERY_STRONG"] != nil
     URLProtocol.registerClass(OfflineGoogle.self)
     for scene in scenes where names.contains(scene.name) {
         Samples.resetHome()
