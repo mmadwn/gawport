@@ -143,7 +143,7 @@ public struct LifecycleSnapshot: Codable, Equatable, Sendable {
         case .stopping:
             return tr("stopping…")
         case .failed:
-            return failure.map { tr("failed") + " · \($0.title) · \($0.message)" } ?? tr("failed")
+            return [tr("failed"), failure?.title ?? "", failure?.message ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
         case .stopped:
             return tr("stopped")
         }
@@ -254,7 +254,12 @@ public final class LifecycleStore: @unchecked Sendable {
             if !running {
                 // Between the click and the engine there is a moment, and more than one on a busy Mac.
                 if snap.phase == .spawning, snap.engine == nil, let start = snap.milestones.spawnedAt, -start.timeIntervalSinceNow < 60 { return }
-                if snap.phase != .stopped && snap.phase != .failed && snap.phase != .stopping {
+                // Nobody stopped it, so it quit on its way up. Whoever watches that start adds the engine's last
+                // words. This look only came first, and "stopped" would have silenced the watcher.
+                if [.spawning, .booting].contains(snap.phase), let start = snap.milestones.spawnedAt, -start.timeIntervalSinceNow < 300 {
+                    snap.phase = .failed
+                    snap.failure = LaunchFailure(kind: .engineExited, message: "")
+                } else if ![.stopped, .failed, .stopping].contains(snap.phase) {
                     snap.phase = .stopped
                 }
                 return

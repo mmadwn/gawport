@@ -513,7 +513,7 @@ func printStatus(_ instance: Instance) {
     print("phase:   \(life.phase.rawValue)")
     print("progress: \(life.statusLine())")
     if let failure = life.failure {
-        print("failure: \(failure.kind.rawValue) — \(failure.message)")
+        print("failure: \(failure.kind.rawValue)" + (failure.message.isEmpty ? "" : " — \(failure.message)"))
         print("recovery: \(failure.recovery.map(\.rawValue).joined(separator: ","))")
     }
     for (label, end) in [("grpc:    ", steps.grpcReadyAt), ("booted:  ", steps.bootCompletedAt),

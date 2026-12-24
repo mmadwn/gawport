@@ -120,6 +120,7 @@ private final class Steps: @unchecked Sendable {
 func testDownloadGoesOnAfterADrop() async {
     guard let offer = Offer(.drops) else { return }
     let steps = Steps(), package = offer.package
+    offer.server.isSeen = { steps.hasBytes }
     let work = Task { try await SdkInstaller.install(package) { steps.add($0) } }
     let limit = Task { try await Task.sleep(for: .seconds(60)); work.cancel() }
     let result = await work.result
@@ -258,6 +259,9 @@ private final class LocalServer: @unchecked Sendable {
     private let stalls: Bool
     private let socketID: Int32, answer: @Sendable (String, Int) -> Data
     private(set) var requests: [String] = []
+    /// The first connection ends once this is true. On a busy Mac the other side heard of the end before
+    /// it had told anybody what had arrived.
+    var isSeen: @Sendable () -> Bool = { true }
 
     init?(stalls: Bool = false, _ answer: @escaping @Sendable (String, Int) -> Data) {
         (self.stalls, self.answer, socketID) = (stalls, answer, socket(AF_INET, SOCK_STREAM, 0))
@@ -293,7 +297,9 @@ private final class LocalServer: @unchecked Sendable {
             var sent = 0
             while sent < bytes.count, case let n = write(client, bytes.baseAddress! + sent, bytes.count - sent), n > 0 { sent += n }
         }
+        guard requests.count == 1 else { return }
+        wait { isSeen() }
         // Until the other side gives up.
-        if stalls, requests.count == 1 { while read(client, &buffer, buffer.count) > 0 {} }
+        if stalls { while read(client, &buffer, buffer.count) > 0 {} }
     }
 }
