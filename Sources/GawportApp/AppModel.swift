@@ -316,6 +316,8 @@ final class AppModel: ObservableObject {
             // For the day it ends without a goodbye. A stop keeps the last one.
             if turn % 60 == 0 { LastPicture.keep(picture.png, of: instance) }
         }
+        // A picture can take until the engine is gone, and somebody has written that down meanwhile.
+        now.life = LifecycleStore.shared.snapshot(instance.avdName)
         // Switched off from inside, nobody else keeps it.
         if before?.isRunning == true, !now.isRunning, let picture = now.picture, InstanceStore.shared.get(instance.id) != nil { LastPicture.keep(picture.png, of: instance) }
         return now

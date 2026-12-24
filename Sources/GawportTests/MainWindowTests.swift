@@ -555,16 +555,22 @@ func testAStopElsewhereIsSeen() async {
     guard let device = model.instances.first(where: { $0.id == "5" }) else { return expect(false, "the device is listed") }
     model.start(device)
     _ = await desk.wait { model.players[device.id] != nil }
-    // An Android that is being saved does not answer, and a look at it is under way.
-    let hung = desk.box.file("hung"), asked = desk.adbLog.count
-    _ = await desk.wait { desk.adbLog.count > asked }
-    LifecycleStore.shared.stopping(device.avdName)
-    let isSeen = await desk.wait(5) { model.word(for: device) == "Stopping" && model.players[device.id]?.surface.cover.rootView.content == .stopping }
-    expect(isSeen, "both windows say it within seconds: \(model.word(for: device)), \(String(describing: model.players[device.id]?.surface.cover.rootView.content))")
-    // It answers again before its engine is gone.
-    try? FileManager.default.removeItem(at: hung)
-    let isBack = await desk.wait(5) { model.word(for: device) != "Stopping" }
-    expect(!isBack && LifecycleStore.shared.snapshot(device.avdName).phase == .stopping, "and it stays that way: \(model.word(for: device))")
+    let content = { model.players[device.id]?.surface.cover.rootView.content }
+    // An Android that is being saved does not answer, and a look at it is under way: whether it is up, or for its picture.
+    for (silence, question) in [("hung", "sys.boot_completed"), ("slow-screen", "screencap")] {
+        func asked() -> Int { desk.adbLog.components(separatedBy: question).count }
+        let file = desk.box.file(silence), before = asked()
+        _ = await desk.wait { asked() > before }
+        LifecycleStore.shared.stopping(device.avdName)
+        let isSeen = await desk.wait(5) { model.word(for: device) == "Stopping" && content() == .stopping }
+        expect(isSeen, "both windows say it within seconds: \(model.word(for: device)), \(String(describing: content()))")
+        // It answers again before its engine is gone.
+        try? FileManager.default.removeItem(at: file)
+        let isBack = await desk.wait(5) { model.word(for: device) != "Stopping" }
+        expect(!isBack && LifecycleStore.shared.snapshot(device.avdName).phase == .stopping, "and it stays that way: \(model.word(for: device))")
+        LifecycleStore.shared.bootCompleted(device.avdName)
+        _ = await desk.wait { model.word(for: device) == "Running" }
+    }
     await desk.leave(model)
 }
 
