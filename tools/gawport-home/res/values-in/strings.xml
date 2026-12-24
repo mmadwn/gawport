@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app">Gawport Home</string>
+    <string name="empty">Unduh aplikasi dari Play Store, atau seret file APK ke jendela ini.</string>
+    <string name="empty_without_store">Seret file APK ke jendela ini untuk memasang aplikasi.</string>
+    <string name="app_info">Info Aplikasi</string>
+    <string name="uninstall">Copot</string>
+    <string name="wallpaper">Ganti Wallpaper</string>
+    <string name="settings">Pengaturan Android</string>
+</resources>

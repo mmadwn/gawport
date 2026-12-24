@@ -17,7 +17,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN/GawportApp" "$BIN/gawport" "$APP/Contents/MacOS/"
 # The linker lists every object file, with its folder, for the debugger.
 strip -S "$APP/Contents/MacOS/"*
-cp -R Resources/*.lproj Resources/Gawport.icns Resources/guest-helper.dex "$APP/Contents/Resources/"
+cp -R Resources/*.lproj Resources/Gawport.icns Resources/guest-helper.dex Resources/gawport-home.apk "$APP/Contents/Resources/"
 # The About window shows this file.
 python3 -I scripts/make-licenses.py .build/checkouts "$APP/Contents/Resources/Licenses.txt"
 
