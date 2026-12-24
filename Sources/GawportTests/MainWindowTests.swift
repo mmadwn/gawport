@@ -137,6 +137,28 @@ func testEveryRowCanBeReached() {
     expect(without != nil && with ?? 0 >= 50, "the last row ends above the note: \(String(describing: with)), without one \(String(describing: without))")
 }
 
+/// The blue ring around the filter was the first thing to be seen, and the arrow keys did not go through the devices.
+@MainActor
+func testTheFilterWaitsToBeAsked() async {
+    let desk = Desk(), apps = (1...20).map { #"{"package": "com.ex.app\#($0)", "name": "App \#($0)", "version": "1", "isSystem": false}"# }
+    desk.box.addInstance(13, name: "Thirteen")
+    desk.box.file("Library/Application Support/Gawport/apps/gawport_13/apps.json", #"{"state": "", "apps": [\#(apps.joined(separator: ","))]}"#)
+    let model = desk.open(), window = window(model)
+    model.selection = "13"
+    // Where the keyboard goes is settled when a window comes to the screen, so this one is behind the desktop.
+    window.level = NSWindow.Level(Int(CGWindowLevelForKey(.desktopWindow)) - 1)
+    window.orderFrontRegardless()
+    _ = await desk.wait(0.5) { false }
+    func filter(in view: NSView) -> NSSearchField? { view as? NSSearchField ?? view.subviews.lazy.compactMap(filter).first }
+    let field = filter(in: window.contentView!)
+    expect(field != nil, "there are enough apps for a filter")
+    expect(window.firstResponder === listView(in: window), "the list of devices has the keyboard: \(String(describing: window.firstResponder))")
+    window.makeFirstResponder(field)
+    expect(field?.currentEditor() != nil, "a click on the filter gives it the keyboard")
+    window.close()
+    await desk.leave(model)
+}
+
 // MARK: VoiceOver
 
 /// What VoiceOver finds in a view, as "role: label, value". SwiftUI answers to the messages, but not to

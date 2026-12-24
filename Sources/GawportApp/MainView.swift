@@ -227,7 +227,8 @@ private struct Visibility: NSViewRepresentable {
 }
 
 /// Takes the system's highlight, which is in the system's colour, off the list that it lies in. Choosing
-/// with the mouse, the keyboard or VoiceOver, and the menu of a row, stay the list's.
+/// with the mouse, the keyboard or VoiceOver, and the menu of a row, stay the list's. The list also has the
+/// keyboard when the window opens: left to macOS, the filter of the apps took it, with a ring around it.
 private struct OwnSelection: NSViewRepresentable {
     final class Finder: NSView {
         override func viewDidMoveToWindow() { quiet() }
@@ -235,6 +236,7 @@ private struct OwnSelection: NSViewRepresentable {
             var view = superview
             while let next = view, !(next is NSTableView) { view = next.superview }
             (view as? NSTableView)?.selectionHighlightStyle = .none
+            window?.initialFirstResponder = view
         }
     }
 
