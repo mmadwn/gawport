@@ -268,11 +268,14 @@ public final class LifecycleStore: @unchecked Sendable {
                 } else if snap.phase == .ready, !endedInOrder() {
                     snap.phase = .failed
                     snap.failure = LaunchFailure(kind: .died, message: "")
-                } else if ![.stopped, .failed, .stopping].contains(snap.phase) {
+                } else if ![.stopped, .failed].contains(snap.phase) {
                     snap.phase = .stopped
                 }
                 return
             }
+            // Android answers until its engine is gone, also while somebody stops it. No stop takes longer than
+            // this: one that was cut off, as by ⌃C, leaves a device that goes on.
+            if snap.phase == .stopping, -snap.updatedAt.timeIntervalSinceNow < Double(2 * Engine.stopTimeout) { return }
             if booted {
                 snap.phase = .ready
                 snap.failure = nil

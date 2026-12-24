@@ -486,6 +486,28 @@ func testForceStopAsks() async {
     await desk.leave(model)
 }
 
+/// After `gawport stop` in a terminal, the window took 14 s to say so, and then it said Running once more.
+@MainActor
+func testAStopElsewhereIsSeen() async {
+    let desk = Desk()
+    desk.box.addInstance(5, name: "Five")
+    let model = desk.open()
+    guard let device = model.instances.first(where: { $0.id == "5" }) else { return expect(false, "the device is listed") }
+    model.start(device)
+    _ = await desk.wait { model.players[device.id] != nil }
+    // An Android that is being saved does not answer, and a look at it is under way.
+    let hung = desk.box.file("hung"), asked = desk.adbLog.count
+    _ = await desk.wait { desk.adbLog.count > asked }
+    LifecycleStore.shared.stopping(device.avdName)
+    let isSeen = await desk.wait(5) { model.word(for: device) == "Stopping" && model.players[device.id]?.surface.cover.rootView.content == .stopping }
+    expect(isSeen, "both windows say it within seconds: \(model.word(for: device)), \(String(describing: model.players[device.id]?.surface.cover.rootView.content))")
+    // It answers again before its engine is gone.
+    try? FileManager.default.removeItem(at: hung)
+    let isBack = await desk.wait(5) { model.word(for: device) != "Stopping" }
+    expect(!isBack && LifecycleStore.shared.snapshot(device.avdName).phase == .stopping, "and it stays that way: \(model.word(for: device))")
+    await desk.leave(model)
+}
+
 /// "Try Again" on a start that took too long ended an Android that may have been fine, and its saved state with it.
 @MainActor
 func testAStuckStartIsNotThrownAway() async {

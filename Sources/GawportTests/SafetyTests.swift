@@ -190,7 +190,7 @@ func testAWatcherBelongsToItsStart() {
     store.stopping(avd)
     store.observe(avd, running: false, grpcOpen: false, booted: false)
     store.fail(avd, .engineExited, "", by: getpid())
-    expect(store.snapshot(avd).phase == .stopping, "one that somebody stops has not")
+    expect(store.snapshot(avd).phase == .stopped, "one that somebody stops has not, whether or not they wait for it")
     store.begin(avd)
     store.launched(avd, getpid())
     store.bootCompleted(avd, by: getpid())
@@ -210,6 +210,8 @@ func testAWatcherBelongsToItsStart() {
     store.stopping(avd)
     store.bootCompleted(avd, by: old)
     expect(store.snapshot(avd).phase == .stopping, "an Android that comes up while it is stopped is not ready")
+    store.observe(avd, running: true, grpcOpen: true, booted: true)
+    expect(store.snapshot(avd).phase == .stopping, "nor is one that still answers until its engine is gone")
     store.forget(avd)
 }
 

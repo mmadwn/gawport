@@ -237,6 +237,7 @@ final class AppModel: ObservableObject {
     /// Follows every instance, and looks closer at the selected one: the CLI
     /// and the player change them too.
     private func tick() {
+        noticeStops()
         // Whoever asks for a look during another one gets the next turn, and it is still the first.
         guard !probing else { return }
         let instances = instances, selected = selection, turn = ticks, before = changes, isSeen = isSeen
@@ -256,8 +257,6 @@ final class AppModel: ObservableObject {
             if let seen, seen != live { live = seen }
             grantWishes()
             for instance in instances {
-                // `gawport stop` does it too.
-                if let state = live[instance.id], state.isRunning, state.life.phase == .stopping { players[instance.id]?.stopping(state.picture?.image) }
                 guard live[instance.id]?.isReady == true else { listed.remove(instance.id); continue }
                 if instance.id == selected, turn % 15 == 0 || turn % 3 == 0 && !listed.contains(instance.id) { listApps(of: instance) }
             }
@@ -266,6 +265,18 @@ final class AppModel: ObservableObject {
                 syncFolders()
                 relayNotifications()
             }
+        }
+    }
+
+    /// `gawport stop` does it too. An Android that is being saved leaves adb without an answer, and the look
+    /// at it takes until adb gives up. So this does not wait for one.
+    private func noticeStops() {
+        for instance in instances {
+            guard let state = live[instance.id], state.isRunning else { continue }
+            let life = LifecycleStore.shared.snapshot(instance.avdName)
+            guard life.phase == .stopping else { continue }
+            if life != state.life { live[instance.id]?.life = life }
+            players[instance.id]?.stopping(state.picture?.image)
         }
     }
 
