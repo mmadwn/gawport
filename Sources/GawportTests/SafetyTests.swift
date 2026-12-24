@@ -113,6 +113,14 @@ private struct Saved {
         for _ in 0..<100 where kill(pid, 0) == 0 { usleep(50_000) }
     }
 
+    /// As if it had been started this long ago.
+    func age(_ seconds: TimeInterval) {
+        let file = box.support.appendingPathComponent("lifecycle/gawport_1.json")
+        guard let was = try? String(contentsOf: file, encoding: .utf8) else { return }
+        let start = ISO8601DateFormatter().string(from: Date(timeIntervalSinceNow: -seconds))
+        try? was.replacingOccurrences(of: #""spawnedAt" : "[^"]*""#, with: #""spawnedAt" : "\#(start)""#, options: .regularExpression).write(to: file, atomically: true, encoding: .utf8)
+    }
+
     func log(_ text: String) {
         guard let file = try? FileHandle(forWritingTo: box.home.appendingPathComponent("Library/Logs/Gawport/gawport_1.log")) else { return }
         _ = try? file.seekToEnd()
@@ -269,6 +277,60 @@ func testStateOfADeadRun() {
         expect(one.saysWhy != isKept && one.hasNamed, "\(run): the status says \(isKept ? "nothing" : "why"), and a named snapshot stays")
         one.box.ctl("stop", "One")
     }
+}
+
+/// Lines of Android Emulator 37.3.10 on its way out.
+private let asked = "INFO         | Wait for emulator (pid 48066) 120 seconds to shutdown gracefully before kill;you can set environment variable "
+    + "ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL(in seconds) to change the default value (20 seconds)\n\n"
+private let saved = "INFO         | Saving with gfxstream=1\nINFO         | Saving snapshot 'default_boot' took 9907 ms\n"
+
+/// Switched off from its own menu, Android was saved as well, and the next start waited four minutes for it.
+func testWhatIsOffIsNotWoken() {
+    let ran = "INFO         | Successfully loaded snapshot 'default_boot' using 1697 ms\n", gone = "INFO         | removeAll\n"
+    expect(Engine.stateLeft(by: ran + saved + asked + gone) == .off, "an engine that saves before anybody asks it to quit saves an Android that is off")
+    expect(Engine.stateLeft(by: ran + asked + saved + gone) == .saved, "one that is asked first saves a state to go on from")
+    expect(Engine.stateLeft(by: ran + saved + gone) == .saved, "and so does one that does not say")
+    for (log, isKept) in [(ran + saved + asked + gone, false), (ran + asked + saved + gone, true)] {
+        let one = Saved()
+        one.box.file("Library/Logs/Gawport/gawport_1.log", log)
+        expect(one.resumes() == isKept && one.hasState == isKept && one.hasNamed, "before a start, the state of an Android that is \(isKept ? "on stays" : "off goes"), and only that")
+        expect(!one.saysWhy, "nothing was lost, so nothing is said")
+        one.box.ctl("stop", "One")
+    }
+    // Stop, clicked while Android was on its way.
+    let one = Saved()
+    one.box.env = ["GAWPORT_STUB_UNSAVED": "1"]
+    _ = one.resumes()
+    one.log(saved + asked)
+    one.box.ctl("stop", "One")
+    expect(!one.hasState && one.hasNamed, "nor does a stop keep it")
+}
+
+/// Whatever else is wrong with a saved state: Stop saved it again, and the next start hung again.
+func testAStateThatHangsIsNotSavedAgain() {
+    let loaded = "INFO         | Successfully loaded snapshot 'default_boot' using 1697 ms"
+    /// Starts from the saved state, and stops after this long.
+    func isKept(after seconds: TimeInterval, _ silence: String?, isReady: Bool = false) -> Bool {
+        let one = Saved()
+        let file = { (silence.map { _ = one.box.file($0) }) }
+        if !isReady { file() }
+        one.box.ctl("boot", "One")
+        _ = one.box.engineArguments
+        if isReady { wait { one.box.ctl("status", "One").out.contains("phase:   ready") } ; file() }
+        one.log(loaded)
+        one.age(seconds)
+        one.box.ctl("stop", "One")
+        expect(one.hasNamed, "a snapshot with a name stays")
+        try? FileManager.default.removeItem(at: one.box.home.appendingPathComponent(silence ?? "-"))
+        let isKept = one.hasState
+        expect(one.resumes() == isKept && one.saysWhy != isKept, "the next start is \(isKept ? "from it" : "fresh, and says why")")
+        one.box.ctl("stop", "One")
+        return isKept
+    }
+    expect(!isKept(after: 60, "offline"), "a state that Android did not answer from is not saved again")
+    expect(isKept(after: 3, "offline"), "but a start that has only begun may still be fine")
+    expect(isKept(after: 60, "unapproved"), "so is one that waits for a yes on its screen")
+    expect(isKept(after: 60, "offline", isReady: true), "and one that was up, whatever became of adb")
 }
 
 /// What Gawport adds to a log may quote the guest, and a hostile one could claim a complete save.

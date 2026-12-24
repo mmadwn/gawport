@@ -49,7 +49,8 @@ out in a throwaway home needs another `CFBundleIdentifier` and a new signature, 
 windows into the preferences of the real one. `Sandbox` runs `gawport` against a stand-in engine in a home of
 its own, so fixes in the core get a check there. `WindowTests` opens real player windows without showing them.
 Tests wait for a thing with `wait`, not for a time: a busy Mac needs ten seconds for what usually takes a
-tenth of one. A change to a screen gets a look at its pictures from `GawportGallery`; a new state of a screen
+tenth of one. One that needs `DispatchQueue.main.async` has to be `async` itself: a run loop inside of a test does
+not get to it. A change to a screen gets a look at its pictures from `GawportGallery`; a new state of a screen
 gets a scene. A popover only exists on a screen, so the windows of those scenes stand behind the desktop for a
 moment. What a player shows still has to be seen in the running app.
 
@@ -59,8 +60,9 @@ moment. What a player shows still has to be seen in the running app.
   anyone on the network can see and control the guest.
 - **Only `snapshots/default_boot` is Gawport's to delete.** Every other snapshot was named by the user.
 - **A run has only saved when its log says `Saving snapshot 'default_boot' took`.** If Android ran and that
-  line is missing, the state is dropped and the next boot is a cold one. `Engine.stateLeft` decides, from
-  the log alone.
+  line is missing, the state is dropped and the next boot is a cold one. So it is when `Wait for emulator`
+  comes after that line and not before it: Android was switched off from inside, and nothing wakes it.
+  `Engine.stateLeft` decides, from the log alone.
 - **Trust a PID only through `EngineProcess`.** Stored PIDs outlive a restart of the Mac.
 - **adb and engine calls block.** Run them through `offMain { }`, never on the main actor or in a
   plain `Task`.

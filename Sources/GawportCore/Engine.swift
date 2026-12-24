@@ -174,8 +174,8 @@ public enum Engine {
             // it starts, and nobody would see the question.
             "-no-metrics",
         ]
-        let lostState = stateLeft(by: log(of: instance)) == .lost
-        if lostState { dropQuickBoot(instance) }
+        let left = stateLeft(by: log(of: instance)), isFresh = left == .lost || left == .off
+        if isFresh { dropQuickBoot(instance) }
         // Snapshots are enabled by default: the guest resumes from the last
         // clean shutdown and saves again on the next stop.
         if ProcessInfo.processInfo.environment["GAWPORT_NO_SNAPSHOT"] == "1" {
@@ -192,7 +192,7 @@ public enum Engine {
                 throw GawportError.failed(tr("Snapshot \(snapshot) was saved with other hardware settings. Restore them to use it."))
             }
             args.append(contentsOf: ["-snapshot", snapshot])
-        } else if lostState {
+        } else if isFresh {
             args.append("-no-snapshot-load")
         }
         if headless { args.append("-no-window") }
@@ -233,7 +233,7 @@ public enum Engine {
         let previous = log.deletingPathExtension().appendingPathExtension("previous.log")
         try? FileManager.default.removeItem(at: previous)
         try? FileManager.default.moveItem(at: log, to: previous)
-        LifecycleStore.shared.begin(instance.avdName, lostState: lostState && args.contains("-no-snapshot-load"))
+        LifecycleStore.shared.begin(instance.avdName, lostState: left == .lost && args.contains("-no-snapshot-load"))
         let pid: Int32
         do {
             pid = try spawnDetached(executable: engine.url, arguments: args,
@@ -335,16 +335,27 @@ public enum Engine {
     }
 
     /// What a run did to the state that the next boot goes on from.
-    public enum StateLeft { case saved, lost, untouched }
+    public enum StateLeft {
+        case saved, lost, untouched
+        /// Android was switched off from inside. The engine saves that too, and nothing wakes what is off.
+        case off
+    }
 
     /// Only the log of the run can tell, however it ended. If Android ran, half
     /// a new state or the one from the stop before does not fit the disk any
     /// more. A run that ended before that, or after a moment, changed nothing.
     public static func stateLeft(by log: String) -> StateLeft {
         // What Gawport adds may quote the guest, which could claim anything.
-        let log = log.split(separator: "\n").filter { !$0.hasPrefix(GuestHelper.mark) || $0 == GuestHelper.mark + stoppedEarly }.joined(separator: "\n")
+        let own = [stoppedEarly, neverAnswered].map { GuestHelper.mark + $0 }
+        let log = log.split(separator: "\n").filter { !$0.hasPrefix(GuestHelper.mark) || own.contains(String($0)) }.joined(separator: "\n")
+        if log.contains(neverAnswered) { return .lost }
         // The engine says how long a save took once it is complete.
-        if log.contains("Saving snapshot 'default_boot' took") { return .saved }
+        if let saved = log.range(of: "Saving snapshot 'default_boot' took") {
+            // Whoever asks an engine to quit, it first says how long it waits for itself, and then it saves. When
+            // Android goes off, it saves first. An engine that says nothing of the kind was asked.
+            let asked = log.range(of: "Wait for emulator (pid")
+            return asked.map { $0.lowerBound > saved.lowerBound } == true ? .off : .saved
+        }
         let isBrief = log.contains("Not saving state: emulator ran for just") || log.contains(stoppedEarly)
         return androidRan(log) && !isBrief ? .lost : .untouched
     }
@@ -368,6 +379,13 @@ public enum Engine {
     /// Asked to stop in its first second, the engine still loads the state,
     /// quits, and says nothing about it. So Gawport adds this to the log.
     private static let stoppedEarly = "Gawport stopped this run before Android ran"
+
+    /// Loaded again, such a state would hang again. Only Gawport knows that nothing came of it.
+    private static let neverAnswered = "Android never answered after its state was loaded, so that state is not used again"
+
+    /// Seconds after which an Android that goes on from a saved state has answered, also on a busy Mac: it
+    /// usually takes five.
+    private static let resumeTime = 20.0
 
     private static func log(of instance: Instance) -> String {
         (try? Data(contentsOf: instance.logFile)).map { String(decoding: $0, as: UTF8.self) } ?? ""
@@ -403,8 +421,9 @@ public enum Engine {
             return false
         }
 
+        let life = LifecycleStore.shared.snapshot(instance.avdName), words = log(of: instance)
         LifecycleStore.shared.stopping(instance.avdName)
-        let hadRun = androidRan(log(of: instance))
+        let hadRun = androidRan(words)
         var logOffset = (try? FileManager.default.attributesOfItem(
             atPath: instance.logFile.path)[.size] as? Int) ?? 0
         func scanLog() {
@@ -438,7 +457,11 @@ public enum Engine {
 
         let adb = Adb(serial: instance.serial)
         // Flush the guest filesystem first, so installs survive a kill.
-        _ = try? adb?.shell("sync", timeout: Adb.probeTimeout)
+        let isFlushed = (try? adb?.shell("sync", timeout: Adb.probeTimeout)) != nil
+        if !isFlushed, words.contains("Successfully loaded snapshot"), life.engine == pid, life.milestones.bootCompletedAt == nil,
+           let start = life.milestones.spawnedAt, -start.timeIntervalSinceNow > resumeTime, adb?.needsApproval == false {
+            GuestHelper.note(neverAnswered, in: instance.logFile)
+        }
         var cancelled = false
         if discardState {
             report(tr("discarding state"))
@@ -474,9 +497,11 @@ public enum Engine {
                 report(cancelled ? tr("cancelling") : tr("forcing shutdown"))
                 forceKill()
             }
-            let words = log(of: instance)
-            if stateLeft(by: words) == .lost {
-                if hadRun || words.contains("Saving with gfxstream") { dropQuickBoot(instance) } else { GuestHelper.note(stoppedEarly, in: instance.logFile) }
+            let words = log(of: instance), left = stateLeft(by: words)
+            if left == .off || left == .lost && (hadRun || words.contains("Saving with gfxstream")) {
+                dropQuickBoot(instance)
+            } else if left == .lost {
+                GuestHelper.note(stoppedEarly, in: instance.logFile)
             }
         }
         finish()
