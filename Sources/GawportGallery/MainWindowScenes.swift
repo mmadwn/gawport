@@ -74,7 +74,7 @@ private let small = CGSize(width: 760, height: 480)
     .window("main-drop-photo") { DropHint(files: [URL(fileURLWithPath: "/photo.jpg")]).frame(maxWidth: .infinity, maxHeight: .infinity).background(.stage) },
     .window("main-drop-both", CGSize(width: 320, height: 640)) { DropHint().frame(maxWidth: .infinity, maxHeight: .infinity).background(.stage) },
     GalleryScene(name: "main-question", make: {
-        let named = [("com.google.android.gm", "Gmail"), ("com.google.android.apps.maps", "Maps"), ("com.google.android.apps.safetyhub", "Personal Safety")]
+        let named = [("com.google.android.gm", "Gmail"), ("com.google.android.apps.maps", "Maps"), ("com.google.android.apps.safetyhub", "Safety")]
         let apps = Samples.apps + named.map { GuestApp(package: $0.0, name: $0.1, version: "", isSystem: true) }
         let model = three(Samples.pixel, Samples.running(Samples.pixel, Samples.home720, apps))
         let window = main("question") { model }.make()

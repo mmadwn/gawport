@@ -40,8 +40,9 @@ final class Desk extends ViewGroup {
         time = new TextClock(context);
         Look.widen(Look.onPicture(time, 0));
         time.setIncludeFontPadding(false);
-        time.setFormat12Hour("h:mm");
-        time.setFormat24Hour("H:mm");
+        // As the status bar has it: some languages put a point between the numbers, and nobody needs AM or PM.
+        time.setFormat12Hour(DateFormat.getBestDateTimePattern(Locale.getDefault(), "hm").replaceAll("[\\s\u00a0\u202f]*[abB]+[\\s\u00a0\u202f]*", ""));
+        time.setFormat24Hour(DateFormat.getBestDateTimePattern(Locale.getDefault(), "Hm"));
         date = new TextClock(context);
         Look.onPicture(date, isTablet ? 18 : 16);
         String day = DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEEEMMMMd");

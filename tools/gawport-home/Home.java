@@ -16,6 +16,7 @@ import android.os.Looper;
 import android.os.Parcel;
 import android.os.UserHandle;
 import android.provider.Settings;
+import android.view.Display;
 import android.view.View;
 import android.window.OnBackInvokedDispatcher;
 import java.util.Arrays;
@@ -51,6 +52,10 @@ public final class Home extends Activity {
         getSystemService(LauncherApps.class).registerCallback(changes, main);
         WallpaperManager wallpaper = getSystemService(WallpaperManager.class);
         wallpaper.addOnColorsChangedListener(recolor, main);
+        // Once is enough, and this runs after the first layout.
+        desk.post(() -> {
+            if (desk.isAttachedToWindow()) wallpaper.setWallpaperOffsets(desk.getWindowToken(), middle(), 0.5f);
+        });
         worker.execute(() -> {
             WallpaperColors colors = wallpaper.getWallpaperColors(WallpaperManager.FLAG_SYSTEM);
             main.post(() -> shade(colors));
@@ -155,6 +160,18 @@ public final class Home extends Activity {
     }
 
     // The wallpaper
+
+    /**
+     * Where the light of our picture is below the time on a wide screen that is held upright. Android begins at
+     * the left edge of a picture, and since version 15 it only keeps as much of it as two screens are wide. With
+     * the middle further away than that, the edge is right: there the light is out of sight.
+     */
+    private float middle() {
+        Display.Mode panel = getWindowManager().getDefaultDisplay().getMode();
+        float shape = (float) panel.getPhysicalWidth() / panel.getPhysicalHeight(), screens = shape * shape;
+        if (Build.VERSION.SDK_INT < 35 || screens <= 2) return 0.5f;
+        return screens <= 3 ? (screens - 1) / 2 : 0;
+    }
 
     /**
      * Darkens a picture until white text has a contrast of 4.5 to 1 on nearly all of it. Ours is dark enough.
