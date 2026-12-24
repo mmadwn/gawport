@@ -183,6 +183,9 @@ func testAWatcherBelongsToItsStart() {
     store.launched(avd, old)
     Engine.runBootMonitor(device, engine: old)
     expect(store.snapshot(avd).failure?.kind == .engineExited, "its own engine that quits is a failure")
+    store.stopping(avd)
+    store.bootCompleted(avd, by: old)
+    expect(store.snapshot(avd).phase == .stopping, "an Android that comes up while it is stopped is not ready")
     store.forget(avd)
 }
 

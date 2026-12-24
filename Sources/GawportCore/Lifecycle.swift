@@ -205,6 +205,8 @@ public final class LifecycleStore: @unchecked Sendable {
 
     public func bootCompleted(_ avd: String, by engine: Int32? = nil) {
         mutate(avd, by: engine) { snap in
+            // Android may be up in the moment that somebody stops it.
+            if engine != nil, [.stopping, .stopped].contains(snap.phase) { return }
             snap.phase = .ready
             snap.failure = nil
             if snap.milestones.bootCompletedAt == nil { snap.milestones.bootCompletedAt = Date() }
