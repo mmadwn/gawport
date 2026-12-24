@@ -94,16 +94,20 @@ struct Icon {
              from: CGPoint(x: rect.midX, y: foot), to: CGPoint(x: rect.midX, y: rect.maxY))
     }
 
-    /// A phone: a dark body with a lit screen. When small, the body is one dark line around it.
-    func phone(_ rect: CGRect, _ radius: CGFloat, foot: CGFloat) {
+    /// A phone: a dark body with a lit screen, built like every device in the app. The two numbers are
+    /// `Metrics.deviceEdge` and `deviceCorner`. When small, the body is one dark line around the screen.
+    func phone(_ rect: CGRect, foot: CGFloat) {
+        let width = isSmall ? rect.width : rect.width / (1 + 2 * 0.05), corner = 0.032 * width
         guard !isSmall else {
-            fill(CGPath(rect: rect.insetBy(dx: -1 / context.ctm.a, dy: 0), transform: nil), color(0x15181B))
-            return screen(rect, radius, foot: foot)
+            let pixel = 1 / context.ctm.a
+            fill(rounded(rect.insetBy(dx: -pixel, dy: -pixel), corner + pixel), color(0x15181B))
+            return screen(rect, corner, foot: foot)
         }
+        let edge = 0.05 * width, radius = corner + edge
         glow(80, color(0x32D8CD, 0.27)) { fill(rounded(rect, radius), color(0x07090B)) }
         fill(rounded(rect, radius), color(0x4A525B))
         fill(rounded(rect.insetBy(dx: 5, dy: 5), radius - 5), color(0x07090B))
-        screen(rect.insetBy(dx: 18, dy: 18), radius - 18, foot: foot)
+        screen(rect.insetBy(dx: edge, dy: edge), corner, foot: foot)
         fill(CGPath(ellipseIn: CGRect(x: rect.midX - 11, y: rect.maxY - 58, width: 22, height: 22), transform: nil), color(0x07090B))
     }
 
@@ -125,7 +129,7 @@ struct Icon {
         context.saveGState()
         context.addPath(seen.union(capsule(hole)))
         context.clip()
-        phone(isSmall ? box(384, 64, 256, 768) : box(354, 130, 316, 692), 60, foot: hole.minY)
+        phone(isSmall ? box(384, 64, 256, 768) : box(354, 130, 316, 692), foot: hole.minY)
         context.restoreGState()
     }
 }
