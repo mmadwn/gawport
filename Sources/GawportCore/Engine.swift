@@ -514,8 +514,9 @@ public enum Engine {
         let now = LifecycleStore.shared.snapshot(instance.avdName)
         guard now.phase == .ready, now.engine == engine else { return }
         let isNew = InstanceStore.shared.get(instance.id)?.isNew == true
-        Wallpaper.giveOnce(to: instance.id)
+        // Before the wallpaper: on a busy Mac people may see the device before both are there.
         if InstanceStore.shared.get(instance.id)?.hasHome == true { GuestHome.keepCurrent(on: instance.id) } else { GuestHome.giveOnce(to: instance.id) }
+        Wallpaper.giveOnce(to: instance.id)
         // Android takes the picture, and draws it a moment later. The home screen reads its apps meanwhile.
         if isNew { Thread.sleep(forTimeInterval: 2) }
         LifecycleStore.shared.settled(instance.avdName, by: engine)
