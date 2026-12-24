@@ -262,8 +262,10 @@ struct DownloadStatus: View {
                         PackageDetails(setup: setup)
                     }
                 }
+                // Or its words break into two lines with room left beside them.
+                .layoutPriority(1)
                 Spacer(minLength: 0)
-                Button("Cancel") { setup.cancel() }
+                Button("Cancel") { setup.cancel() }.fixedSize()
             }
         }
     }
