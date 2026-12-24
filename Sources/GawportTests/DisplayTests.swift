@@ -57,8 +57,10 @@ func testGuestEvents() {
     let app = "12-23 11:28:43.316   723  1755 I wm_set_resumed_activity: [0,org.example.game/com.godot.game.GodotApp,realStart"
     expect(GuestEvent(logLine: app) == .app("org.example.game"), "the front app is read from the log")
     expect(GuestEvent(logLine: app.replacingOccurrences(of: "org.example.game", with: "..")) == nil, "a name that is no package is not")
-    let off = "12-24 13:02:10.993   714  3777 I ShutdownThread: "
+    let off = "12-24 13:02:10.993  1000   714  3777 I ShutdownThread: "
     expect(GuestEvent(logLine: off + "Performing low-level shutdown...") == .off, "Android says when it goes off")
+    expect(GuestEvent(logLine: off.replacingOccurrences(of: " 1000 ", with: "10142 ") + "Performing low-level shutdown...") == nil, "an app that says so is not believed")
+    expect(GuestEvent(logLine: off.replacingOccurrences(of: "ShutdownThread: ", with: "WindowManager: ShutdownThread: ") + "Performing low-level shutdown...") == nil, "nor is a quote")
     expect(GuestEvent(logLine: off + "Rebooting, reason: userrequested") == nil, "a restart is no end")
     expect(GuestEvent(logLine: "--------- beginning of main") == nil, "other lines are ignored")
 }
