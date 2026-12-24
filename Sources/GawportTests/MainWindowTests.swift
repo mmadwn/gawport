@@ -566,6 +566,8 @@ func testLastPicture() async {
     _ = await desk.wait { !model.isBusy(device) }
     let left = (try? FileManager.default.contentsOfDirectory(atPath: GawportPaths.support.appendingPathComponent("pictures").path)) ?? []
     expect(left.isEmpty && !model.instances.contains { $0.id == device.id }, "a deleted device takes its picture with it: \(left)")
+    LastPicture.keep(png, of: device)
+    expect(LastPicture.load(device) == nil, "also one that was on its way, or the next device would get its face")
     await desk.leave(model)
 }
 

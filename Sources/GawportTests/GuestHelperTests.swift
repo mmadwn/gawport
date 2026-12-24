@@ -122,14 +122,14 @@ func testAFailedListKeepsWhatWasKnown() {
 func testWallpaperIsGivenOnce() {
     let box = Sandbox.withHelper(), list = "Library/Application Support/Gawport/instances.json"
     expect(box.ctl("create", "New").ok, "a device is made")
-    /// Starts it, and waits for what happens after Android is up.
-    func boot(_ name: String, until isDone: () -> Bool) {
+    /// Starts it, and waits for what happens after Android is up. Where nothing should, a while has to do.
+    func boot(_ name: String, for seconds: Double = 60, until isDone: () -> Bool) {
         box.ctl("boot", name, "--wait")
-        wait(10, until: isDone)
+        wait(seconds, until: isDone)
         box.ctl("stop", name)
     }
     func log() -> String { box.read("Library/Logs/Gawport/gawport_2.log") }
-    boot("One") { false }
+    boot("One", for: 10) { false }
     expect(box.asked("wallpaper") == 0 && !box.exists("wallpaper.png"), "a device from before there was one is left alone")
     box.file("helper-breaks", "broken")
     boot("New") { log().contains("wallpaper") }
@@ -142,7 +142,7 @@ func testWallpaperIsGivenOnce() {
     // Back to Android's own picture is a choice too.
     box.file("wallpaper-id", "0\n")
     let asked = box.asked("wallpaper")
-    boot("New") { box.asked("wallpaper") > asked }
+    boot("New", for: 10) { box.asked("wallpaper") > asked }
     expect(box.asked("set-wallpaper") == 1 && box.asked("wallpaper") == asked, "and later boots leave the wallpaper alone: \(box.asked("set-wallpaper"))")
 
     let chosen = Sandbox.withHelper()

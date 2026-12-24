@@ -319,7 +319,7 @@ final class AppModel: ObservableObject {
         // A picture can take until the engine is gone, and somebody has written that down meanwhile.
         now.life = LifecycleStore.shared.snapshot(instance.avdName)
         // Switched off from inside, nobody else keeps it.
-        if before?.isRunning == true, !now.isRunning, let picture = now.picture, InstanceStore.shared.get(instance.id) != nil { LastPicture.keep(picture.png, of: instance) }
+        if before?.isRunning == true, !now.isRunning, let picture = now.picture { LastPicture.keep(picture.png, of: instance) }
         return now
     }
 

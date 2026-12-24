@@ -638,10 +638,11 @@ public enum Engine {
             ? try moveToTrash(instance.avdDir) : nil
         let iniTrash = try? moveToTrash(instance.avdIni)
         try? FileManager.default.removeItem(at: instance.logFile)
+        // First, so that nothing is kept for it any more.
+        InstanceStore.shared.remove(instance.id)
         LifecycleStore.shared.forget(instance.avdName)
         GuestApps.forget(instance)
         LastPicture.forget(instance)
-        InstanceStore.shared.remove(instance.id)
         progress?(tr("deleted"))
         return avdTrash.map { TrashRecord(instance: instance, avdTrash: $0, iniTrash: iniTrash) }
     }
