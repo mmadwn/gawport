@@ -11,13 +11,14 @@ public enum GuestHome {
 
     /// Apps of Android's image that most people never open, and that run, sync and update all the same. A new
     /// device has them switched off, not deleted. Until somebody switches one on, no app answers a mail
-    /// address, a place on a map, a text message or a PDF file.
+    /// address, a place on a map or a text message.
     ///
     /// Camera, Photos, Phone, Contacts and Clock stay on: other apps ask them for a picture, a call, a number
-    /// or an alarm. Google's home screen has to stay too, because it is what shows the recent apps.
+    /// or an alarm. So does Drive, because nothing else opens a PDF file. Google's home screen has to stay too,
+    /// because it is what shows the recent apps.
     public static let unneeded: Set<String> = [
         "com.google.android.gm", "com.google.android.youtube", "com.google.android.apps.youtube.music", "com.google.android.apps.maps",
-        "com.google.android.apps.docs", "com.google.android.googlequicksearchbox", "com.google.android.calendar",
+        "com.google.android.googlequicksearchbox", "com.google.android.calendar",
         "com.google.android.apps.messaging", "com.google.android.apps.safetyhub", "com.android.stk",
     ]
 

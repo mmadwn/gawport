@@ -161,7 +161,7 @@ func testWallpaperIsGivenOnce() {
 func testHomeIsGivenOnce() {
     let box = Sandbox.withHelper(), list = "Library/Application Support/Gawport/instances.json"
     box.ctl("create", "New")
-    box.file("all-packages", ["com.google.android.gm", "com.google.android.youtube", "com.android.camera2", "com.android.chrome"].map { "package:\($0)\n" }.joined())
+    box.file("all-packages", ["com.google.android.gm", "com.google.android.youtube", "com.google.android.apps.docs", "com.android.camera2", "com.android.chrome"].map { "package:\($0)\n" }.joined())
     func boot(_ name: String, until isDone: () -> Bool = { true }) {
         let life = "Library/Application Support/Gawport/lifecycle/gawport_\(name == "New" ? 2 : 1).json"
         box.ctl("boot", name, "--wait")
