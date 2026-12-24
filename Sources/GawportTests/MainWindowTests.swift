@@ -326,6 +326,13 @@ private final class Desk {
         return isTrue()
     }
 
+    /// Its engine ends without a click on Stop. The file with its number goes too, or adb would answer for the
+    /// next one before it is there.
+    func end(_ device: Instance, _ signal: Int32) {
+        EngineProcess.pid(of: device).map { _ = kill($0, signal) }
+        try? FileManager.default.removeItem(at: box.home.appendingPathComponent("engine-pid"))
+    }
+
     /// How many screenshots Android was asked for.
     var pictures: Int { adbLog.components(separatedBy: "screencap").count }
     var adbLog: String { (try? String(contentsOf: box.home.appendingPathComponent("adb-log"), encoding: .utf8)) ?? "" }
@@ -471,6 +478,37 @@ func testLastPicture() async {
     _ = await desk.wait { !model.isBusy(device) }
     let left = (try? FileManager.default.contentsOfDirectory(atPath: GawportPaths.support.appendingPathComponent("pictures").path)) ?? []
     expect(left.isEmpty && !model.instances.contains { $0.id == device.id }, "a deleted device takes its picture with it: \(left)")
+    await desk.leave(model)
+}
+
+/// Switched off from its own menu, a device was remembered by "Power off".
+@MainActor
+func testThePictureFromBeforeThePowerMenu() async {
+    let desk = Desk()
+    func screen(_ width: Int) -> Data {
+        let png = NSBitmapImageRep(cgImage: Wallpaper.image(width: width, height: 160)).representation(using: .png, properties: [:])!
+        try? png.write(to: desk.box.home.appendingPathComponent("screen.png"))
+        return png
+    }
+    desk.box.addInstance(6, name: "Six")
+    let game = screen(72), model = desk.open()
+    guard let device = model.instances.first(where: { $0.id == "6" }) else { return expect(false, "the device is listed") }
+    model.selection = device.id
+    model.start(device)
+    let isLive = await desk.wait { model.state(of: device).picture?.png == game }
+    expect(isLive, "it shows the game")
+    for (file, text) in [("focus", "  mCurrentFocus=Window{d57578b u0 GlobalActionsDialogLite}\n"), ("shutdown", "0userrequested\n")] {
+        desk.box.file(file, text)
+        _ = screen(90)
+        let asked = desk.pictures
+        _ = await desk.wait { desk.pictures > asked + 1 }
+        expect(model.state(of: device).picture?.png == game, "the menu, and what comes after it, is no picture of it")
+    }
+    // It goes without anybody's click on Stop.
+    desk.end(device, SIGTERM)
+    let isOff = await desk.wait { model.word(for: device) == "Stopped" }
+    expect(isOff && LastPicture.load(device) == game, "and it is remembered by the game")
+    for file in ["focus", "shutdown", "screen.png"] { try? FileManager.default.removeItem(at: desk.box.home.appendingPathComponent(file)) }
     await desk.leave(model)
 }
 
@@ -623,7 +661,7 @@ func testAnEngineThatDiesIsAFailure() async {
     for i in 1...4 {
         model.start(device)
         _ = await desk.wait { model.port(of: device) == .filling(0.6) }
-        kill(desk.box.enginePid ?? 0, SIGKILL)
+        desk.end(device, SIGKILL)
         let isTold = await desk.wait { model.port(of: device) == .failed }
         _ = await desk.wait(1.5) { false }
         let failure = model.state(of: device).life.failure
@@ -632,7 +670,7 @@ func testAnEngineThatDiesIsAFailure() async {
     try? FileManager.default.removeItem(at: booting)
     model.start(device)
     _ = await desk.wait { model.players[device.id] != nil }
-    kill(desk.box.enginePid ?? 0, SIGKILL)
+    desk.end(device, SIGKILL)
     let isTold = await desk.wait { model.port(of: device) == .failed }
     expect(isTold && model.word(for: device) == "Ended unexpectedly" && model.problem == nil, "one that was up says that it ended unexpectedly: \(model.word(for: device))")
     let content = { model.players[device.id]?.surface.cover.rootView.content }
@@ -644,7 +682,7 @@ func testAnEngineThatDiesIsAFailure() async {
     model.start(device)
     _ = await desk.wait { model.state(of: device).isReady }
     // What an engine does that somebody closes: it saves, and says so.
-    kill(desk.box.enginePid ?? 0, SIGTERM)
+    desk.end(device, SIGTERM)
     let isOff = await desk.wait { !model.state(of: device).isRunning }
     _ = await desk.wait(1.5) { false }
     expect(isOff && model.word(for: device) == "Stopped", "one that was closed has only stopped: \(model.word(for: device))")

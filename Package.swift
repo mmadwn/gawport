@@ -32,6 +32,6 @@ let package = Package(
         .executableTarget(name: "GawportMain", dependencies: ["GawportApp"], swiftSettings: strict),
         // Pictures of every screen, for reviews. Not part of the app.
         .executableTarget(name: "GawportGallery", dependencies: ["GawportApp", "GawportCore", "GawportInput"], swiftSettings: strict),
-        .executableTarget(name: "GawportTests", dependencies: ["GawportApp", "GawportCore", "GawportInput", "gawport"], swiftSettings: strict),
+        .executableTarget(name: "GawportTests", dependencies: ["GawportApp", "GawportCore", "GawportGRPC", "GawportInput", "gawport"], swiftSettings: strict),
     ]
 )

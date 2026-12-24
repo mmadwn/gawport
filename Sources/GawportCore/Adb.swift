@@ -88,6 +88,13 @@ public struct Adb: Sendable {
         try shellData("screencap -p", timeout: Self.probeTimeout)
     }
 
+    /// The screen, to remember a device by. Empty while Android asks there whether to switch it off, and after a yes.
+    public func glance() throws -> Data {
+        try shellData("""
+        [ -n "$(getprop sys.shutdown.requested)" ] || dumpsys window displays 2>/dev/null | grep 'mCurrentFocus=.*ActionsDialog' >/dev/null || screencap -p
+        """, timeout: Self.probeTimeout)
+    }
+
     public func install(apk: URL) throws -> CommandResult {
         try run(["install", "-r", apk.path])
     }

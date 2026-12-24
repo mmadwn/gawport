@@ -1,6 +1,7 @@
 import AppKit
 @testable import GawportApp
-import GawportCore
+@testable import GawportCore
+import GawportGRPC
 import GawportInput
 
 /// A real player window, without an engine behind it. It is never shown.
@@ -183,6 +184,29 @@ func testTheCoverFollowsTheDevice() {
     player.controller.stopping(nil)
     show(.stopped, isRunning: false)
     expect(cover().content == .stopped && !player.surface.isHeld, "after it, the device can be started")
+    // Switched off from inside, it was waiting for a start.
+    let before = ScreenPicture(NSBitmapImageRep(cgImage: Wallpaper.image(width: 90, height: 200)).representation(using: .png, properties: [:])!)
+    func look(_ phase: InstancePhase, isRunning: Bool) {
+        player.controller.show(.init(isRunning: isRunning, life: LifecycleSnapshot(avd: "", phase: phase, milestones: BootMilestones())))
+    }
+    player.controller.lastSeen = { before?.image }
+    for isTold in [true, false] {
+        let how = isTold ? "Android says that it goes off" : "the engine closes the connection"
+        look(.ready, isRunning: true)
+        if isTold {
+            player.controller.handle(.off)
+            expect(LifecycleStore.shared.snapshot("gawport_1").phase == .stopping, "the main window hears that Android goes off")
+        } else {
+            player.controller.attach(EmulatorLink(.init(port: 1, token: nil)))
+            player.controller.detach()
+        }
+        expect(cover().content == .stopping, "it is stopping when \(how): \(cover().content)")
+        look(isTold ? .stopping : .ready, isRunning: true)
+        expect(cover().content == .stopping && cover().picture === before?.image && player.surface.isHeld, "as long as its engine is there, and with the picture from before")
+        look(.stopped, isRunning: false)
+        expect(cover().content == .stopped && cover().picture === before?.image && !player.surface.isHeld, "and then it is off: \(cover().content)")
+    }
+    LifecycleStore.shared.forget("gawport_1")
     let failure = LaunchFailure(kind: .bootTimeout, message: "")
     show(.failed, isRunning: true, BootMilestones(), failure)
     expect(cover().content == .failed(failure, isRunning: true), "a failed start says so")

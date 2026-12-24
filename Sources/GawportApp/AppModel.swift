@@ -311,11 +311,13 @@ final class AppModel: ObservableObject {
         if closely, turn % (now.isReady ? 15 : 5) == 0 { now.snapshots = Engine.snapshotInfos(instance) }
         // The others only have a small picture in the sidebar. While nobody can see the window, a picture
         // would only cost Android time.
-        if isSeen, now.isReady, let adb, turn % (closely ? 3 : 12) == 0, let picture = (try? adb.screenshotPNG()).flatMap(ScreenPicture.init) {
+        if isSeen, now.isReady, let adb, turn % (closely ? 3 : 12) == 0, let picture = (try? adb.glance()).flatMap(ScreenPicture.init) {
             now.picture = picture
             // For the day it ends without a goodbye. A stop keeps the last one.
             if turn % 60 == 0 { LastPicture.keep(picture.png, of: instance) }
         }
+        // Switched off from inside, nobody else keeps it.
+        if before?.isRunning == true, !now.isRunning, let picture = now.picture, InstanceStore.shared.get(instance.id) != nil { LastPicture.keep(picture.png, of: instance) }
         return now
     }
 
@@ -754,6 +756,7 @@ final class AppModel: ObservableObject {
                 self.matchPriorities()
             }
         }
+        player.lastSeen = { [weak self] in self?.live[instance.id]?.picture?.image }
         player.onRecording = { [weak self] in self?.objectWillChange.send() }
         player.otherPlayers = { [weak self, weak player] in self?.players.values.filter { $0 !== player } ?? [] }
         players[instance.id] = player

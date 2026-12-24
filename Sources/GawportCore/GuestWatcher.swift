@@ -8,14 +8,18 @@ public enum GuestEvent: Equatable, Sendable {
     case typing(Bool)
     /// This package came to the front.
     case app(String)
+    /// Android was switched off, and not to start again.
+    case off
 
-    static let logTags = ["WindowManager:I", "ImeTracker:I", "wm_set_resumed_activity:I"]
+    static let logTags = ["WindowManager:I", "ImeTracker:I", "wm_set_resumed_activity:I", "ShutdownThread:I"]
 
-    /// Android announces all three in its own log.
+    /// Android announces all of them in its own log.
     public init?(logLine line: String) {
         if let r = line.range(of: "Display id=0 rotation changed to ") {
             guard let turns = line[r.upperBound...].first?.wholeNumberValue else { return nil }
             self = .rotation(turns)
+        } else if line.hasSuffix("ShutdownThread: Performing low-level shutdown...") {
+            self = .off
         } else if line.contains("ImeTracker") {
             if line.hasSuffix(": onShown") { self = .typing(true) }
             else if line.hasSuffix(": onHidden") { self = .typing(false) }

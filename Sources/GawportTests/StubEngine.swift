@@ -114,7 +114,10 @@ final class Sandbox: @unchecked Sendable {
         esac
         case "$*" in
           *sys.boot_completed*) [ -e "$HOME/booting" ] || [ ! -e "$HOME/engine-pid" ] || echo 1 ;;
-          *screencap*) [ -e "$HOME/slow-screen" ] && sleep 3; cat "$HOME/screen.png" ;;
+          *screencap*)
+            [ -e "$HOME/slow-screen" ] && sleep 3
+            dumpsys() { cat "$HOME/focus" 2>/dev/null; }; getprop() { cat "$HOME/shutdown" 2>/dev/null; }; screencap() { cat "$HOME/screen.png"; }
+            for sent; do :; done; eval "$sent" ;;
           *"Helper wallpaper"*) cat "$HOME/wallpaper-id" 2>/dev/null || echo 0 ;;
           *"Helper set-wallpaper"*|*"Helper use-wallpaper"*) cat > "$HOME/wallpaper.png" ;;
           *"Helper apps"*) cat "$HOME/app-list" ;;

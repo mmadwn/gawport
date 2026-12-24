@@ -22,8 +22,12 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     private var isRefused = false
     /// From the click on Stop until the engine is gone, which saves the state meanwhile.
     private(set) var isStopping = false
+    /// The engine closed the connection before anybody knew why, and is on its way out.
+    private var isLeaving = false
     /// The last picture there was, read once it is needed.
     private var lastPicture: NSImage?
+    /// What the main window saw last. The stream ends with Android's own question whether to switch it off.
+    var lastSeen: () -> NSImage? = { nil }
     /// What the buttons do that show when there is no picture.
     var actions = DeviceActions() { didSet { surface.cover.rootView.actions = actions } }
     /// Looks once a second how things are.
@@ -114,10 +118,10 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    private func attach(_ link: EmulatorLink) {
+    func attach(_ link: EmulatorLink) {
         self.link = link
         stream = nil
-        isRefused = false
+        (isRefused, isStopping, isLeaving, surface.isHeld) = (false, false, false, false)
         // The next one is another one.
         lastPicture = nil
         link.onDisconnect = { [weak self] in self?.detach() }
@@ -144,16 +148,16 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         guestQueue.async { Engine.note("no picture for the window: \(reason)", in: instance) }
     }
 
-    private func detach() {
+    func detach() {
         guard !closed, link != nil else { return }
         if recorder != nil { toggleRecording() }
         link?.shutdown()
         link = nil
         watcher?.stop()
         watcher = nil
-        surface.show(isStopping ? .stopped : .waiting(0), picture: lastPicture)
-        isStopping = false
-        surface.isHeld = false
+        isLeaving = !isStopping
+        stopping(lastSeen())
+        surface.renderer.reset()
         connect()
     }
 
@@ -200,6 +204,10 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
             surface.input.isTyping = typing
             showKeys()
         case .app(let package): switched(to: package)
+        case .off:
+            // The main window and `gawport` say it too.
+            LifecycleStore.shared.stopping(instance.avdName)
+            stopping(lastSeen())
         }
     }
 
@@ -290,8 +298,11 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         let instance = instance, needsPicture = lastPicture == nil
         Task {
             guard let now = try? await offMain({
-                AppModel.Live(isRunning: Engine.refresh(instance).isRunning, life: LifecycleStore.shared.snapshot(instance.avdName),
-                              picture: needsPicture ? LastPicture.load(instance).flatMap(ScreenPicture.init) : nil)
+                let seen = Engine.refresh(instance), isRunning = seen.isRunning
+                // Whether it ended well is not written down before somebody looks.
+                if !isRunning { Engine.observe(seen, booted: false) }
+                return AppModel.Live(isRunning: isRunning, life: LifecycleStore.shared.snapshot(instance.avdName),
+                                     picture: needsPicture ? LastPicture.load(instance).flatMap(ScreenPicture.init) : nil)
             }), timer?.isValid == true, isStopping || !surface.renderer.hasFrame, !isRefused || isStopping else { return }
             show(now)
         }
@@ -300,13 +311,13 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     func show(_ now: AppModel.Live) {
         if let picture = now.picture { lastPicture = picture.image }
         let port = PortState(now)
-        if now.life.phase == .stopping, now.isRunning {
+        if now.isRunning, now.life.phase == .stopping || isLeaving && now.life.phase == .ready {
             chrome.show(.stopped, detail: tr("Stopping"))
             return surface.show(.stopping, picture: lastPicture)
         }
         // It stopped, or goes on because somebody took it back.
         if isStopping {
-            isStopping = false
+            (isStopping, isLeaving) = (false, false)
             surface.isHeld = false
             if port == .running, surface.renderer.hasFrame { return showStatus() }
         }
