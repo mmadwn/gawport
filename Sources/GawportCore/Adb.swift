@@ -99,9 +99,9 @@ public struct Adb: Sendable {
         try run(["install", "-r", apk.path])
     }
 
-    /// Every package that can be opened, or only those that somebody installed.
-    func packages(isOwn: Bool = false) throws -> [String] {
-        try Self.packageNames(from: shell("pm list packages \(isOwn ? "-3" : "-e")", timeout: Self.probeTimeout))
+    /// Every package, or only those that somebody installed (-3), that are on (-e) or off (-d).
+    func packages(_ which: String = "") throws -> [String] {
+        try Self.packageNames(from: shell("pm list packages \(which)", timeout: Self.probeTimeout))
     }
 
     /// Parses `pm list packages` output: one `package:<name>` per line, LF or

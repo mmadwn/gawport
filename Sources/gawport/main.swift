@@ -37,6 +37,8 @@ gawport: Android devices on this Mac, from the command line
   gawport launch <name> <package>
   gawport uninstall <name> <package>
   gawport fps <name> <package> <rate>|auto
+  gawport home <name>             set Gawport's home screen and switch off the apps that few people need
+  gawport app <name> <package> on|off   switch one of Android's own apps on or off
   gawport wallpaper <name>        set Gawport's wallpaper
   gawport free <name>             close background apps, clear app caches
   gawport eco <name> on|off       let it run only on what the Mac has to spare
@@ -263,6 +265,18 @@ func run(_ command: String, _ args: inout Arguments) async throws {
         guard let pid = Int32(text) else { throw GawportError.failed("A PID is a number, not “\(text)”.") }
         Engine.followBoot(instance, engine: pid)
 
+    case "home":
+        let instance = try args.instance()
+        try args.finish()
+        try GuestHome.use(on: instance)
+        print("\(instance.name) has Gawport's home screen")
+
+    case "app":
+        let instance = try args.instance(), package = try args.word("package"), isOn = try args.isOn()
+        try args.finish()
+        try GuestHome.setOn(isOn, package, on: instance)
+        print("\(package): \(isOn ? "on" : "off")")
+
     case "wallpaper":
         let instance = try args.instance()
         try args.finish()
@@ -353,7 +367,7 @@ func run(_ command: String, _ args: inout Arguments) async throws {
     case "apps":
         let instance = try args.instance()
         try args.finish()
-        for app in try GuestApps.list(instance) { print("\(app.name)\t\(app.package)") }
+        for app in try GuestApps.list(instance) { print("\(app.name)\t\(app.package)\(app.isOff == true ? "\toff" : "")") }
 
     case "launch":
         let instance = try args.instance(), package = try args.word("package")

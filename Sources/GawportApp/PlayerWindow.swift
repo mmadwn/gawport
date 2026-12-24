@@ -24,6 +24,8 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     private(set) var isStopping = false
     /// The engine closed the connection before anybody knew why, and is on its way out.
     private var isLeaving = false
+    /// A new device looks like Android's own until it has ours, and nobody should see that.
+    private var isSettingUp = false
     /// The last picture there was, read once it is needed.
     private var lastPicture: NSImage?
     /// What the main window saw last. The stream ends with Android's own question whether to switch it off.
@@ -121,7 +123,9 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     func attach(_ link: EmulatorLink) {
         self.link = link
         stream = nil
-        (isRefused, isStopping, isLeaving, surface.isHeld) = (false, false, false, false)
+        (isRefused, isStopping, isLeaving) = (false, false, false)
+        isSettingUp = InstanceStore.shared.get(instance.id)?.isNew == true
+        surface.isHeld = isSettingUp
         // The next one is another one.
         lastPicture = nil
         link.onDisconnect = { [weak self] in self?.detach() }
@@ -291,19 +295,19 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     private func showStatus() {
         let fps = stats.lap(stream: stream)
         view.keepsBar = !surface.renderer.hasFrame || surface.isEditingControls
-        if !isStopping, surface.renderer.hasFrame, let stream {
+        if !isStopping, !isSettingUp, surface.renderer.hasFrame, let stream {
             return chrome.show(.running, detail: "\(stream) · " + (fps > 0 ? "\(fps) fps" : tr("idle")))
         }
         if isRefused, !isStopping { return chrome.show(.failed, detail: tr("Cannot show \(instance.name)'s screen")) }
-        let instance = instance, needsPicture = lastPicture == nil
+        let instance = instance, needsPicture = lastPicture == nil, isNew = isSettingUp
         Task {
             guard let now = try? await offMain({
                 let seen = Engine.refresh(instance), isRunning = seen.isRunning
                 // Whether it ended well is not written down before somebody looks.
                 if !isRunning { Engine.observe(seen, booted: false) }
                 return AppModel.Live(isRunning: isRunning, life: LifecycleStore.shared.snapshot(instance.avdName),
-                                     picture: needsPicture ? LastPicture.load(instance).flatMap(ScreenPicture.init) : nil)
-            }), timer?.isValid == true, isStopping || !surface.renderer.hasFrame, !isRefused || isStopping else { return }
+                                     picture: needsPicture ? LastPicture.load(instance).flatMap(ScreenPicture.init) : nil, isNew: isNew)
+            }), timer?.isValid == true, isStopping || isSettingUp || !surface.renderer.hasFrame, !isRefused || isStopping else { return }
             show(now)
         }
     }
@@ -320,6 +324,11 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
             (isStopping, isLeaving) = (false, false)
             surface.isHeld = false
             if port == .running, surface.renderer.hasFrame { return showStatus() }
+        }
+        // Set up, or it took too long. After a failure, what Android shows may be the reason.
+        if isSettingUp, now.isReady || now.life.phase == .failed {
+            (isSettingUp, surface.isHeld) = (false, false)
+            if surface.renderer.hasFrame { return showStatus() }
         }
         switch port {
         case .stopped:

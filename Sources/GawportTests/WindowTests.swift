@@ -215,6 +215,35 @@ func testTheCoverFollowsTheDevice() {
     player.controller.close()
 }
 
+/// Opened during its first start, the window showed Google's home screen until ours was there.
+@MainActor
+func testANewDeviceIsShownOnceItIsSetUp() {
+    let player = Player(1)
+    func look(isNew: Bool = true, _ phase: InstancePhase = .ready, up seconds: Double = 1, isSettled: Bool = false) {
+        var steps = BootMilestones(spawnedAt: Date(), bootCompletedAt: Date(timeIntervalSinceNow: -seconds))
+        steps.settledAt = isSettled ? Date() : nil
+        player.controller.show(.init(isRunning: true, life: LifecycleSnapshot(avd: "", phase: phase, milestones: steps), isNew: isNew))
+    }
+    func attach(hasHome: Bool) {
+        var device = player.controller.instance
+        device.hasHome = hasHome
+        InstanceStore.shared.add(device)
+        player.controller.attach(EmulatorLink(.init(port: 1, token: nil)))
+    }
+    defer { InstanceStore.shared.remove(player.controller.instance.id) }
+    let ways: [(String, () -> Void)] = [("when it is set up", { look(isSettled: true) }), ("when that takes too long", { look(up: 61) }), ("after a failure, which may be a question on its screen", { look(.failed) })]
+    for (when, comes) in ways {
+        attach(hasHome: false)
+        look()
+        expect(player.surface.isHeld && player.surface.cover.rootView.content == .waiting(0.9), "its picture waits: \(player.surface.cover.rootView.content)")
+        comes()
+        expect(!player.surface.isHeld, "and comes \(when)")
+    }
+    attach(hasHome: true)
+    expect(!player.surface.isHeld, "the picture of any other device comes at once")
+    player.controller.close()
+}
+
 /// A macro started while another one played could not be stopped any more.
 @MainActor
 func testMacroMenu() async {

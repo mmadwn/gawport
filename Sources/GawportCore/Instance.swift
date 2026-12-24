@@ -28,13 +28,15 @@ public struct Instance: Codable, Identifiable, Sendable {
     /// False for a new one that is still to get Gawport's wallpaper, true once it was set or left out for
     /// one that somebody chose. Nil for those from before there was one: what they show is a choice too.
     public var hasWallpaper: Bool?
+    /// The same for our home screen and the short list of apps, which come together.
+    public var hasHome: Bool?
     /// Whether the app shows everything that came with Android. Nil until somebody opens or closes it.
     public var showsAllApps: Bool?
 
     public init(id: String, name: String, avdName: String, port: Int,
                 cores: Int, memoryMB: Int, width: Int, height: Int, dpi: Int,
                 systemImage: String, device: String, createdAt: Date, lastPid: Int32,
-                graphicsDriver: GraphicsDriver? = nil, hasWallpaper: Bool? = nil) {
+                graphicsDriver: GraphicsDriver? = nil, hasWallpaper: Bool? = nil, hasHome: Bool? = nil) {
         self.id = id
         self.name = name
         self.avdName = avdName
@@ -50,8 +52,11 @@ public struct Instance: Codable, Identifiable, Sendable {
         self.lastPid = lastPid
         self.graphicsDriver = graphicsDriver
         self.hasWallpaper = hasWallpaper
+        self.hasHome = hasHome
     }
 
+    /// It still gets our wallpaper or our home screen after its first start.
+    public var isNew: Bool { hasWallpaper == false || hasHome == false }
     public var serial: String { "emulator-\(port)" }
     public var grpcPort: Int { port + 1000 }
     public var isRunning: Bool { EngineProcess.isEngine(lastPid, avd: avdName) }

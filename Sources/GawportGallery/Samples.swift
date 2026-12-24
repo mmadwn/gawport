@@ -26,15 +26,16 @@ enum Samples {
 
     static let apps = [
         app("Blocks", "org.example.puzzle.blocks", isGame: true), app("Browser", "com.android.chrome", isSystem: true),
-        app("Calendar", "com.example.calendar", isSystem: true),
+        app("Calendar", "com.example.calendar", isSystem: true, isOff: true),
         app("Camera", "com.example.camera", isSystem: true), app("Chess", "com.example.chess"),
         app("Clock", "com.example.clock", isSystem: true), app("Contacts", "com.example.contacts", isSystem: true),
         // The four that are always in view are found by their real packages.
-        app("Files", "com.android.documentsui", isSystem: true), app("Mail", "com.example.mail", isSystem: true), app("Maps", "com.example.maps", isSystem: true),
+        app("Files", "com.android.documentsui", isSystem: true), app("Mail", "com.example.mail", isSystem: true, isOff: true),
+        app("Maps", "com.example.maps", isSystem: true, isOff: true),
         app("Notes", "org.example.notes"), app("Phone", "com.example.phone", isSystem: true), app("Photos", "com.example.photos", isSystem: true),
         app("Podcasts", "org.example.podcasts"), app("Racing Dash", "org.example.racing.dash"), app("Settings", "com.android.settings", isSystem: true),
         app("Somegame", "com.example.verylongpublisher.somegame.global"), app("Store", "com.android.vending", isSystem: true),
-        app("Videos", "com.example.videos", isSystem: true),
+        app("Videos", "com.example.videos", isSystem: true, isOff: true),
     ]
 
     /// Long names, other scripts, a name twice, one that is only known by its package, and some without an icon.
@@ -50,8 +51,8 @@ enum Samples {
     }
 
     /// Without a version there is no icon either, as with an app the guest helper could not read.
-    private static func app(_ name: String, _ package: String, version: String = "1", isSystem: Bool = false, isGame: Bool = false) -> GuestApp {
-        GuestApp(package: package, name: name, version: version, isSystem: isSystem, isGame: version.isEmpty ? nil : isGame)
+    private static func app(_ name: String, _ package: String, version: String = "1", isSystem: Bool = false, isGame: Bool = false, isOff: Bool = false) -> GuestApp {
+        GuestApp(package: package, name: name, version: version, isSystem: isSystem, isGame: version.isEmpty ? nil : isGame, isOff: isOff ? true : nil)
     }
 
     /// Leaves the apps where `GuestApps` keeps them once a device has listed its own.

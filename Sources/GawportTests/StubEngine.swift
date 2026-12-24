@@ -123,10 +123,27 @@ final class Sandbox: @unchecked Sendable {
           *"Helper apps"*) cat "$HOME/app-list" ;;
           *md5sum*) cat "$HOME/app-state" ;;
           *"packages -3"*) cat "$HOME/user-packages" ;;
-          *"packages -e"*) cat "$HOME/all-packages" ;;
+          *"packages -d"*) cat "$HOME/off-packages" 2>/dev/null; true ;;
+          *"packages -e"*) grep -vxF -f "$HOME/off-packages" "$HOME/all-packages" 2>/dev/null; true ;;
+          *"list packages"*) cat "$HOME/all-packages" ;;
+          *"pm disable-user"*|*"pm enable"*)
+            touch "$HOME/off-packages"
+            pm() {
+              grep -vxF "package:$4" "$HOME/off-packages" > "$HOME/on-packages"; mv "$HOME/on-packages" "$HOME/off-packages"
+              [ "$1" = enable ] || { grep -xF "package:$4" "$HOME/all-packages" >> "$HOME/off-packages"; }; true
+            }
+            for sent; do :; done; eval "$sent" ;;
+          *"uninstall com.mmadwn.gawport.home") rm -f "$HOME/home-copy" "$HOME/home-chosen" ;;
+          *"install "*gawport-home.apk)
+            [ -e "$HOME/home-breaks" ] && { echo "Failure [INSTALL_FAILED_USER_RESTRICTED]"; exit 1; }
+            for file; do :; done; shasum -a 256 "$file" | cut -d ' ' -f 1 > "$HOME/home-copy"; echo Success ;;
+          *"pm path com.mmadwn.gawport.home"*)
+            [ -e "$HOME/home-copy" ] && echo "$(cat "$HOME/home-copy")  /data/app/x/base.apk"
+            [ -e "$HOME/home-chosen" ] && echo com.mmadwn.gawport.home/.Home || echo com.android.launcher/.Launcher ;;
+          *add-role-holder*) touch "$HOME/home-chosen" ;;
           *query-activities*)
-            # Runs what was sent, with a guest whose every app but one can be opened.
-            cmd() { case "$*" in *missing*) echo "No activities found" ;; *) for package; do :; done; printf '1 activities found:\n  Activity #0:\n    priority=0 match=0x108000\n    %s/.Main\n' "$package" ;; esac; }
+            # Runs what was sent, with a guest whose every app can be opened but one, and those that are off.
+            cmd() { for package; do :; done; grep -qxF "package:$package" "$HOME/off-packages" 2>/dev/null && package=missing; case "$package" in *missing*) echo "No activities found" ;; *) printf '1 activities found:\n  Activity #0:\n    priority=0 match=0x108000\n    %s/.Main\n' "$package" ;; esac; }
             am() { echo "did: am $*" >> "$HOME/adb-log"; }
             for sent; do :; done; eval "$sent" ;;
           *"cmd game"*notes*) echo "Package com.example.notes is not of game type"; exit 255 ;;

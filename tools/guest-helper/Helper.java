@@ -1,4 +1,5 @@
 import android.app.WallpaperManager;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.Intent;
@@ -31,7 +32,7 @@ import java.util.Set;
  *   wallpaper        print the id of the wallpaper; 0 means that nobody has chosen one
  *   set-wallpaper    make the PNG on standard input the wallpaper, if the id is still 0
  *   use-wallpaper    the same, whatever is there now
- *   apps             print the apps of the launcher; `GuestApps` reads the format
+ *   apps             print the apps of the launcher and those that are switched off; `GuestApps` reads the format
  *
  * It uses calls that Android hides from apps. When one is gone, it says so and exits with 1.
  */
@@ -95,7 +96,7 @@ public final class Helper {
 
     /**
      * "gawport-apps", then for each app its package, name, version, "system" or "user" and behind it
-     * " game" or " other", and icon, then an empty field. A field is its length (4 bytes, big endian) and its bytes.
+     * " game" or " other" and maybe " off", and icon, then an empty field. A field is its length (4 bytes, big endian) and its bytes.
      */
     private static void listApps(PackageManager packages) throws Exception {
         Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
@@ -103,9 +104,11 @@ public final class Helper {
         out.writeBytes("gawport-apps");
         Set<String> seen = new HashSet<>();
         // Also before a phone with a PIN is unlocked, when Android hides most of them.
-        int all = PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE;
+        int all = PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE | PackageManager.MATCH_DISABLED_COMPONENTS;
         for (ResolveInfo entry : packages.queryIntentActivities(launcher, all)) {
             ApplicationInfo app = entry.activityInfo.applicationInfo;
+            // Apps switch single ways to open them off, and those nobody wants to see.
+            if (!isOn(entry, packages)) continue;
             // Gawport opens an app by its package, so the first of its activities stands for it.
             if (!seen.add(app.packageName)) continue;
             try {
@@ -118,6 +121,11 @@ public final class Helper {
         out.close();
     }
 
+    private static boolean isOn(ResolveInfo entry, PackageManager packages) {
+        int chosen = packages.getComponentEnabledSetting(new ComponentName(entry.activityInfo.packageName, entry.activityInfo.name));
+        return chosen == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT ? entry.activityInfo.enabled : chosen == PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
+    }
+
     /** All or nothing: half an app would spoil those behind it. */
     private static byte[] describe(ResolveInfo entry, ApplicationInfo app, PackageManager packages) throws Exception {
         PackageInfo info = packages.getPackageInfo(app.packageName, 0);
@@ -128,7 +136,7 @@ public final class Helper {
         // With the time, because a test build often comes again under the same number.
         put(out, info.getLongVersionCode() + "-" + info.lastUpdateTime / 1000);
         put(out, ((app.flags & ApplicationInfo.FLAG_SYSTEM) != 0 ? "system" : "user")
-                + (app.category == ApplicationInfo.CATEGORY_GAME ? " game" : " other"));
+                + (app.category == ApplicationInfo.CATEGORY_GAME ? " game" : " other") + (app.enabled ? "" : " off"));
         put(out, icon(entry, packages));
         return bytes.toByteArray();
     }

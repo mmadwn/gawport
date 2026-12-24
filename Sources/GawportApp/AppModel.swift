@@ -24,10 +24,10 @@ final class AppModel: ObservableObject {
         /// The screen as it is now, or as it was before the stop.
         var picture: ScreenPicture?
 
-        /// A new device gets our wallpaper right after its first start.
+        /// A new device gets our wallpaper and our home screen right after its first start.
         var isNew = false
 
-        /// Up, and with Android's own wallpaper still. Never for long, whatever happens to ours.
+        /// Up, and looks like Android's own still. Never for long, whatever happens to ours.
         var isSettling: Bool {
             isNew && life.phase == .ready && life.milestones.settledAt == nil && (life.milestones.bootCompletedAt.map { -$0.timeIntervalSinceNow < 60 } ?? false)
         }
@@ -301,7 +301,7 @@ final class AppModel: ObservableObject {
         let instance = Engine.refresh(instance)
         var now = before ?? Live(life: LifecycleStore.shared.snapshot(instance.avdName))
         now.isRunning = instance.isRunning
-        now.isNew = instance.hasWallpaper == false
+        now.isNew = instance.isNew
         let adb = instance.isRunning ? Engine.adb(instance) : nil
         // Fills in what a process that did not launch it cannot know, and at once when an engine is gone.
         let isGone = !instance.isRunning && [.spawning, .booting, .ready].contains(LifecycleStore.shared.snapshot(instance.avdName).phase)
@@ -540,13 +540,31 @@ final class AppModel: ObservableObject {
 
     private func launch(_ package: String, named name: String, on instance: Instance) {
         openPlayer(instance)
-        run("Could not open \(name)") { try Actions.launch(instance, packageID: package) }
+        let isOff = apps(of: instance).first { $0.package == package }?.isOff == true
+        run("Could not open \(name)") { try Actions.launch(instance, packageID: package) } then: { [weak self] in
+            if isOff { self?.listed.remove(instance.id) }
+        }
     }
 
     func freeUp(_ instance: Instance) {
         perform("Closing apps in the background and clearing caches", on: instance, failure: "Could not free anything up") {
             let freed = try Actions.freeUp(instance)
             return tr("Freed \(freed.memoryMB) MB of memory and \(freed.diskMB) MB of storage")
+        }
+    }
+
+    func useHome(on instance: Instance) {
+        perform("Setting the home screen", on: instance, failure: "Could not set the home screen") {
+            try GuestHome.use(on: instance)
+            return tr("Home screen set")
+        }
+    }
+
+    /// The app is still there, and opening it switches it on again.
+    func switchOff(_ app: GuestApp, on instance: Instance) {
+        perform("Switching off \(app.name)", on: instance, failure: "Could not switch off \(app.name)") {
+            try GuestHome.setOn(false, app.package, on: instance)
+            return tr("\(app.name) is off")
         }
     }
 
@@ -574,11 +592,12 @@ final class AppModel: ObservableObject {
     }
 
     /// Short work that needs no progress, only a word if it fails.
-    private func run(_ failure: String.LocalizationValue, _ work: @escaping @Sendable () throws -> Void) {
+    private func run(_ failure: String.LocalizationValue, _ work: @escaping @Sendable () throws -> Void, then done: @escaping () -> Void = {}) {
         Task {
-            do { try await offMain(work) } catch {
-                problem = Problem(failure, error)
-            }
+            do {
+                try await offMain(work)
+                done()
+            } catch { problem = Problem(failure, error) }
         }
     }
 

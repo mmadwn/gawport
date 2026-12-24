@@ -40,8 +40,9 @@ alone. If you already have an SDK, it uses what is there.
 - **Devices:** several phones and tablets side by side, each with its own apps,
   storage, screen, cores, memory and refresh rate. Duplicate them, back them up to
   a file, save named snapshots. Deleted ones go to the Trash. A stopped device keeps
-  its last picture. A new device comes with Gawport's wallpaper; older ones keep theirs
-  until you choose Use Gawport's Wallpaper in the device's menu.
+  its last picture. A new device comes with Gawport's home screen and wallpaper, and with
+  Android's own apps that few people need switched off; Came with Android switches them on again. Older
+  devices keep what they have until you choose Use Gawport's Home Screen in the device's menu.
 - **Apps:** the apps of a device with their real names and icons: yours first, then the
   few of Android's own that you need, and the rest behind one row. A click opens one in
   the device's window, and starts the device first if it is off.

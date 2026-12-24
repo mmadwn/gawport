@@ -58,6 +58,7 @@
 "Save Snapshot…" = "Simpan Snapshot…";
 "Delete Snapshot" = "Hapus Snapshot";
 "Free Up Memory and Storage" = "Bebaskan Memori dan Penyimpanan";
+"Use Gawport's Home Screen" = "Pakai Layar Utama Gawport";
 "Use Gawport's Wallpaper" = "Pakai Wallpaper Gawport";
 "Hardware…" = "Hardware…";
 "Rename…" = "Ganti Nama…";
@@ -76,6 +77,8 @@
 "Close" = "Tutup";
 "Uninstall" = "Copot";
 "Uninstall…" = "Copot…";
+"Switch Off" = "Matikan";
+"Switches %@ on and opens it" = "Menyalakan %@ lalu membukanya";
 "Frame Rate" = "Frame Rate";
 "Match Display" = "Ikuti Layar";
 "Cancel" = "Batal";
@@ -108,6 +111,10 @@
 "Installed %@" = "%@ terpasang";
 "Uninstalling %@" = "Mencopot %@";
 "Uninstalled %@" = "%@ dicopot";
+"Setting the home screen" = "Memasang layar utama";
+"Home screen set" = "Layar utama terpasang";
+"Switching off %@" = "Mematikan %@";
+"%@ is off" = "%@ dimatikan";
 "Setting the wallpaper" = "Memasang wallpaper";
 "Wallpaper set" = "Wallpaper terpasang";
 "Copying %@" = "Menyalin %@";
@@ -403,6 +410,8 @@
 "Could not delete the snapshot" = "Snapshot tidak bisa dihapus";
 "Could not free anything up" = "Tidak ada yang bisa dibebaskan";
 "Could not set the frame rate" = "Frame rate tidak bisa diatur";
+"Could not set the home screen" = "Layar utama tidak bisa dipasang";
+"Could not switch off %@" = "%@ tidak bisa dimatikan";
 "Could not set the wallpaper" = "Wallpaper tidak bisa dipasang";
 "Could not empty the Trash" = "Tong Sampah tidak bisa dikosongkan";
 "Another device took its place. The files are still in the Trash." = "Tempatnya sudah dipakai gawai lain. Filenya masih di Tong Sampah.";
@@ -429,6 +438,9 @@
 "%@ is not running." = "%@ tidak sedang berjalan.";
 "Android only sets the frame rate of games, and %@ does not call itself one." = "Android hanya mengatur frame rate game, dan %@ tidak terdaftar sebagai game.";
 "Android did not accept the command." = "Android menolak perintah itu.";
+"Android did not take the home screen. The one it had is still there." = "Android tidak menerima layar utamanya. Yang lama masih ada.";
+"The home screen is set, but some of Android's own apps are still on. The log says which." = "Layar utama terpasang, tetapi beberapa aplikasi bawaan Android masih menyala. Lihat log untuk daftarnya.";
+"Other apps rely on %@, so it stays on." = "Aplikasi lain bergantung pada %@, jadi tetap menyala.";
 "Android did not take the picture. You can still choose one in Android's own settings." = "Android tidak menerima gambarnya. Anda tetap bisa memilih wallpaper di pengaturan Android.";
 "%@ has no app to open." = "%@ tidak punya aplikasi untuk dibuka.";
 "Android sent no picture." = "Android tidak mengirim gambar.";

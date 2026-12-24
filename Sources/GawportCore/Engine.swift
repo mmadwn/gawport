@@ -60,7 +60,7 @@ public enum Engine {
             cores: hardware.cores, memoryMB: hardware.memoryMB,
             width: hardware.width, height: hardware.height, dpi: hardware.dpi,
             systemImage: systemImage, device: "medium_phone",
-            createdAt: Date(), lastPid: 0, graphicsDriver: driver, hasWallpaper: false
+            createdAt: Date(), lastPid: 0, graphicsDriver: driver, hasWallpaper: false, hasHome: false
         )
         var config = ConfigFile(contents: """
         avd.ini.encoding=UTF-8
@@ -513,9 +513,10 @@ public enum Engine {
         runBootMonitor(instance, engine: engine)
         let now = LifecycleStore.shared.snapshot(instance.avdName)
         guard now.phase == .ready, now.engine == engine else { return }
-        let isNew = InstanceStore.shared.get(instance.id)?.hasWallpaper == false
+        let isNew = InstanceStore.shared.get(instance.id)?.isNew == true
         Wallpaper.giveOnce(to: instance.id)
-        // Android takes the picture, and draws it a moment later.
+        if InstanceStore.shared.get(instance.id)?.hasHome == true { GuestHome.keepCurrent(on: instance.id) } else { GuestHome.giveOnce(to: instance.id) }
+        // Android takes the picture, and draws it a moment later. The home screen reads its apps meanwhile.
         if isNew { Thread.sleep(forTimeInterval: 2) }
         LifecycleStore.shared.settled(instance.avdName, by: engine)
     }
@@ -549,7 +550,7 @@ public enum Engine {
                     LifecycleStore.shared.adbReady(avd, by: engine)
                 }
                 if state == .ready {
-                    prepareGuest(adb)
+                    prepareGuest(adb, hasHome: InstanceStore.shared.get(instance.id)?.hasHome == true)
                     LifecycleStore.shared.bootCompleted(avd, by: engine)
                     return
                 }
@@ -569,12 +570,13 @@ public enum Engine {
     /// Settings that keep a fresh Android from getting in the way of a player:
     /// the screen stays on, games go full screen without a lesson, and the
     /// keyboard does not open a stylus tutorial over the text field.
-    private static func prepareGuest(_ adb: Adb) {
+    private static func prepareGuest(_ adb: Adb, hasHome: Bool) {
         _ = try? adb.shell("""
         settings put global stay_on_while_plugged_in 7; \
         settings put secure immersive_mode_confirmations confirmed; \
         settings put secure stylus_handwriting_enabled 0
         """, timeout: Adb.probeTimeout)
+        if hasHome { _ = try? adb.shell(GuestHome.comeBack, timeout: Adb.probeTimeout) }
     }
 
     /// Why the engine died, in its own words: the last errors in its log, or

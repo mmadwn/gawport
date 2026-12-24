@@ -15,7 +15,7 @@ private extension Sandbox {
     static func withHelper() -> Sandbox {
         let box = Sandbox()
         box.addInstance(1, name: "One")
-        box.env = ["GAWPORT_GUEST_HELPER": box.file("guest-helper.dex").path]
+        box.env = ["GAWPORT_GUEST_HELPER": box.file("guest-helper.dex").path, "GAWPORT_GUEST_HOME": box.file("gawport-home.apk").path]
         return box
     }
 
@@ -155,6 +155,76 @@ func testWallpaperIsGivenOnce() {
     expect(used.ok && chosen.asked("use-wallpaper") == 1 && chosen.exists("wallpaper.png"), "until they ask for ours: \(used.combined)")
     chosen.ctl("stop", "New")
     expect(chosen.ctl("wallpaper", "New").combined.contains("not running"), "which takes a device that runs")
+}
+
+/// A new device comes with our home screen and few apps. What somebody changes afterwards stays.
+func testHomeIsGivenOnce() {
+    let box = Sandbox.withHelper(), list = "Library/Application Support/Gawport/instances.json"
+    box.ctl("create", "New")
+    box.file("all-packages", ["com.google.android.gm", "com.google.android.youtube", "com.android.camera2", "com.android.chrome"].map { "package:\($0)\n" }.joined())
+    func boot(_ name: String, until isDone: () -> Bool = { true }) {
+        let life = "Library/Application Support/Gawport/lifecycle/gawport_\(name == "New" ? 2 : 1).json"
+        box.ctl("boot", name, "--wait")
+        wait(20) { box.read(life).contains("settledAt") }
+        expect(isDone(), "\(name) is set up: \(box.read("Library/Logs/Gawport/gawport_2.log").suffix(400))")
+        box.ctl("stop", name)
+    }
+    func count(_ words: String) -> Int { box.read("adb-log").components(separatedBy: words).count - 1 }
+    func off() -> [String] { box.read("off-packages").split(separator: "\n").map(String.init).sorted() }
+    var installs: Int { count("install \(box.home.path)/gawport-home.apk") }
+
+    boot("One")
+    expect(installs == 0 && off().isEmpty, "a device from before there was one is left alone")
+
+    box.file("home-breaks")
+    boot("New")
+    expect(!box.exists("home-chosen") && box.read("Library/Logs/Gawport/gawport_2.log").contains("the home screen was not set: Failure [INSTALL_FAILED_USER_RESTRICTED]"), "the log says why it has none")
+    expect(off() == ["package:com.google.android.gm", "package:com.google.android.youtube"], "only what no other app needs is switched off: \(off())")
+    box.file("off-packages", "package:com.google.android.gm\n")
+    try? FileManager.default.removeItem(at: box.home.appendingPathComponent("home-breaks"))
+    boot("New") { box.exists("home-chosen") && box.read(list).contains("\"hasHome\" : true") }
+    expect(off() == ["package:com.google.android.gm"], "an app that somebody has switched on stays on: \(off())")
+
+    let before = installs
+    boot("New")
+    expect(installs == before, "a home screen that is there is not installed again")
+    box.file("gawport-home.apk", "newer")
+    boot("New") { box.exists("home-chosen") }
+    expect(installs == before + 1, "but a new Gawport brings its own along")
+    try? FileManager.default.removeItem(at: box.home.appendingPathComponent("home-chosen"))
+    box.file("gawport-home.apk", "newest")
+    boot("New")
+    expect(installs == before + 2 && !box.exists("home-chosen"), "whoever chose another home screen keeps it")
+    try? FileManager.default.removeItem(at: box.home.appendingPathComponent("home-copy"))
+    box.file("gawport-home.apk", "last")
+    boot("New")
+    expect(installs == before + 2 && !box.exists("home-copy"), "and whoever uninstalled ours does not get it back")
+}
+
+func testHomeForAnOlderDevice() {
+    let box = Sandbox.withHelper(), list = "Library/Application Support/Gawport/instances.json"
+    box.file("all-packages", "package:com.google.android.gm\npackage:com.android.camera2\n")
+    expect(box.ctl("home", "One").combined.contains("not running"), "it takes a device that runs")
+    box.ctl("boot", "One", "--wait")
+    let used = box.ctl("home", "One")
+    expect(used.ok && box.exists("home-chosen") && box.read(list).contains("\"hasHome\" : true"), "somebody asks for it: \(used.combined)")
+    expect(box.read("off-packages") == "package:com.google.android.gm\n" && box.asked("set-wallpaper") == 1 && box.asked("use-wallpaper") == 0, "with the short list, and our wallpaper only where nobody chose one")
+
+    let refused = box.ctl("app", "One", "com.android.camera2", "off")
+    expect(!refused.ok && refused.combined.contains("com.android.camera2") && !box.read("off-packages").contains("camera"), "an app that others need stays on: \(refused.combined)")
+    let opened = box.ctl("launch", "One", "com.google.android.gm")
+    expect(opened.ok && box.read("off-packages").isEmpty, "opening an app that is off switches it on: \(opened.combined)")
+    box.ctl("app", "One", "com.google.android.gm", "off")
+    expect(box.read("off-packages") == "package:com.google.android.gm\n", "and it can be switched off again")
+    box.ctl("launch", "One", "com.ex.missing")
+    expect(box.read("off-packages") == "package:com.google.android.gm\n", "an app that is not there changes nothing")
+
+    box.setApps(appList([("com.google.android.gm", "Gmail", "1-1", "gm")], kind: "system other off"), state: "off")
+    expect(box.ctl("apps", "One").out == "Gmail\tcom.google.android.gm\toff", "the list says which are off: \(box.ctl("apps", "One").out)")
+    box.file("home-breaks")
+    box.file("gawport-home.apk", "newer")
+    expect(box.ctl("home", "One").combined.contains("did not take the home screen"), "and people are told when Android refuses")
+    box.ctl("stop", "One")
 }
 
 /// `boot --wait` came back minutes after Android was ready when the helper hung.

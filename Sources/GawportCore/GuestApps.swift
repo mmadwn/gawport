@@ -11,6 +11,8 @@ public struct GuestApp: Codable, Equatable, Identifiable, Sendable {
     public let isSystem: Bool
     /// Calls itself a game. Android sets the frame rate of nothing else. Nil when the helper did not say.
     public var isGame: Bool?
+    /// Switched off: on the device, and doing nothing there until somebody switches it on. Nil when it is on.
+    public var isOff: Bool?
 
     public var id: String { package }
 }
@@ -66,7 +68,7 @@ public enum GuestApps {
             GuestHelper.note("the apps have no names and icons: \(error.localizedDescription)", in: instance.logFile)
             // Those that are still installed keep what was known about them.
             let installed = try Set(adb.packages()), known = (last?.apps ?? []).filter { installed.contains($0.package) }
-            let new = try adb.packages(isOwn: true).filter { package in !known.contains { $0.package == package } }
+            let new = try adb.packages("-3").filter { package in !known.contains { $0.package == package } }
             let apps = known + new.map { GuestApp(package: $0, name: $0, version: "", isSystem: false) }
             try? keep(Record(state: state, apps: apps, failedIn: engine), icons: nil, in: folder(instance))
             return apps
@@ -116,7 +118,8 @@ public enum GuestApps {
                         && version.range(of: "^[0-9-]+$", options: .regularExpression) != nil)
             let kinds = try text().split(separator: " ")
             found.append((GuestApp(package: package, name: name.isEmpty ? package : name, version: version,
-                                   isSystem: kinds.contains("system"), isGame: kinds.contains("game") ? true : kinds.contains("other") ? false : nil),
+                                   isSystem: kinds.contains("system"), isGame: kinds.contains("game") ? true : kinds.contains("other") ? false : nil,
+                                   isOff: kinds.contains("off") ? true : nil),
                           Data(try field())))
         }
         try require(!found.isEmpty)

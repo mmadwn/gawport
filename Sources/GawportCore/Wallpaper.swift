@@ -32,6 +32,13 @@ public enum Wallpaper {
         InstanceStore.shared.update(instance.id) { $0.hasWallpaper = true }
     }
 
+    /// Sets it along with our home screen, unless somebody has chosen a picture.
+    static func offer(to instance: Instance, _ adb: Adb) {
+        do { try send(to: instance, by: "set-wallpaper", adb) } catch {
+            GuestHelper.note("the wallpaper was not set: \(error.localizedDescription)", in: instance.logFile)
+        }
+    }
+
     private static func send(to instance: Instance, by job: String, _ adb: Adb) throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("gawport-wallpaper-\(UUID().uuidString).png")
         defer { try? FileManager.default.removeItem(at: file) }

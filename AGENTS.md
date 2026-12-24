@@ -38,6 +38,7 @@ swift run GawportGallery <folder> [scene …]  # every screen as PNG: light, dar
 swift scripts/make-icon.swift  # draws the app icon and the site's copies
 ./scripts/check.sh          # the merge gate; CI runs the same script
 ./scripts/make-guest-helper.sh   # after a change to Helper.java: needs the Android SDK, commit the result
+./scripts/make-gawport-home.sh   # after a change in tools/gawport-home: the same
 ./scripts/make-dmg.sh       # gate, then the disk image; releases stay drafts until the owner says so
 python3 -m http.server -d site 8080   # the download page; a push to main that touches site/ publishes it
 swift build -c release --product GawportApp
@@ -91,8 +92,15 @@ moment. What a player shows still has to be seen in the running app.
   does needs a fallback and a line in the instance's log, and must not hold up a boot. Without the
   app bundle, `GAWPORT_GUEST_HELPER=Resources/guest-helper.dex` says where it is. The gate compares
   `Helper.java` with the hash that `make-guest-helper.sh` left next to the built file.
-- **Our wallpaper only goes on a new device by itself:** `Engine.create` sets `hasWallpaper` to false, and
-  only false is acted on. On all others somebody has to ask for it.
+- **Our wallpaper, our home screen and the short list of apps only go on a new device by themselves:**
+  `Engine.create` sets `hasWallpaper` and `hasHome` to false, and only false is acted on. On all others somebody
+  has to ask for them. Until they are there (`settledAt`, or a minute) no window and no picture shows the device.
+- **`GuestHome.unneeded` holds only apps that no other app relies on.** Before one is added, look who answers
+  its intents without it (`cmd package query-activities`). Google's launcher is never one: it shows the recent apps.
+- **Gawport Home keeps nothing.** Each build has a new signature, so Gawport replaces it by uninstalling it, when
+  its SHA-256 differs from the bundled one. Without `directBootAware` on its activity, Android starts with
+  Google's home screen for some seconds. It draws the time on the light of `Wallpaper.swift`, so `LIGHT` and the
+  lengths in `Desk.java` follow that file, and `HomeScreen.swift` follows `Desk.java`.
 - **Nothing that loses a state happens on one click.** Force Stop, and a new start of a device whose engine
   still runs, go through `Confirmation`.
 - **One accent.** What macOS would colour with the system's accent takes `Color.action`, and the sidebar draws
@@ -112,5 +120,6 @@ names and icons of each instance's apps, `pictures/` with its last screen), logs
 |---|---|
 | `docs/PERFORMANCE.md` | stream/GPU ceiling measurements, offscreen harness, tuning knobs |
 | `tools/guest-helper/` | our program for the guest: sets the wallpaper, reads names and icons of apps |
+| `tools/gawport-home/` | the home screen of a device, an Android app |
 | `tools/engine-fork/` | the retired fork: patches and build scripts, not needed to use Gawport |
 | `tools/gpu-offbench/` | offscreen GPU benchmark used for the ceiling numbers |

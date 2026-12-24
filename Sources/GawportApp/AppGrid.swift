@@ -3,7 +3,7 @@ import GawportCore
 import SwiftUI
 
 /// The apps of a device: the ones that somebody installed, then the few of Android's own that people need.
-/// The rest of what came with Android is behind one row.
+/// The rest of what came with Android is behind one row, with the apps that are switched off at its end.
 struct AppGrid: View {
     @EnvironmentObject private var model: AppModel
     let instance: Instance
@@ -31,10 +31,11 @@ struct AppGrid: View {
     static func groups(_ apps: [GuestApp], matching filter: String) -> Groups {
         let words = filter.trimmingCharacters(in: .whitespaces), system = apps.filter(\.isSystem)
         let needed = needed.compactMap { packages in packages.lazy.compactMap { package in system.first { $0.package == package } }.first }
+        let rest = system.filter { !needed.contains($0) }
         func found(_ apps: [GuestApp]) -> [GuestApp] {
             words.isEmpty ? apps : apps.filter { $0.name.localizedStandardContains(words) || $0.package.localizedStandardContains(words) }
         }
-        return Groups(own: found(apps.filter { !$0.isSystem }), needed: found(needed), rest: found(system.filter { !needed.contains($0) }))
+        return Groups(own: found(apps.filter { !$0.isSystem }), needed: found(needed), rest: found(rest.filter { $0.isOff != true } + rest.filter { $0.isOff == true }))
     }
 
     var body: some View {
@@ -119,12 +120,14 @@ struct AppGrid: View {
     }
 
     private func tile(_ app: GuestApp) -> some View {
-        Button { model.open(app, on: instance) } label: {
+        let isOff = app.isOff == true
+        return Button { model.open(app, on: instance) } label: {
             VStack(spacing: 6) {
-                AppIcon(app: app, instance: instance).frame(width: Self.icon, height: Self.icon).opacity(isReady ? 1 : 0.85)
+                AppIcon(app: app, instance: instance).frame(width: Self.icon, height: Self.icon)
+                    .saturation(isOff ? 0 : 1).opacity(isOff ? 0.45 : isReady ? 1 : 0.85)
                 // A package has no spaces to break at, so it may break after each dot.
                 Text(verbatim: app.name == app.package ? app.name.replacingOccurrences(of: ".", with: ".\u{200B}") : app.name)
-                    .font(.callout).foregroundStyle(isReady ? Color.primary : .quiet)
+                    .font(.callout).foregroundStyle(isReady && !isOff ? Color.primary : .quiet)
                     .lineLimit(2).multilineTextAlignment(.center).frame(maxWidth: .infinity)
             }
             .padding(.vertical, 8).padding(.horizontal, 2)
@@ -132,20 +135,21 @@ struct AppGrid: View {
         .buttonStyle(TileStyle(isSelected: isFocused && selected == app.id))
         .focusable(false)
         .contextMenu { menu(for: app) }
-        .help(isReady ? app.name : tr("Starts \(instance.name) and opens \(app.name)"))
+        .help(isReady ? isOff ? tr("Switches \(app.name) on and opens it") : app.name : tr("Starts \(instance.name) and opens \(app.name)"))
         .accessibilityLabel(app.name)
-        .accessibilityHint(isReady ? "" : tr("The device starts first, then the app opens"))
+        .accessibilityHint(isReady ? isOff ? tr("Switches \(app.name) on and opens it") : "" : tr("The device starts first, then the app opens"))
         .accessibilityAddTraits(isFocused && selected == app.id ? .isSelected : [])
         .id(app.id)
     }
 
-    enum Action { case open, close, frameRate, copyPackage, uninstall }
+    enum Action { case open, close, frameRate, copyPackage, switchOff, uninstall }
 
     /// What can be done with an app. Android refuses a frame rate for anything that is not a game.
     /// It is offered when nobody knows, which is without the helper or with one that does not say.
     static func actions(for app: GuestApp, isReady: Bool) -> [Action] {
-        guard isReady else { return [.open, .copyPackage] }
-        return [.open, .close] + (app.isGame == false ? [] : [.frameRate]) + [.copyPackage] + (app.isSystem ? [] : [.uninstall])
+        guard isReady, app.isOff != true else { return [.open, .copyPackage] }
+        return [.open, .close] + (app.isGame == false ? [] : [.frameRate]) + [.copyPackage]
+            + (!app.isSystem ? [.uninstall] : GuestHome.unneeded.contains(app.package) ? [.switchOff] : [])
     }
 
     private func menu(for app: GuestApp) -> some View {
@@ -165,6 +169,9 @@ struct AppGrid: View {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(app.package, forType: .string)
                 }
+            case .switchOff:
+                Divider()
+                Button("Switch Off") { model.switchOff(app, on: instance) }
             case .uninstall:
                 Divider()
                 Button("Uninstall…", role: .destructive) { model.confirmation = .uninstall(instance, app) }

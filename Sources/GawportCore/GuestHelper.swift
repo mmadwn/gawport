@@ -4,12 +4,14 @@ import Foundation
 /// no adb command can do. It relies on calls that Android hides and may take
 /// away, so every use needs an answer to its failure.
 enum GuestHelper {
-    /// In the app bundle it is next to the folder of the programs.
     /// `GAWPORT_GUEST_HELPER` names the one to use without a bundle.
-    static var program: URL? {
-        let file = ProcessInfo.processInfo.environment["GAWPORT_GUEST_HELPER"].map { URL(fileURLWithPath: $0) }
+    static var program: URL? { bundled("guest-helper.dex", or: "GAWPORT_GUEST_HELPER") }
+
+    /// Something of ours for the guest. In the app bundle it is next to the folder of the programs.
+    static func bundled(_ name: String, or variable: String) -> URL? {
+        let file = ProcessInfo.processInfo.environment[variable].map { URL(fileURLWithPath: $0) }
             ?? Bundle.main.executableURL?.resolvingSymlinksInPath().deletingLastPathComponent()
-                .deletingLastPathComponent().appendingPathComponent("Resources/guest-helper.dex")
+                .deletingLastPathComponent().appendingPathComponent("Resources/\(name)")
         return file.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
     }
 

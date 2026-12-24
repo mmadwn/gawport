@@ -22,9 +22,19 @@ public enum Actions {
     }
 
     public static func launch(_ instance: Instance, packageID: String) throws {
-        let result = try adb(for: instance).launch(package: packageID)
+        let adb = try adb(for: instance)
         // Before Android 12, `am` ends well whatever happens.
-        guard result.ok, !result.combined.contains("Error:") else { throw GawportError.failed(tr("\(packageID) has no app to open.")) }
+        func opens() throws -> Bool {
+            let result = try adb.launch(package: packageID)
+            return result.ok && !result.combined.contains("Error:")
+        }
+        // Whoever opens an app that is off wants it on.
+        func switchesOn() throws -> Bool {
+            guard try adb.packages("-d").contains(packageID) else { return false }
+            try GuestHome.setOn(true, packageID, on: instance)
+            return true
+        }
+        guard try opens() || switchesOn() && opens() else { throw GawportError.failed(tr("\(packageID) has no app to open.")) }
     }
 
     public static func screenshotPNG(_ instance: Instance) throws -> Data {

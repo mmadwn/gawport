@@ -13,9 +13,10 @@ func testAndroidNames() {
     expect(ResolutionPreset.all.allSatisfy { $0.title != $0.label && !$0.title.contains("720x") }, "every screen has a name for people")
 }
 
-private func app(_ name: String, _ package: String, isSystem: Bool = false, isGame: Bool? = false) -> GuestApp {
+private func app(_ name: String, _ package: String, isSystem: Bool = false, isGame: Bool? = false, isOff: Bool? = nil) -> GuestApp {
     var fields: [String: Any] = ["package": package, "name": name, "version": "1", "isSystem": isSystem]
     fields["isGame"] = isGame
+    fields["isOff"] = isOff
     return try! JSONDecoder().decode(GuestApp.self, from: JSONSerialization.data(withJSONObject: fields))
 }
 
@@ -33,6 +34,8 @@ func testAppGroups() {
     expect(names(plain.needed) == ["com.android.documentsui", "com.android.settings"] && names(plain.rest) == ["com.android.gallery3d"], "an image without the Play Store has fewer: \(names(plain.needed))")
     let two = AppGrid.groups(system("com.google.android.apps.nbu.files", "com.google.android.documentsui"), matching: "")
     expect(names(two.needed) == ["com.google.android.documentsui"] && names(two.rest) == ["com.google.android.apps.nbu.files"], "of two for files, one is enough: \(names(two.needed))")
+    let quiet = AppGrid.groups([app("Gmail", "com.google.android.gm", isSystem: true, isOff: true), app("Kamera", "com.android.camera2", isSystem: true)], matching: "")
+    expect(quiet.rest.map(\.name) == ["Kamera", "Gmail"], "the ones that are switched off are at the end")
     let own = AppGrid.groups([app("Chrome", "com.android.chrome")], matching: "")
     expect(own.needed.isEmpty && names(own.own) == ["com.android.chrome"], "a browser that somebody installed is theirs")
 }
@@ -57,6 +60,9 @@ func testAppActions() {
     let unknown = app("Unknown", "com.ex.unknown", isGame: nil)
     expect(AppGrid.actions(for: unknown, isReady: true).contains(.frameRate), "but it is offered for all while nobody knows which are games")
     expect(!AppGrid.actions(for: clock, isReady: true).contains(.uninstall), "what came with Android cannot be uninstalled")
+    let mail = "com.google.android.gm"
+    expect(AppGrid.actions(for: app("Gmail", mail, isSystem: true), isReady: true).last == .switchOff && !AppGrid.actions(for: clock, isReady: true).contains(.switchOff), "but switched off, unless other apps rely on it")
+    expect(AppGrid.actions(for: app("Gmail", mail, isSystem: true, isOff: true), isReady: true) == [.open, .copyPackage], "one that is off can be opened, which switches it on")
     expect(AppGrid.actions(for: game, isReady: false) == [.open, .copyPackage], "a stopped device can only be opened with it")
 }
 

@@ -17,7 +17,7 @@ public struct BootMilestones: Codable, Equatable, Sendable {
     public var adbReadyAt: Date?
     public var bootCompletedAt: Date?
     public var firstFrameAt: Date?
-    /// A new device has its wallpaper, or will not get it.
+    /// A new device has its wallpaper and its home screen, or will not get them.
     public var settledAt: Date?
 
     public init(spawnedAt: Date? = nil, grpcReadyAt: Date? = nil, adbReadyAt: Date? = nil,
