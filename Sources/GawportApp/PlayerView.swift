@@ -10,6 +10,12 @@ final class PlayerView: NSView {
     /// Keeps the bar in sight in full screen too: there is no picture yet, or the bar is needed.
     var keepsBar = true { didSet { if keepsBar != oldValue { pointerMoved(to: nil) } } }
 
+    /// Whether the device takes files now, and what becomes of those that are dropped here.
+    var takesFiles: () -> Bool = { false }
+    var onFiles: ([URL]) -> Void = { _ in }
+    /// Says over the picture what letting go of a file does.
+    let dropHint = PassiveHost(rootView: DropHint())
+
     private var hiding: DispatchWorkItem?
     private var note: NSView?
     /// How close to the lower edge the pointer has to come.
@@ -18,7 +24,12 @@ final class PlayerView: NSView {
     init(surface: PlayerSurface, chrome: PlayerChrome) {
         (self.surface, self.chrome) = (surface, chrome)
         super.init(frame: .zero)
-        ([surface] + edges + [chrome]).forEach(addSubview)
+        ([surface] + edges + [chrome, dropHint]).forEach(addSubview)
+        dropHint.sizingOptions = []
+        dropHint.isHidden = true
+        // It lies on a picture, where the deep teal of light mode is lost.
+        dropHint.appearance = NSAppearance(named: .darkAqua)
+        registerForDraggedTypes([.fileURL])
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -34,6 +45,7 @@ final class PlayerView: NSView {
         var picture = PlayerLayout(shape: CGSize(width: shape.width, height: shape.height)).picture(in: bounds.size)
         picture.height = isFullscreen ? bounds.height : (picture.height * scale).rounded() / scale
         surface.frame = CGRect(x: 0, y: bounds.height - picture.height, width: bounds.width, height: picture.height)
+        dropHint.frame = surface.frame
         for (edge, y) in zip(edges, [surface.frame.maxY - 1, surface.frame.minY]) {
             edge.frame = CGRect(x: 0, y: y, width: bounds.width, height: 1)
             edge.isHidden = isFullscreen
@@ -97,11 +109,39 @@ final class PlayerView: NSView {
         }
     }
 
+    // MARK: Files
+
+    private func files(of drag: NSDraggingInfo) -> [URL] {
+        drag.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
+
+    /// Asked again while the pointer rests here: the device may become ready under it.
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        let isWelcome = takesFiles() && !files(of: sender).isEmpty
+        dropHint.isHidden = !isWelcome
+        return isWelcome ? .copy : []
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) { dropHint.isHidden = true }
+    override func draggingEnded(_ sender: NSDraggingInfo) { dropHint.isHidden = true }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        dropHint.isHidden = true
+        let files = files(of: sender)
+        guard takesFiles(), !files.isEmpty else { return false }
+        onFiles(files)
+        return true
+    }
+
     // MARK: Notes
 
-    /// Says something for a few seconds, just above the bar.
-    func say(_ text: String) {
+    /// Says something just above the bar, for a few seconds or until there is more to say.
+    /// Without words it only takes back what it said.
+    func say(_ text: String?, untilNext: Bool = false) {
         note?.removeFromSuperview()
+        guard let text else { return }
         let label = NSTextField(wrappingLabelWithString: text), cap = NSBox()
         label.isSelectable = false
         label.textColor = .white
@@ -129,6 +169,7 @@ final class PlayerView: NSView {
         note = cap
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
                              userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+        guard !untilNext else { return }
         // Long enough to read it.
         DispatchQueue.main.asyncAfter(deadline: .now() + max(2.5, Double(text.count) / 15)) { [weak cap] in cap?.removeFromSuperview() }
     }

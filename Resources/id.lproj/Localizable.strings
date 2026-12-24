@@ -120,6 +120,7 @@
 "Copying %@" = "Menyalin %@";
 "Copied %@ to Downloads" = "%@ disalin ke Download";
 "%lld files" = "%lld file";
+"%lld apps" = "%lld aplikasi";
 "Duplicating" = "Menduplikatkan";
 "%@ copy" = "%@ salinan";
 "Created %@" = "%@ dibuat";
@@ -401,6 +402,7 @@
 "Could not restore %@" = "%@ tidak bisa dipulihkan";
 "Could not duplicate %@" = "%@ tidak bisa diduplikatkan";
 "Could not back up %@" = "%@ tidak bisa dicadangkan";
+"Not every app was installed" = "Tidak semua aplikasi terpasang";
 "Could not install %@" = "%@ tidak bisa dipasang";
 "Could not uninstall %@" = "%@ tidak bisa dicopot";
 "Could not open %@" = "%@ tidak bisa dibuka";

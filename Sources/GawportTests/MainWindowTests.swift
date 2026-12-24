@@ -444,6 +444,88 @@ func testAppOnAStoppedDevice() async {
     await desk.leave(model)
 }
 
+/// Files over a window, the way Finder brings them there.
+@MainActor
+private final class Drag: NSObject, NSDraggingInfo {
+    let draggingPasteboard = NSPasteboard.withUniqueName()
+    let draggingDestinationWindow: NSWindow? = nil, draggingSource: Any? = nil, draggedImage: NSImage? = nil
+    let draggingSourceOperationMask: NSDragOperation = [.copy, .link, .generic], draggingSequenceNumber = 1
+    let draggingLocation = NSPoint.zero, draggedImageLocation = NSPoint.zero, springLoadingHighlight = NSSpringLoadingHighlight.none
+    var draggingFormation = NSDraggingFormation.default, animatesToDestination = false, numberOfValidItemsForDrop = 1
+
+    init(_ things: [NSPasteboardWriting]) {
+        super.init()
+        draggingPasteboard.writeObjects(things)
+    }
+
+    func slideDraggedImage(to screenPoint: NSPoint) {}
+    func resetSpringLoading() {}
+    func enumerateDraggingItems(options: NSDraggingItemEnumerationOptions, for view: NSView?, classes: [AnyClass],
+                                searchOptions: [NSPasteboard.ReadingOptionKey: Any], using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
+}
+
+/// Only the first of several apps was installed, and what came along with an app was left out.
+@MainActor
+func testSeveralFilesAtOnce() async {
+    let desk = Desk()
+    desk.box.addInstance(1, name: "One")
+    let model = desk.open(), files = ["one.apk", "bad.apk", "two.apk", "notes.txt"].map { desk.box.file($0) }
+    guard let device = model.instances.first else { return expect(false, "the device is listed") }
+    model.start(device)
+    _ = await desk.wait { model.state(of: device).isReady && !model.isBusy(device) }
+    model.take(files, on: device)
+    let isDone = await desk.wait { desk.adbLog.contains("push \(files[3].path) /sdcard/Download/") && !model.isBusy(device) }
+    expect(isDone && files[0...2].allSatisfy { desk.adbLog.contains("install -r \($0.path)") }, "every app is installed, and the rest goes to Downloads: \(desk.adbLog.suffix(500))")
+    expect(model.problem?.message.contains("bad.apk") == true && model.problem?.message.contains("one.apk") == false, "it is told which one Android refused: \(model.problem?.message ?? "nil")")
+    await desk.leave(model)
+}
+
+/// The home screen says that a file can be dragged into the window, and the window took none.
+@MainActor
+func testFilesDroppedOnTheDevicesWindow() async {
+    let desk = Desk()
+    desk.box.addInstance(1, name: "One")
+    let booting = desk.box.file("booting"), model = desk.open(), files = ["one.apk", "two.apk", "notes.txt"].map { desk.box.file($0) }
+    guard let device = model.instances.first else { return expect(false, "the device is listed") }
+    model.start(device)
+    model.openPlayer(device)
+    guard let player = model.players[device.id], let window = player.window else { return expect(false, "its window opens") }
+    let view = player.view, apps = Drag(files.map { $0 as NSURL }), words = Drag(["words" as NSString])
+    defer { for drag in [apps, words] { drag.draggingPasteboard.releaseGlobally() } }
+    var touches = 0, told: [String] = []
+    model.tell = { problem, _ in told.append("\(problem.title): \(problem.message)") }
+    /// What is said above the bar.
+    var note: String? { view.subviews.compactMap { ($0 as? NSBox)?.contentView?.subviews.first as? NSTextField ?? $0.subviews.compactMap { $0 as? NSTextField }.first }.first?.stringValue }
+    view.surface.input.onTouch = { _, _, _, _ in touches += 1 }
+    var isLit: Bool { view.subviews.contains { $0 is PassiveHost<DropHint> && !$0.isHidden && $0.frame == view.surface.frame } }
+    _ = await desk.wait { model.port(of: device) == .filling(0.6) }
+    expect(view.draggingEntered(apps) == [] && !isLit, "a device that is starting takes no file, and does not look as if it did")
+
+    try? FileManager.default.removeItem(at: booting)
+    _ = await desk.wait { model.state(of: device).isReady && !model.isBusy(device) }
+    let hadKeys = window.firstResponder
+    expect(view.registeredDraggedTypes.contains(.fileURL) && view.draggingUpdated(apps) == .copy && isLit, "once it is ready, it lights up under a file")
+    view.draggingExited(apps)
+    expect(!isLit, "and goes dark when the file leaves")
+    expect(view.draggingEntered(words) == [] && !isLit, "only files count")
+
+    player.windowWillEnterFullScreen(Notification(name: NSWindow.willEnterFullScreenNotification))
+    expect(view.draggingEntered(apps) == .copy && isLit, "the same in full screen")
+    expect(view.performDragOperation(apps) && !isLit, "the drop is taken")
+    expect(view.draggingEntered(apps) == [] && note == "Installing 2 apps", "one at a time, and it says what it is doing: \(note ?? "nil")")
+    let isDone = await desk.wait { desk.adbLog.contains("push \(files[2].path) /sdcard/Download/") && !model.isBusy(device) }
+    expect(isDone && files[0...1].allSatisfy { desk.adbLog.contains("install -r \($0.path)") }, "all of them arrive, as from the main window: \(desk.adbLog.suffix(400))")
+    expect(note == "Copied notes.txt to Downloads" && told.isEmpty, "and it says so where they were dropped: \(note ?? "nil") \(told)")
+    expect(touches == 0 && window.firstResponder === hadKeys, "the game under it felt nothing, and keeps the keys: \(touches)")
+
+    let bad = Drag([desk.box.file("bad.apk") as NSURL])
+    defer { bad.draggingPasteboard.releaseGlobally() }
+    expect(view.performDragOperation(bad), "the next one is taken")
+    _ = await desk.wait { !told.isEmpty }
+    expect(told.first?.hasPrefix("Could not install bad.apk: ") == true && note == nil && model.problem == nil, "a refusal is told once, and there: \(told) \(note ?? "nil")")
+    await desk.leave(model)
+}
+
 /// A stopped phone was a black box.
 @MainActor
 func testLastPicture() async {

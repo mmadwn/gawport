@@ -69,10 +69,10 @@ struct InstanceDetail: View {
             if isDropTarget { DropHint() }
         }
         .dropDestination(for: URL.self) { files, _ in
-            guard isReady, operation == nil, !files.isEmpty else { return false }
+            guard model.takesFiles(instance), !files.isEmpty else { return false }
             model.take(files, on: instance)
             return true
-        } isTargeted: { isDropTarget = $0 && isReady }
+        } isTargeted: { isDropTarget = $0 && model.takesFiles(instance) }
         .toolbar {
             if #available(macOS 26, *) { ToolbarSpacer(.flexible) } else { ToolbarItem { Spacer() } }
             ToolbarItemGroup {
@@ -233,7 +233,7 @@ struct DeviceTitle: View {
 struct DropHint: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        Text("Drop to install").font(.screenTitle).foregroundStyle(.white).padding(.horizontal, 22).padding(.vertical, 12)
+        Text("Drop to install").font(.screenTitle).multilineTextAlignment(.center).foregroundStyle(.white).padding(.horizontal, 22).padding(.vertical, 12)
             .background(.black.opacity(0.75), in: Capsule())
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.action.opacity(0.12), in: shape)

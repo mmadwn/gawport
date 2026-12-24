@@ -345,13 +345,15 @@ final class AppModel: ObservableObject {
     // MARK: Operations
 
     /// Runs blocking work on an instance and shows its progress, then its
-    /// result or what went wrong.
+    /// result or what went wrong. `isInWindow`: also in the window of the device, where it began.
     private func perform(_ title: String.LocalizationValue, kind: Operation.Kind = .other, on instance: Instance, cancel: CancelFlag? = nil,
-                         failure: String.LocalizationValue, _ work: @escaping @Sendable () throws -> String?) {
+                         isInWindow: Bool = false, failure: String.LocalizationValue, _ work: @escaping @Sendable () throws -> String?,
+                         then next: @escaping () -> Void = {}) {
         guard operations[instance.id] == nil else { return }
         operations[instance.id] = Operation(title: tr(title), kind: kind, cancel: cancel)
         results[instance.id] = nil
         let id = instance.id
+        if isInWindow { players[id]?.view.say(tr(title), untilNext: true) }
         Task {
             let result: Result<String?, Error>
             do { result = .success(try await offMain(work)) } catch { result = .failure(error) }
@@ -368,14 +370,28 @@ final class AppModel: ObservableObject {
             // An app may have come or gone.
             if kind == .other { listed.remove(id) }
             switch result {
-            case .success(let text): if let text { show(text, for: id) }
+            case .success(let text):
+                if let text { show(text, for: id) }
+                if isInWindow { players[id]?.view.say(text) }
             case .failure(let error):
                 // The stage or the window of the device says it already, with the ways out.
                 let isTold = kind == .start && now?.1.phase == .failed && (id == selection || players[id] != nil)
-                if !isTold { problem = Problem(failure, error) }
+                if isInWindow, let player = players[id] {
+                    player.view.say(nil)
+                    tell(Problem(failure, error), player)
+                } else if !isTold { problem = Problem(failure, error) }
             }
             refresh()
+            next()
         }
+    }
+
+    /// Tells it where somebody is looking. Tests have no window for it to lie on.
+    var tell: (Problem, PlayerWindowController) -> Void = { problem, player in
+        guard let window = player.window else { return }
+        let alert = NSAlert()
+        (alert.messageText, alert.informativeText) = (problem.title, problem.message)
+        alert.beginSheetModal(for: window)
     }
 
     private func show(_ result: String, for id: String) {
@@ -523,13 +539,24 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func install(_ files: [URL], on instance: Instance) {
-        guard let file = files.first else { return }
-        perform("Installing \(file.lastPathComponent)", on: instance,
-                failure: "Could not install \(file.lastPathComponent)") {
-            try AppPackage.install(file, on: instance)
-            return tr("Installed \(file.lastPathComponent)")
+    /// One after the other. What Android refuses does not hold up the rest.
+    func install(_ files: [URL], on instance: Instance, isInWindow: Bool = false, then next: @escaping () -> Void = {}) {
+        guard let file = files.first else { return next() }
+        guard files.count > 1 else {
+            return perform("Installing \(file.lastPathComponent)", on: instance, isInWindow: isInWindow, failure: "Could not install \(file.lastPathComponent)") {
+                try AppPackage.install(file, on: instance)
+                return tr("Installed \(file.lastPathComponent)")
+            } then: { next() }
         }
+        let apps = tr("\(files.count) apps")
+        perform("Installing \(apps)", on: instance, isInWindow: isInWindow, failure: "Not every app was installed") {
+            let refused = files.compactMap { file in
+                do { try AppPackage.install(file, on: instance) } catch { return "\(file.lastPathComponent): \(error.localizedDescription)" }
+                return nil
+            }
+            guard refused.isEmpty else { throw GawportError.failed(refused.joined(separator: "\n")) }
+            return tr("Installed \(apps)")
+        } then: { next() }
     }
 
     func chooseAppToInstall(on instance: Instance) {
@@ -694,15 +721,19 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Apps are installed, anything else goes to the guest's Downloads.
-    func take(_ files: [URL], on instance: Instance) {
+    /// Not while it starts or stops, or while something is done to it already.
+    func takesFiles(_ instance: Instance) -> Bool { state(of: instance).isReady && !isBusy(instance) }
+
+    /// Apps are installed, then anything else goes to the guest's Downloads.
+    func take(_ files: [URL], on instance: Instance, isInWindow: Bool = false) {
         let apps = InstallableApp.filter(files), others = files.filter { !apps.contains($0) }
-        if !apps.isEmpty { install(apps, on: instance) }
-        guard !others.isEmpty else { return }
-        let what = others.count == 1 ? others[0].lastPathComponent : tr("\(others.count) files")
-        perform("Copying \(what)", on: instance, failure: "Could not copy \(what)") {
-            try Actions.send(others, to: instance)
-            return tr("Copied \(what) to Downloads")
+        install(apps, on: instance, isInWindow: isInWindow) { [weak self] in
+            guard !others.isEmpty else { return }
+            let what = others.count == 1 ? others[0].lastPathComponent : tr("\(others.count) files")
+            self?.perform("Copying \(what)", on: instance, isInWindow: isInWindow, failure: "Could not copy \(what)") {
+                try Actions.send(others, to: instance)
+                return tr("Copied \(what) to Downloads")
+            }
         }
     }
 
@@ -777,6 +808,8 @@ final class AppModel: ObservableObject {
                 self.matchPriorities()
             }
         }
+        player.view.takesFiles = { [weak self] in self?.takesFiles(instance) == true }
+        player.view.onFiles = { [weak self] in self?.take($0, on: instance, isInWindow: true) }
         player.lastSeen = { [weak self] in self?.live[instance.id]?.picture?.image }
         player.onRecording = { [weak self] in self?.objectWillChange.send() }
         player.otherPlayers = { [weak self, weak player] in self?.players.values.filter { $0 !== player } ?? [] }
