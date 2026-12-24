@@ -50,7 +50,7 @@ public enum SharedFolder {
         let last = (try? JSONDecoder().decode(Listing.self, from: Data(contentsOf: record))) ?? [:]
         // An empty answer would read as "everything was deleted".
         let made = try adb.run(["shell", "mkdir -p '\(guest)' && echo ready"], timeout: Adb.probeTimeout)
-        guard made.ok, made.out == "ready" else { throw GawportError.failed(tr("The guest's storage is not ready.")) }
+        guard made.ok, made.out == "ready" else { throw GawportError.failed(tr("The storage of the device is not ready yet. Try again in a moment.")) }
         if !last.isEmpty, !FileManager.default.fileExists(atPath: folder.path) {
             throw GawportError.failed(tr("“\(folder.path)” is gone. Put it back, or switch the shared folder off and on."))
         }
@@ -110,7 +110,7 @@ public enum SharedFolder {
     private static func list(_ adb: Adb) throws -> Listing {
         let result = try adb.run(["shell", "cd '\(guest)' && find . -type f ! -path '*/.*' -exec stat -c '%Y %s %n' {} + && echo end"],
                                  timeout: 60)
-        guard result.ok, result.out.hasSuffix("end") else { throw GawportError.failed(tr("Could not list the guest's folder: \(result.combined)")) }
+        guard result.ok, result.out.hasSuffix("end") else { throw GawportError.failed(tr("Could not read the shared folder on the device: \(result.combined)")) }
         return parse(result.out)
     }
 

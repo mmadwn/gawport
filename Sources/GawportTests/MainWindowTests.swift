@@ -109,6 +109,92 @@ func testEveryRowCanBeReached() {
     expect(without != nil && with ?? 0 >= 50, "the last row ends above the note: \(String(describing: with)), without one \(String(describing: without))")
 }
 
+// MARK: VoiceOver
+
+/// What VoiceOver finds in a view, as "role: label, value". SwiftUI answers to the messages, but not to
+/// the protocol that belongs to them.
+@MainActor
+private func spoken(_ view: some View, _ size: CGSize = CGSize(width: 760, height: 480), then: (NSWindow) -> Void = { _ in }) -> [String] {
+    NSApplication.shared.setActivationPolicy(.prohibited)
+    // What VoiceOver does first. Without it SwiftUI does not describe its views.
+    NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+    let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+    window.isReleasedWhenClosed = false
+    window.setContentSize(size)
+    window.layoutIfNeeded()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+    then(window)
+    defer { window.close() }
+    func ask(_ element: NSObject, _ what: String) -> Any? {
+        let selector = NSSelectorFromString("accessibility" + what)
+        return element.responds(to: selector) ? element.perform(selector)?.takeUnretainedValue() : nil
+    }
+    var found: [String] = []
+    func walk(_ element: NSObject) {
+        let words = ["Label", "Title", "Value", "ValueDescription"].compactMap { ask(element, $0) as? String }.filter { !$0.isEmpty }
+        if !words.isEmpty { found.append("\((ask(element, "Role") as? String ?? "").replacingOccurrences(of: "AX", with: "")): " + words.joined(separator: ", ")) }
+        (ask(element, "Children") as? [NSObject])?.forEach(walk)
+        // A list makes its rows when they are looked at.
+        if let list = element as? NSTableView { (0..<list.numberOfRows).compactMap { list.view(atColumn: 0, row: $0, makeIfNecessary: true) }.forEach(walk) }
+    }
+    // With the toolbar.
+    walk(window.contentView!.superview!)
+    return found
+}
+
+@MainActor
+func testVoiceOverOnThePort() {
+    for (state, words) in [(PortState.stopped, "Stopped"), (.filling(0.6), "In progress, 60%"), (.running, "Running"), (.failed, "Failed")] {
+        let found = spoken(Port(state: state).padding(), CGSize(width: 200, height: 60))
+        expect(found.count == 1 && found[0].hasSuffix(": " + words), "a port says “\(words)”: \(found)")
+    }
+}
+
+@MainActor
+func testVoiceOverOnTheStage() {
+    let milestones = BootMilestones(spawnedAt: Date(), grpcReadyAt: Date(), adbReadyAt: Date())
+    func live(_ phase: InstancePhase, _ failure: LaunchFailure? = nil) -> AppModel.Live {
+        .init(isRunning: failure == nil, life: LifecycleSnapshot(avd: "", phase: phase, milestones: milestones, failure: failure))
+    }
+    for (state, stage, row) in [(live(.booting), "Button: Open Pixel, Starting, 60%", "Pixel, Starting"), (live(.ready), "Button: Open Pixel, Running", "Pixel, Running"),
+                                (live(.failed, LaunchFailure(kind: .engineExited, message: "")), "Button: Start Pixel, Did not start", "Pixel, Did not start")] {
+        let found = spoken(MainView().environmentObject(AppModel(showing: [device(1, "Pixel"), device(2, "Racing")], live: ["1": state])))
+        expect(found.contains(stage), "the device on the stage says “\(stage)”: \(found)")
+        expect(found.contains { $0.hasSuffix(": " + row) }, "and its row “\(row)”: \(found)")
+        expect(["New Device", "Details", "Actions"].allSatisfy { name in found.contains { $0.contains("Button: \(name)") } }, "every button in the toolbar has a name: \(found)")
+    }
+}
+
+@MainActor
+func testVoiceOverOnTheApps() {
+    let grid = AppGrid(instance: device(1, "Pixel"), apps: [app("Balap", "com.ex.racing"), app("Clock", "com.android.clock", isSystem: true)], isReady: true, filter: .constant(""))
+    let found = spoken(grid.environmentObject(AppModel(showing: [])))
+    expect(found == ["Button: Balap", "Heading: Came with Android", "Button: Clock"], "apps have their names, and Android's own a heading: \(found)")
+}
+
+/// The picture of the first run is a progress bar while something is on its way.
+@MainActor
+func testVoiceOverOnTheFirstRun() {
+    let package = SdkPackage(id: "emulator", title: "", version: "1", bytes: 100, url: URL(fileURLWithPath: "/"), sha1: "", licenseID: "")
+    func found(_ phase: Setup.Phase, _ arrived: Int64 = 0) -> [String] {
+        let model = AppModel(showing: [], setup: Setup(showing: phase, packages: [package], arrived: arrived))
+        return spoken(MainView().environmentObject(model))
+    }
+    let before = found(.ready), during = found(.installing("emulator", .downloading(40)), 40)
+    expect(during.contains { $0.hasSuffix(": Download, 40%") }, "the port says how far the download is: \(during)")
+    expect(!before.contains { $0.contains("%") } && before.contains("Heading: Android on this Mac"), "and before that it is only a picture: \(before)")
+    expect(["Phone", "Landscape", "Tablet"].allSatisfy { during.contains("Button: " + $0) }, "the shapes of the first device have names: \(during)")
+}
+
+/// A cap at the edge of the picture was cut in half.
+@MainActor
+func testCapsStayInThePicture() {
+    let picture = CGSize(width: 300, height: 640), caps = CGSize(width: 82, height: 82)
+    func middle(_ x: Double, _ y: Double) -> CGPoint { CapSpot.middle(of: caps, for: .init(.button, keys: ["k"], x: x, y: y), in: picture) }
+    expect(middle(0.5, 0.25) == CGPoint(x: 150, y: 160), "caps lie where they touch")
+    expect(middle(0, 0.01) == CGPoint(x: 41, y: 41) && middle(1, 1) == CGPoint(x: 259, y: 599), "and at an edge as near as they fit")
+}
+
 // MARK: The real model with a stand-in engine
 
 /// Everything the app does with a device, in the home of the tests. The windows are made and never shown.

@@ -40,8 +40,9 @@ let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingL
 try files.createDirectory(at: program.deletingLastPathComponent(), withIntermediateDirectories: true)
 try files.copyItem(at: root.appendingPathComponent("Resources"), to: contents.appendingPathComponent("Resources"))
 try files.copyItem(at: Bundle.main.executableURL!, to: program)
+let version = try String(contentsOf: root.appendingPathComponent("VERSION"), encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
 let info: [String: Any] = ["CFBundleExecutable": "Gallery", "CFBundleIdentifier": "com.mmadwn.gawport.gallery",
-                           "CFBundleDevelopmentRegion": "en", "CFBundleLocalizations": languages]
+                           "CFBundleDevelopmentRegion": "en", "CFBundleLocalizations": languages, "CFBundleShortVersionString": version]
 try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0).write(to: contents.appendingPathComponent("Info.plist"))
 
 var children: [Process] = []

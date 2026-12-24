@@ -86,6 +86,8 @@ struct InstanceDetail: View {
                 Menu { InstanceActions(model: model, instance: instance) } label: {
                     Label("Actions", systemImage: "ellipsis.circle")
                 }
+                // Or VoiceOver reads the name of the symbol.
+                .accessibilityLabel("Actions")
                 .help("More actions")
             }
         }
@@ -104,7 +106,7 @@ struct InstanceDetail: View {
         .buttonStyle(StageButton(word: state.isRunning ? tr("Open") : tr("Start")))
         .disabled(!state.isRunning && operation != nil)
         .accessibilityLabel(state.isRunning ? tr("Open \(instance.name)") : tr("Start \(instance.name)"))
-        .accessibilityValue(model.word(for: instance))
+        .accessibilityValue([model.word(for: instance), port.percent].compactMap { $0 }.joined(separator: ", "))
     }
 
     // MARK: Name, state and actions
@@ -142,6 +144,8 @@ struct InstanceDetail: View {
             TimelineView(.periodic(from: .now, by: 1)) { Text(state.life.startLine(now: $0.date)).monospacedDigit() }
         } else if port == .failed {
             Text(model.word(for: instance)).foregroundStyle(.alarm)
+        } else if port == .running, state.life.lostState == true {
+            Text("Running · started fresh, because the last state was not saved")
         } else {
             Text(model.word(for: instance))
         }
@@ -212,7 +216,7 @@ struct DeviceTitle: View {
     let name: String
 
     var body: some View {
-        Text(name).font(.deviceName).lineLimit(2).truncationMode(.tail).fixedSize(horizontal: false, vertical: true)
+        Text(name).font(.deviceName).lineLimit(2).truncationMode(.middle).fixedSize(horizontal: false, vertical: true)
             .help(name).accessibilityAddTraits(.isHeader)
     }
 }
@@ -227,6 +231,7 @@ extension LifecycleSnapshot {
         // Before the engine is launched, the times are those of the last start.
         guard phase == .spawning || phase == .booting, let start = milestones.spawnedAt else { return tr("Starting") }
         let time = shortTime(now.timeIntervalSince(start))
+        if lostState == true { return tr("Starting fresh, because the last state was not saved · \(time)") }
         return usualStart.map { tr("Starting · \(time) · usually \(shortTime($0))") } ?? tr("Starting · \(time)")
     }
 }
@@ -312,7 +317,7 @@ struct DeviceDetails: View {
             if let last = life.starts?.last ?? life.milestones.seconds(from: life.milestones.spawnedAt, to: life.milestones.bootCompletedAt) {
                 row(tr("Last start took"), shortTime(last))
             }
-            row(tr("Engine"), EngineBinary.current?.label ?? tr("None found"))
+            row(tr("Android Emulator"), EngineBinary.current.map { $0.version ?? $0.label } ?? tr("None found"))
             row(tr("Serial number"), instance.serial)
         }
         .padding(20)

@@ -97,7 +97,7 @@ private struct Saved {
     func save() { box.file("\(snapshots)/default_boot/ram.bin") }
     var hasState: Bool { box.exists("\(snapshots)/default_boot/ram.bin") }
     var hasNamed: Bool { box.exists("\(snapshots)/mine/ram.bin") }
-    var saysWhy: Bool { box.ctl("status", "One").out.contains("cold boot: last state not saved") }
+    var saysWhy: Bool { box.ctl("status", "One").out.contains("started fresh: the last state was not saved") }
 
     /// Boots and tells whether the engine may go on from a saved state.
     func resumes() -> Bool {

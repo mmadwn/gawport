@@ -36,25 +36,53 @@ func testBrandContrast() {
             let ratio = contrast(color, .stage, look)
             expect(ratio >= least, "\(name) on the stage in \(look.rawValue): \(ratio)")
         }
+        // Forms, sheets and settings stand on the system's grey, which was darker before macOS 26.
+        for ground in [NSColor.windowBackgroundColor, .controlBackgroundColor, look == .aqua ? NSColor(white: 0xEC / 255, alpha: 1) : NSColor(white: 0x32 / 255, alpha: 1)] {
+            for (name, color) in [("quiet", NSColor.quiet), ("alarm", .alarm), ("live", .live)] {
+                expect(contrast(color, ground, look) >= 4.5, "\(name) on a form in \(look.rawValue): \(contrast(color, ground, look))")
+            }
+        }
         let label = max(contrast(.action, .white, look), contrast(.action, .black, look))
         expect(label >= 4.5, "the label of the primary button in \(look.rawValue): \(label)")
         expect(contrast(.chosen, .white, look) >= 4.5, "the label of the chosen tab in \(look.rawValue): \(contrast(.chosen, .white, look))")
     }
 }
 
+/// Increase Contrast in System Settings is for thin lines and small print, which is what the brand has a lot of.
+@MainActor
+func testIncreasedContrast() {
+    defer { NSColor.isAlwaysStrong = false }
+    for look in [NSAppearance.Name.aqua, .darkAqua] {
+        func on(_ color: NSColor, _ ground: NSColor, _ isStrong: Bool) -> Double {
+            NSColor.isAlwaysStrong = isStrong
+            return contrast(color, ground, look)
+        }
+        for (name, color, least) in [("quiet", NSColor.quiet, 7), ("portEdge", .portEdge, 4.5), ("liveFill", .liveFill, 4.5), ("ring", .ring, 3)] {
+            let strong = on(color, .stage, true), normal = on(color, .stage, false)
+            expect(strong >= least && strong > normal, "\(name) on the stage in \(look.rawValue): \(strong), else \(normal)")
+        }
+        expect(on(.capRing, .cap, true) >= 7 && on(.capRing, .cap, false) < 7, "the edge of a key cap in \(look.rawValue): \(on(.capRing, .cap, true))")
+    }
+}
+
 /// How well a colour reads on another one, which may shine through it, by WCAG's formula.
 @MainActor
 func contrast(_ a: NSColor, _ b: NSColor, _ look: NSAppearance.Name) -> Double {
-    /// Relative luminance.
-    func brightness(_ color: NSColor, over back: NSColor) -> Double {
-        func linear(_ part: CGFloat) -> Double { part <= 0.04045 ? part / 12.92 : pow((part + 0.055) / 1.055, 2.4) }
-        var sum = 0.0
-        NSAppearance(named: look)!.performAsCurrentDrawingAppearance {
-            let top = color.usingColorSpace(.sRGB)!, rgb = back.usingColorSpace(.sRGB)!.blended(withFraction: top.alphaComponent, of: top.withAlphaComponent(1))!
-            sum = 0.2126 * linear(rgb.redComponent) + 0.7152 * linear(rgb.greenComponent) + 0.0722 * linear(rgb.blueComponent)
-        }
-        return sum
+    /// In the numbers that the formula is made for. `NSColor` blends in others, which made pale text look readable.
+    func parts(_ color: NSColor) -> [Double] {
+        let color = color.usingColorSpace(.sRGB)!
+        return [color.redComponent, color.greenComponent, color.blueComponent, color.alphaComponent].map(Double.init)
     }
-    let pair = [brightness(a, over: b), brightness(b, over: b)].sorted()
+    /// Relative luminance.
+    func brightness(_ top: [Double], over back: [Double]) -> Double {
+        func linear(_ part: Double) -> Double { part <= 0.04045 ? part / 12.92 : pow((part + 0.055) / 1.055, 2.4) }
+        let mixed = (0..<3).map { linear(top[$0] * top[3] + back[$0] * (1 - top[3])) }
+        return 0.2126 * mixed[0] + 0.7152 * mixed[1] + 0.0722 * mixed[2]
+    }
+    var pair: [Double] = []
+    NSAppearance(named: look)!.performAsCurrentDrawingAppearance {
+        let (a, b) = (parts(a), parts(b))
+        pair = [brightness(a, over: b), brightness(b, over: b)].sorted()
+    }
     return (pair[1] + 0.05) / (pair[0] + 0.05)
 }

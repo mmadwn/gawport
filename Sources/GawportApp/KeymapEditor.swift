@@ -173,9 +173,10 @@ struct KeymapEditor: View {
                 }
                 ForEach(draft.keymap.controls) { ReachRing(control: $0, isSelected: draft.selected == $0.id, size: area.size) }
                 ForEach(draft.keymap.controls) { control in
-                    ControlMark(control: control, look: draft.selected == control.id ? .selected : .editing) { draft.place(control.id, at: $0) }
-                        .gesture(drag(control, in: area.size))
-                        .position(x: control.x * area.size.width, y: control.y * area.size.height)
+                    CapSpot(control: control) {
+                        ControlMark(control: control, look: draft.selected == control.id ? .selected : .editing) { draft.place(control.id, at: $0) }
+                            .gesture(drag(control, in: area.size))
+                    }
                 }
             }
             .coordinateSpace(name: ControlMark.picture)

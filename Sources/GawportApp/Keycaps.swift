@@ -61,6 +61,27 @@ struct ControlMark: View {
     }
 }
 
+/// Puts the caps of a control over the spot that it touches, or as near as they fit into the picture.
+struct CapSpot: Layout {
+    let control: Keymap.Control
+
+    static func middle(of caps: CGSize, for control: Keymap.Control, in picture: CGSize) -> CGPoint {
+        func fit(_ place: Double, _ length: CGFloat, _ side: CGFloat) -> CGFloat {
+            length >= side ? side / 2 : min(max(place * side, length / 2), side - length / 2)
+        }
+        return CGPoint(x: fit(control.x, caps.width, picture.width), y: fit(control.y, caps.height, picture.height))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { proposal.replacingUnspecifiedDimensions() }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for caps in subviews {
+            let middle = Self.middle(of: caps.sizeThatFits(.unspecified), for: control, in: bounds.size)
+            caps.place(at: CGPoint(x: bounds.minX + middle.x, y: bounds.minY + middle.y), anchor: .center, proposal: .unspecified)
+        }
+    }
+}
+
 /// How far a stick, a skill or the camera reaches. Buttons only touch their spot.
 struct ReachRing: View {
     let control: Keymap.Control
@@ -87,8 +108,7 @@ struct PlayingCaps: View {
     var body: some View {
         GeometryReader { area in
             ForEach(controls.filter { !$0.keys.isEmpty }) { control in
-                ControlMark(control: control, look: .playing)
-                    .position(x: control.x * area.size.width, y: control.y * area.size.height)
+                CapSpot(control: control) { ControlMark(control: control, look: .playing) }.frame(width: area.size.width, height: area.size.height)
             }
         }
         .ignoresSafeArea()

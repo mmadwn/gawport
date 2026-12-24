@@ -96,7 +96,7 @@ extension Engine {
     private static func adopt(name: String, like original: Instance, _ fill: (URL) throws -> Void) throws -> Instance {
         let name = try validName(name)
         guard let image = SystemImage(id: original.systemImage), Sdk.root(with: image) != nil else {
-            throw GawportError.failed(tr("This device needs the Android image \(original.systemImage), which is not installed."))
+            throw SystemImage.isMissing(original.systemImage)
         }
         let listed = InstanceStore.shared.all
         let id = String((avdIDsOnDisk().union(listed.compactMap { Int($0.id) }).max() ?? 0) + 1)

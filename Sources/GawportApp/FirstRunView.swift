@@ -85,7 +85,9 @@ struct FirstRunView: View {
             .padding(.leading, 28)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(tr("Download"))
-            .accessibilityValue(setup.progress.formatted(.percent.precision(.fractionLength(0))))
+            .accessibilityValue(port.percent ?? "")
+            // Before and after the download it is a picture.
+            .accessibilityHidden(port.percent == nil)
     }
 
     // MARK: Steps

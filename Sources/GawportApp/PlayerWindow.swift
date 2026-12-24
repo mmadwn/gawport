@@ -13,6 +13,8 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     private var chrome: PlayerChrome { view.chrome }
     var onClose: (() -> Void)?
     var onFocusChange: (() -> Void)?
+    /// It began or ended.
+    var onRecording: (() -> Void)?
 
     private var link: EmulatorLink?
     private var watcher: GuestWatcher?
@@ -273,7 +275,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         case .failed:
             guard !hadFailed else { return }
             chrome.show(.failed, detail: tr("Failed"))
-            return surface.showMessage(tr("Could not start \(instance.name)"), now.life.failure?.message)
+            return surface.showMessage(tr("Could not start \(instance.name)"), now.life.failure?.reason)
         }
         // It was started again.
         if hadFailed { surface.showMessage(tr("Waiting for \(instance.name) to start…")) }
@@ -302,7 +304,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         showKeys()
     }
 
-    private func perform(_ control: PlayerControl) {
+    func perform(_ control: PlayerControl) {
         let instance = instance
         func onGuest(_ action: @escaping @Sendable () throws -> Void) {
             guestQueue.async { try? action() }
@@ -467,6 +469,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func toggleRecording() {
+        defer { onRecording?() }
         if let recorder {
             self.recorder = nil
             chrome.setRecording(since: nil)

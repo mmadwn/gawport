@@ -11,6 +11,12 @@ enum PortState: Equatable {
 }
 
 extension PortState {
+    /// How far it is, in words. Nil when nothing is on its way.
+    var percent: String? {
+        guard case .filling(let part) = self else { return nil }
+        return part.formatted(.percent.precision(.fractionLength(0)))
+    }
+
     init(_ device: AppModel.Live) {
         switch device.life.phase {
         case .failed: self = .failed
@@ -77,7 +83,7 @@ struct Port: View {
         .animation(reduceMotion ? nil : .dock, value: state)
         .accessibilityElement()
         .accessibilityLabel(word)
-        .accessibilityValue(percent)
+        .accessibilityValue(state.percent ?? "")
     }
 
     private var line: CGFloat { max(1.5, size.height * 0.14) }
@@ -98,10 +104,6 @@ struct Port: View {
         }
     }
 
-    private var percent: String {
-        guard case .filling(let part) = state else { return "" }
-        return part.formatted(.percent.precision(.fractionLength(0)))
-    }
 }
 
 /// A light that comes and goes at the end of the fill. A step of a start can take half a minute, and

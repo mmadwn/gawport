@@ -87,7 +87,7 @@ struct InstanceForm: View {
                         number("Memory (MB)", $draft.memoryMB, InstancePreferences.memoryRange)
                     }
                 } footer: {
-                    if let profile = profile.wrappedValue { note(profile.explanation) }
+                    if let profile = profile.wrappedValue { FormNote(profile.explanation) }
                 }
                 Section {
                     DisclosureGroup(tr("Advanced"), isExpanded: $showsAdvanced) {
@@ -101,7 +101,7 @@ struct InstanceForm: View {
                         .onChange(of: driver) { if !$0.isAvailable() { driver = .automatic } }
                     }
                 } footer: {
-                    if showsAdvanced { note(driver.explanation) }
+                    if showsAdvanced { FormNote(driver.explanation) }
                 }
                 if let failure { Label(failure, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.alarm) }
             }
@@ -136,7 +136,7 @@ struct InstanceForm: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(instance.map { tr("Hardware of \($0.name)") } ?? tr("New Device")).font(.screenTitle).lineLimit(3)
                 if instance != nil {
-                    note(tr("The next start takes longer and begins fresh. Snapshots only work with the hardware they were saved with."))
+                    FormNote(tr("The next start takes longer and begins fresh. Snapshots only work with the hardware they were saved with."))
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -149,10 +149,6 @@ struct InstanceForm: View {
         .padding(.horizontal, 20).padding(.top, 20)
     }
 
-    private func note(_ text: String) -> some View {
-        Text(text).font(.callout).foregroundStyle(.quiet).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
-    }
-
     /// "Phone", then "Phone 2": a name that somebody might keep.
     static func freeName(among devices: [Instance]) -> String {
         let taken = Set(devices.map(\.name)), name = tr("Phone")
@@ -163,7 +159,7 @@ struct InstanceForm: View {
     private func number(_ title: LocalizedStringKey, _ text: Binding<String>, _ range: ClosedRange<Int>) -> some View {
         TextField(text: text) {
             Text(title)
-            Text(verbatim: "\(range.lowerBound)–\(range.upperBound)")
+            Text(verbatim: "\(range.lowerBound)–\(range.upperBound)").foregroundStyle(.quiet)
         }
     }
 

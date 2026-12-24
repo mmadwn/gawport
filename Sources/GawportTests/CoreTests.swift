@@ -419,7 +419,7 @@ func testLifecycle() {
 
     let busy = LaunchFailure(kind: .portInUse, message: "port 6574 busy")
     expect(busy.recovery == [.retry, .openLog], "port conflicts retry or open the log")
-    expect(busy.title == "gRPC port is busy", "port conflicts have their own title")
+    expect(busy.title == "The connection is in use", "port conflicts have their own title")
     store.grpcReady("avd")
     expect(store.snapshot("avd").phase == .booting, "an engine that answers has not failed")
     store.stopped("avd")

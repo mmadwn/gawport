@@ -59,6 +59,16 @@ private let small = CGSize(width: 760, height: 480)
     main("stopped-phone", then: { $0.pick(segment: 1) }) { three(Samples.pixel, Samples.stopped()) },
     main("starting-clicked") { three(Samples.pixel, Samples.stopped(), operations: ["1": .init(title: tr("Starting"), kind: .start)]) },
     main("starting") { three(Samples.pixel, Samples.starting()) },
+    main("starting-fresh") {
+        var state = Samples.starting()
+        state.life.lostState = true
+        return three(Samples.pixel, state)
+    },
+    main("running-fresh", small) {
+        var state = Samples.running(Samples.pixel, Samples.home720)
+        state.life.lostState = true
+        return three(Samples.pixel, state)
+    },
     main("starting-first") { fresh(Samples.pixel, .init(isRunning: true, life: Samples.life(.booting, spawned: 75, adbReady: nil, usual: nil))) },
     main("stopping") {
         three(Samples.pixel, Samples.running(Samples.pixel, Samples.home720), operations: [

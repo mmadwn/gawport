@@ -64,9 +64,11 @@
 "Show Log" = "Tampilkan Log";
 "Delete…" = "Hapus…";
 "Empty Deleted Devices from Trash…" = "Kosongkan Gawai Terhapus dari Tong Sampah…";
+"Controls" = "Kontrol";
 "Edit Game Controls" = "Atur Kontrol Game";
+"Macros and More…" = "Macro dan Lainnya…";
 "Switch Keys Between Playing and Typing" = "Ganti Tombol untuk Bermain atau Mengetik";
-"Toggle Player Full Screen" = "Layar Penuh Player";
+"Show Device in Full Screen" = "Tampilkan Gawai Layar Penuh";
 "Open" = "Buka";
 "Close" = "Tutup";
 "Uninstall" = "Copot";
@@ -80,6 +82,8 @@
 
 /* Progress and results */
 "Starting" = "Sedang dinyalakan";
+"Starting fresh, because the last state was not saved · %@" = "Dinyalakan dari awal, karena keadaan terakhir tidak tersimpan · %@";
+"Running · started fresh, because the last state was not saved" = "Menyala · dari awal, karena keadaan terakhir tidak tersimpan";
 "Starting · %@" = "Sedang dinyalakan · %@";
 "Starting · %@ · usually %@" = "Sedang dinyalakan · %@ · biasanya %@";
 "Stopping" = "Sedang dimatikan";
@@ -122,11 +126,10 @@
 "Freed %lld MB of memory and %lld MB of storage" = "%lld MB memori dan %lld MB penyimpanan dibebaskan";
 "%lld s" = "%lld dtk";
 "%lld min %lld s" = "%lld mnt %lld dtk";
-"starting… %@" = "memulai… %@";
-"booting… %@" = "menyalakan… %@";
-"booting · engine ready after %@" = "menyalakan · engine siap setelah %@";
-"cold boot: last state not saved" = "dari awal: keadaan tak tersimpan";
-"ready · booted in %@" = "siap · menyala dalam %@";
+"starting… %@" = "sedang dinyalakan… %@";
+"starting · Android Emulator ready after %@" = "sedang dinyalakan · Android Emulator siap setelah %@";
+"started fresh: the last state was not saved" = "menyala dari awal: keadaan terakhir tidak tersimpan";
+"ready · started in %@" = "siap · menyala dalam %@";
 "ready" = "siap";
 "stopping…" = "mematikan…";
 "failed" = "gagal";
@@ -261,7 +264,7 @@
 "Saved %@ in Movies › Gawport Recordings" = "%@ tersimpan di Film › Gawport Recordings";
 "Screenshot failed: %@" = "Tangkapan layar gagal: %@";
 "Recording failed: %@" = "Rekaman gagal: %@";
-"This Mac has no Metal device." = "Mac ini tidak punya perangkat Metal.";
+"Gawport cannot use the graphics of this Mac." = "Gawport tidak bisa memakai grafis Mac ini.";
 "The recording could not be set up." = "Rekaman tidak bisa disiapkan.";
 "The recording could not be started." = "Rekaman tidak bisa dimulai.";
 "The recording could not be saved." = "Rekaman tidak bisa disimpan.";
@@ -337,24 +340,35 @@
 
 /* Settings and log */
 "Android Emulator" = "Android Emulator";
-"Engine" = "Engine";
+"Version" = "Versi";
+"Google's program that your devices run on. A change counts from the next start of a device." = "Program Google yang menjalankan gawai Anda. Perubahan berlaku saat gawai dinyalakan berikutnya.";
+"Android Versions" = "Versi Android";
+"Download Another…" = "Unduh Versi Lain…";
+"You choose one of these when you create a device." = "Salah satunya dipilih saat Anda membuat gawai baru.";
 "tested" = "sudah diuji";
 "untested" = "belum diuji";
-"too old, needs %@" = "versi lama, perlu %@";
-"Gawport was not tested with this engine. If something does not work, go back to version %@." = "Gawport belum diuji dengan engine ini. Kalau ada yang tidak jalan, kembali ke versi %@.";
+"too old, needs %@" = "terlalu lama, perlu %@";
+"Gawport was not tested with this version. If something does not work, go back to %@." = "Gawport belum diuji dengan versi ini. Kalau ada yang tidak jalan, kembali ke versi %@.";
 "In use" = "Dipakai";
 "None found" = "Tidak ditemukan";
 "Local build" = "Build lokal";
-"Choose a local build…" = "Pilih build lokal…";
-"Choose an emulator or qemu-system-aarch64 binary" = "Pilih berkas emulator atau qemu-system-aarch64";
-"Version %@ can crash while streaming. Gawport needs %@ or later." = "Versi %@ bisa crash saat streaming. Gawport perlu %@ atau lebih baru.";
-"Changes apply the next time an instance boots." = "Berlaku saat instance dinyalakan berikutnya.";
-"Slow down instances in the background" = "Perlambat instance di latar belakang";
-"Only the player in front runs at full speed. The others keep going on what is left of the Mac, so a game that has to stay fast in the background should not use this." = "Hanya player di depan yang berjalan penuh. Yang lain memakai sisa tenaga Mac, jadi jangan dipakai kalau ada game yang harus tetap cepat di belakang.";
+"Choose Another…" = "Pilih yang Lain…";
+"Choose the program “emulator” or “qemu-system-aarch64”." = "Pilih program “emulator” atau “qemu-system-aarch64”.";
+"Version %@ can crash while it shows a device. Gawport needs %@ or later." = "Versi %@ bisa crash saat menampilkan gawai. Gawport perlu versi %@ atau yang lebih baru.";
+"Slow down devices in the background" = "Perlambat gawai di latar belakang";
+"Only the device in front runs at full speed, and the others share what the Mac has left. Leave this off if a game has to stay fast in the background." = "Hanya gawai di depan yang berjalan dengan kecepatan penuh, sisanya berbagi tenaga Mac yang masih ada. Jangan dinyalakan kalau ada game yang harus tetap lancar di latar belakang.";
 "Log of %@" = "Log %@";
+"What Android Emulator reports about this device. When a start fails, the last lines often say why." = "Catatan Android Emulator tentang gawai ini. Kalau gawai gagal menyala, sebabnya sering ada di baris-baris terakhir.";
+"About Gawport" = "Tentang Gawport";
+"Version %@" = "Versi %@";
+"Android devices in windows of their own. The name joins “gawai”, Indonesian for a device, and “port”." = "Gawai Android di jendelanya sendiri. Namanya gabungan dari “gawai” dan “port”.";
+"Website" = "Situs Web";
+"Source Code" = "Kode Sumber";
+"Licenses" = "Lisensi";
+"Made by Muhammad Ridwan in Indonesia. Android is a trademark of Google LLC. Gawport is not made or endorsed by Google." = "Dibuat oleh Muhammad Ridwan di Indonesia. Android adalah merek dagang Google LLC. Gawport tidak dibuat atau didukung oleh Google.";
 "Report a Problem…" = "Laporkan Masalah…";
 "Copy System Details" = "Salin Detail Sistem";
-"Nothing logged yet. The log starts with the next boot." = "Belum ada catatan. Log dimulai saat dinyalakan berikutnya.";
+"Nothing here yet. The log begins when the device starts." = "Belum ada catatan. Log mulai ditulis saat gawai dinyalakan.";
 
 /* What went wrong */
 "The graphics driver KosmicKrisp needs macOS 26 or later." = "Driver grafis KosmicKrisp perlu macOS 26 atau lebih baru.";
@@ -375,11 +389,10 @@
 "Could not set the frame rate" = "Frame rate tidak bisa diatur";
 "Could not empty the Trash" = "Tong Sampah tidak bisa dikosongkan";
 "Another device took its place. The files are still in the Trash." = "Tempatnya sudah dipakai gawai lain. Filenya masih di Tong Sampah.";
-"Engine failed to start" = "Engine gagal dimulai";
-"gRPC port is busy" = "Port gRPC sedang dipakai";
-"Engine exited during boot" = "Engine berhenti saat dinyalakan";
-"Boot timed out" = "Terlalu lama menyala";
-"Launch failed" = "Gagal dinyalakan";
+"Android Emulator did not start" = "Android Emulator tidak mau jalan";
+"The connection is in use" = "Sambungannya sedang dipakai";
+"Android quit while it was starting" = "Android berhenti saat sedang menyala";
+"The start took too long" = "Terlalu lama menyala";
 "Gawport cannot talk to Android" = "Gawport tidak bisa berbicara dengan Android";
 "Another program on this Mac uses the connection that this device needs. Quit other Android emulators, then try again." = "Program lain di Mac ini memakai sambungan yang diperlukan gawai ini. Tutup emulator Android lain, lalu coba lagi.";
 "Android quit while it was starting. Try again first. If that does not help, start it fresh: apps and accounts stay." = "Android berhenti saat sedang menyala. Coba lagi dulu. Kalau tetap gagal, nyalakan dari awal: aplikasi dan akun tidak hilang.";
@@ -391,7 +404,7 @@
 "Android was not ready after 4 minutes" = "Setelah 4 menit Android belum siap";
 "it left no output" = "tidak ada catatan yang tertinggal";
 "Port %@ of this Mac is used by another program" = "Port %@ di Mac ini dipakai program lain";
-"posix_spawn failed: %@" = "posix_spawn gagal: %@";
+"macOS could not start Android Emulator: %@" = "macOS tidak bisa menjalankan Android Emulator: %@";
 "This device is already running." = "Gawai ini sudah menyala.";
 "%@ is not installed." = "%@ belum terpasang.";
 "%@ did not finish within %lld s." = "%@ tidak selesai dalam %lld detik.";
@@ -399,19 +412,18 @@
 "Android only sets the frame rate of games, and %@ does not call itself one." = "Android hanya mengatur frame rate game, dan %@ tidak terdaftar sebagai game.";
 "Android did not accept the command." = "Android menolak perintah itu.";
 "%@ has no app to open." = "%@ tidak punya aplikasi untuk dibuka.";
-"screencap returned no data" = "screencap tidak memberi data";
+"Android sent no picture." = "Android tidak mengirim gambar.";
 "“%@” is damaged or not an app archive." = "“%@” rusak atau bukan arsip aplikasi.";
-"The archive has no app for this phone in it." = "Tidak ada aplikasi untuk ponsel ini di dalam arsip.";
+"This archive has no app for this device." = "Arsip ini tidak berisi aplikasi untuk gawai ini.";
 "“%@” is not a Gawport backup." = "“%@” bukan cadangan Gawport.";
 "This backup refers to files outside of it, so it was not restored." = "Cadangan ini menunjuk ke file di luar dirinya, jadi tidak dipulihkan.";
 "The archive could not be read." = "Arsip tidak bisa dibaca.";
 "Stop %@ first: a disk that is in use cannot be copied safely." = "Matikan %@ dulu: disk yang sedang dipakai tidak bisa disalin dengan aman.";
 "Stop %@ before changing hardware settings." = "Matikan %@ sebelum mengubah hardware.";
-"This device needs the Android image %@, which is not installed." = "Gawai ini perlu image Android %@, yang belum terpasang.";
+"This device needs %@, which is not on this Mac. Download it in Settings." = "Gawai ini perlu %@, yang belum ada di Mac ini. Unduh di Pengaturan.";
 "The Android image %@ is not installed." = "Image Android %@ belum terpasang.";
-"The Android image of %@ is not installed: %@" = "Image Android untuk %@ belum terpasang: %@";
-"%@ has the Play Store, and Google keeps such images locked. For root, create a device without it." = "%@ memakai Play Store, dan Google mengunci image seperti itu. Untuk root, buat gawai tanpa Play Store.";
-"Android did not change the user of its shell." = "Android tidak mengganti pengguna shell-nya.";
+"%@ has the Play Store, and Google keeps such versions of Android locked. For root access, create a device without it." = "%@ memakai Play Store, dan Google mengunci versi Android seperti itu. Untuk akses root, buat gawai tanpa Play Store.";
+"Android did not change the root access." = "Akses root di Android tidak berubah.";
 "A proxy looks like 192.168.1.10:8080, not “%@”." = "Proxy ditulis seperti 192.168.1.10:8080, bukan “%@”.";
 "Latitude runs from -90 to 90 and longitude from -180 to 180." = "Lintang antara -90 dan 90, bujur antara -180 dan 180.";
 "A place looks like -6.2088, 106.8456, not “%@”." = "Tempat ditulis seperti -6.2088, 106.8456, bukan “%@”.";
@@ -421,12 +433,11 @@
 "Gawport keeps the state of the last stop under the name %@. Choose another name." = "Gawport menyimpan keadaan terakhir gawai dengan nama %@. Pilih nama lain.";
 "Snapshot name may only contain letters, digits, dot, dash and underscore" = "Nama snapshot hanya boleh huruf, angka, titik, strip, dan garis bawah";
 "Start the device first. Its snapshots can only be deleted while it is running." = "Nyalakan gawainya dulu. Snapshot hanya bisa dihapus saat gawai menyala.";
-"Emulator console auth token not found" = "Token konsol emulator tidak ditemukan";
-"No response from the emulator console" = "Konsol emulator tidak menjawab";
+"Android Emulator did not answer. Stop the device, start it again, then try once more." = "Android Emulator tidak menjawab. Matikan gawainya, nyalakan lagi, lalu coba sekali lagi.";
 "Name cannot be empty" = "Nama tidak boleh kosong";
 "The Android Emulator is not installed." = "Android Emulator belum terpasang.";
-"The chosen engine is gone: %@. Pick another one in Settings." = "Engine yang dipilih sudah tidak ada: %@. Pilih yang lain di Pengaturan.";
-"Android Emulator %@ is too old: it can crash while streaming. Gawport needs %@ or later." = "Android Emulator %@ terlalu lama: bisa crash saat streaming. Gawport perlu %@ atau lebih baru.";
+"The chosen Android Emulator is gone: %@. Choose another one in Settings." = "Android Emulator yang dipilih sudah tidak ada: %@. Pilih yang lain di Pengaturan.";
+"Android Emulator %@ is too old: it can crash while it shows a device. Gawport needs %@ or later." = "Android Emulator %@ sudah terlalu lama: bisa crash saat menampilkan gawai. Gawport perlu versi %@ atau yang lebih baru.";
 "Unexpected answer: %@" = "Jawaban tidak dikenal: %@";
 "%@ needs a whole number, not “%@”." = "%@ harus bilangan bulat, bukan “%@”.";
 "Cores must be between %lld and %lld." = "Core harus antara %lld dan %lld.";
@@ -435,9 +446,9 @@
 "Height must be between %lld and %lld." = "Tinggi harus antara %lld dan %lld.";
 "DPI must be between %lld and %lld." = "DPI harus antara %lld dan %lld.";
 "Refresh rate must be 60, 90 or 120." = "Refresh rate harus 60, 90, atau 120.";
-"The guest's storage is not ready." = "Penyimpanan Android belum siap.";
+"The storage of the device is not ready yet. Try again in a moment." = "Penyimpanan gawai belum siap. Coba lagi sebentar lagi.";
 "“%@” is gone. Put it back, or switch the shared folder off and on." = "“%@” hilang. Kembalikan, atau matikan lalu nyalakan lagi folder bersama.";
-"Could not list the guest's folder: %@" = "Folder di Android tidak bisa dibaca: %@";
+"Could not read the shared folder on the device: %@" = "Folder bersama di gawai tidak bisa dibaca: %@";
 
 /* Setup */
 "Android on this Mac" = "Android di Mac ini";
@@ -476,8 +487,6 @@
 "Download from Google" = "Unduh dari Google";
 "Android %@ with the Play Store" = "Android %@ dengan Play Store";
 "Android %@ without the Play Store, with root" = "Android %@ tanpa Play Store, dengan root";
-"Android Images" = "Image Android";
-"Download…" = "Unduh…";
 "Use Tested Version" = "Pakai Versi yang Sudah Diuji";
 "Download Tested Version…" = "Unduh Versi yang Sudah Diuji…";
 "Gawport was not tested with Android Emulator %@. It may not work." = "Gawport belum diuji dengan Android Emulator %@. Mungkin tidak jalan.";

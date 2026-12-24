@@ -83,10 +83,10 @@ public struct EngineBinary: Equatable, Sendable {
     static func usable() throws -> EngineBinary {
         guard let engine = current else { throw GawportError.failed(tr("The Android Emulator is not installed.")) }
         guard FileManager.default.isExecutableFile(atPath: engine.url.path) else {
-            throw GawportError.failed(tr("The chosen engine is gone: \(engine.url.path). Pick another one in Settings."))
+            throw GawportError.failed(tr("The chosen Android Emulator is gone: \(engine.url.path). Choose another one in Settings."))
         }
         guard engine.isSupported else {
-            throw GawportError.failed(tr("Android Emulator \(engine.version ?? "") is too old: it can crash while streaming. Gawport needs \(minimumVersion) or later."))
+            throw GawportError.failed(tr("Android Emulator \(engine.version ?? "") is too old: it can crash while it shows a device. Gawport needs \(minimumVersion) or later."))
         }
         return engine
     }

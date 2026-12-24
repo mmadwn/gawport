@@ -3,26 +3,6 @@ import GawportCore
 
 // How the windows name things that the engine and Google name for developers.
 
-extension SystemImage {
-    /// "16" for the release "36.1": people know Android by this number.
-    var android: String {
-        guard let level = Int(release.prefix(while: \.isNumber)) else { return release }
-        switch level {
-        case 33...: return String(level - 20)
-        case 31, 32: return "12"
-        case 28...30: return String(level - 19)
-        default: return release
-        }
-    }
-
-    /// "Android 16 with the Play Store". The release is only added when another one would read the same.
-    func title(among others: [SystemImage] = []) -> String {
-        let isShared = others.contains { $0.release != release && $0.android == android }
-        let name = isShared ? "\(android) (\(release))" : android
-        return hasPlayStore ? tr("Android \(name) with the Play Store") : tr("Android \(name) without the Play Store, with root")
-    }
-}
-
 extension ResolutionPreset {
     var title: String {
         switch name {
@@ -55,7 +35,7 @@ extension LaunchFailure {
     /// What happened, for people who do not know the engine. Its own words are in `message`.
     var reason: String {
         switch kind {
-        case .portInUse: return tr("Another program on this Mac uses the connection that this device needs. Quit other Android emulators, then try again.")
+        case .portInUse: return LaunchFailure.portInUse
         case .engineExited: return tr("Android quit while it was starting. Try again first. If that does not help, start it fresh: apps and accounts stay.")
         case .bootTimeout: return tr("Android was not ready after 4 minutes. Try again first. If that does not help, start it fresh: apps and accounts stay.")
         case .adbUnavailable:
@@ -80,4 +60,10 @@ func timeLeft(_ seconds: Double) -> String {
     return minutes < 90 ? tr("About \(minutes) minutes left") : tr("About \(Int((seconds / 3600).rounded())) hours left")
 }
 
-func size(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
+func size(_ bytes: Int64) -> String {
+    let formatter = ByteCountFormatter()
+    formatter.countStyle = .file
+    // Not "Zero KB".
+    formatter.allowsNonnumericFormatting = false
+    return formatter.string(fromByteCount: bytes)
+}

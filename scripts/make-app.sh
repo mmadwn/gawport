@@ -16,8 +16,8 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN/GawportApp" "$BIN/gawport" "$APP/Contents/MacOS/"
 cp -R Resources/*.lproj Resources/Gawport.icns Resources/guest-helper.dex "$APP/Contents/Resources/"
-# The standard About panel shows this file.
-python3 -I scripts/make-credits.py .build/checkouts "$APP/Contents/Resources/Credits.html"
+# The About window shows this file.
+python3 -I scripts/make-licenses.py .build/checkouts "$APP/Contents/Resources/Licenses.txt"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

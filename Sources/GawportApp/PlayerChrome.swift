@@ -262,13 +262,16 @@ final class PlayerChrome: NSVisualEffectView {
     @objc private func showAdd(_ sender: NSButton) { open(addMenu(), above: sender) }
     @objc private func showFile(_ sender: NSButton) { open(fileMenu(), above: sender) }
 
+    /// What a click on it does now.
+    func title(of control: PlayerControl) -> String { buttons[control]?.accessibilityLabel() ?? control.label }
+
     /// What the bar has no room for, and what is only used now and then.
     func moreMenu() -> NSMenu {
         let menu = NSMenu()
         func add(_ controls: [PlayerControl]) {
             if menu.numberOfItems > 0, !controls.isEmpty { menu.addItem(.separator()) }
             for control in controls {
-                menu.add(buttons[control]?.accessibilityLabel() ?? control.label) { [weak self] in self?.onControl?(control) }
+                menu.add(title(of: control)) { [weak self] in self?.onControl?(control) }
                 menu.items.last?.image = buttons[control]?.image ?? NSImage(systemSymbolName: control.symbol, accessibilityDescription: nil)
             }
         }

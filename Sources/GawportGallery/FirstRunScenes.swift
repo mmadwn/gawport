@@ -28,7 +28,10 @@ private func downloading(_ part: Double, _ step: (Int64) -> SdkInstaller.Step = 
 private let noSpace = Setup.Failure.full(needed: 9_588_800_000, free: 5_213_000_000)
 
 @MainActor let firstRunScenes = [
-    firstRun("loading") { Setup(showing: .loading) },
+    firstRun("loading") {
+        OfflineGoogle.answers = false
+        return Setup(showing: .loading)
+    },
     firstRun("terms") { Setup(showing: .ready, packages: Samples.packages, terms: Samples.terms) },
     firstRun("terms-small", CGSize(width: 760, height: 480)) { Setup(showing: .ready, packages: Samples.packages, terms: Samples.terms) },
     firstRun("download-0") { downloading(0) },
@@ -42,7 +45,7 @@ private let noSpace = Setup.Failure.full(needed: 9_588_800_000, free: 5_213_000_
     firstRun("failed-space") { Setup(showing: .failed(noSpace), packages: Samples.packages) },
     firstRun("failed-other") { Setup(showing: .failed(.other(tr("\("Android SDK Platform-Tools") arrived damaged. Try again."))), packages: Samples.packages) },
     firstRun("repair", devices: [Samples.pixel]) { Setup(showing: .ready, packages: Array(Samples.packages.prefix(1)), terms: Samples.terms) },
-    .sheet("first-run-terms-text") { TermsSheet(terms: Samples.terms).background(.background) },
+    .sheet("first-run-terms-text") { TextSheet(title: tr("Google's Terms"), text: Samples.terms).background(.background) },
     .sheet("first-run-packages") { PackageList(setup: downloading(0.4)).background(.background) },
     .sheet("settings-download") { SetupView(only: { _ in nil }, setup: downloading(0.4), done: {}).padding(24).frame(width: 600).background(.background) },
 ]

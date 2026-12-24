@@ -28,7 +28,7 @@ public enum Actions {
 
     public static func screenshotPNG(_ instance: Instance) throws -> Data {
         let data = try adb(for: instance).screenshotPNG()
-        guard !data.isEmpty else { throw GawportError.failed(tr("screencap returned no data")) }
+        guard !data.isEmpty else { throw GawportError.failed(tr("Android sent no picture.")) }
         return data
     }
 

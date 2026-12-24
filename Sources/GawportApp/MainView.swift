@@ -126,11 +126,13 @@ private struct Sidebar: View {
 
     var body: some View {
         List(selection: Binding { model.selection } set: { if $0 != nil { model.selection = $0 } }) {
-            Section("Devices") {
+            Section {
                 ForEach(model.instances) { instance in
                     DeviceRow(instance: instance, picture: model.state(of: instance).picture, port: model.port(of: instance), word: model.word(for: instance))
                         .contextMenu { InstanceActions(model: model, instance: instance) }
                 }
+            } header: {
+                Text("Devices").foregroundStyle(.quiet)
             }
         }
         .safeAreaInset(edge: .bottom) {
@@ -142,7 +144,7 @@ private struct Sidebar: View {
                 .padding(10)
             } else if let record = model.deleted {
                 HStack {
-                    Text("Deleted \(record.instance.name)").lineLimit(1)
+                    Text("Deleted \(record.instance.name)").lineLimit(1).truncationMode(.middle).help(record.instance.name)
                     Spacer()
                     Button("Undo") { model.undoDelete() }
                 }
@@ -172,7 +174,8 @@ private struct DeviceRow: View {
                 .frame(width: 36, height: 36)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
-                Text(instance.name).lineLimit(1)
+                // Names often differ at their end: "Pixel", "Pixel 2".
+                Text(instance.name).lineLimit(1).truncationMode(.middle)
                 status.font(.callout).lineLimit(1)
             }
             Spacer(minLength: 4)

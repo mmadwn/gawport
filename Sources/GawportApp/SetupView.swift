@@ -151,25 +151,27 @@ struct Agreement: View {
                 PackageDetails(setup: setup)
             }
         }
-        .sheet(isPresented: $showsTerms) { TermsSheet(terms: setup.terms) }
+        .sheet(isPresented: $showsTerms) { TextSheet(title: tr("Google's Terms"), text: setup.terms) }
     }
 }
 
-struct TermsSheet: View {
+/// A long text to read: terms, or licenses.
+struct TextSheet: View {
     @Environment(\.dismiss) private var dismiss
-    let terms: String
+    let title: String
+    let text: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Google's Terms").font(.screenTitle).padding(20)
+            Text(title).font(.screenTitle).accessibilityAddTraits(.isHeader).padding(20)
             Divider()
             ScrollView {
-                Text(verbatim: terms).textSelection(.enabled).frame(maxWidth: 560, alignment: .leading).padding(20).frame(maxWidth: .infinity)
+                Text(verbatim: text).textSelection(.enabled).frame(maxWidth: 560, alignment: .leading).padding(20).frame(maxWidth: .infinity)
             }
             Divider()
             HStack {
                 Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+                Button("Done") { dismiss() }.primaryAction().keyboardShortcut(.defaultAction)
             }
             .padding(16)
         }
@@ -197,8 +199,8 @@ struct PackageList: View {
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 24, verticalSpacing: 8) {
                 ForEach(setup.packages) { package in
                     GridRow {
-                        Text(package.localizedTitle)
-                        Text(state(of: package)).foregroundStyle(.quiet).monospacedDigit().gridColumnAlignment(.trailing)
+                        Text(package.localizedTitle).fixedSize()
+                        Text(state(of: package)).foregroundStyle(.quiet).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
                     }
                 }
             }
@@ -285,7 +287,7 @@ struct SetupView: View {
             case .loading, .done: ProgressView().frame(maxWidth: .infinity, minHeight: 120)
             case .ready: Agreement(setup: setup)
             case .installing(_, let step):
-                Port(state: .filling(setup.progress), size: CGSize(width: 440, height: Metrics.portStage))
+                Port(state: .filling(setup.progress), size: CGSize(width: 440, height: Metrics.portStage)).accessibilityLabel("Download")
                 DownloadStatus(setup: setup, step: step)
             case .failed(let failure):
                 Text(failure.title).foregroundStyle(.alarm)
@@ -306,7 +308,25 @@ extension SdkPackage {
     }
 }
 
-/// Settings: images on this Mac, and more to download.
+/// Settings: one thing to get from Google, and a way out.
+struct DownloadSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let only: Setup.Choice
+    let done: () -> Void
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 16) {
+            SetupView(only: only) {
+                done()
+                dismiss()
+            }
+            Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+        }
+        .padding(20).frame(width: 520)
+    }
+}
+
+/// Settings: the versions of Android on this Mac, and more to download.
 struct ImagesSection: View {
     @State private var index: SdkIndex?
     @State private var chosen: Download?
@@ -328,31 +348,28 @@ struct ImagesSection: View {
     private var known: [SystemImage] { installed + offers.compactMap { SystemImage(id: $0.id) } }
 
     var body: some View {
-        Section("Android Images") {
+        Section {
             ForEach(installed, id: \.id) { image in
-                LabeledContent(image.title(among: known)) { Text("Installed") }
+                LabeledContent(image.title(among: known)) { Text("Installed").foregroundStyle(.quiet) }
             }
-            if let failure { Text(failure).foregroundStyle(.red) }
-            Menu("Download…") {
+            if let failure { Text(failure).foregroundStyle(.alarm) }
+            Menu("Download Another…") {
                 if index == nil { Text("Looking at what Google offers…") }
                 ForEach(offers) { offer in
                     Button(SystemImage(id: offer.id)?.title(among: known) ?? offer.title) { chosen = Download(id: offer.id) }
                 }
             }
             .fixedSize()
+        } header: {
+            SettingsTitle(tr("Android Versions"))
+        } footer: {
+            FormNote(tr("You choose one of these when you create a device."))
         }
         .task {
             do { index = try await SdkIndex.fetch() } catch { failure = error.localizedDescription }
         }
         .sheet(item: $chosen) { download in
-            VStack(alignment: .trailing) {
-                SetupView(only: { $0[download.id] }) {
-                    chosen = nil
-                    installed = SystemImage.installed
-                }
-                Button("Close") { chosen = nil }.keyboardShortcut(.cancelAction)
-            }
-            .padding(24).frame(width: 600)
+            DownloadSheet(only: { $0[download.id] }) { installed = SystemImage.installed }
         }
     }
 }

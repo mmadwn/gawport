@@ -22,6 +22,12 @@ public struct GawportApp: App {
         .commands { GawportCommands(model: model) }
 
         Settings { SettingsView() }
+
+        Window("About Gawport", id: "about") { AboutView() }
+            .windowStyle(.hiddenTitleBar)
+            .windowResizability(.contentSize)
+            // Only the app's own menu opens it.
+            .commandsRemoved()
     }
 
     /// `GawportApp --player <name>` goes straight to one instance.
@@ -46,8 +52,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 private struct GawportCommands: Commands {
     @ObservedObject var model: AppModel
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
+        CommandGroup(replacing: .appInfo) { Button("About Gawport") { openWindow(id: "about") } }
         CommandGroup(replacing: .newItem) {
             Button("New Device…") { model.sheet = .create }.keyboardShortcut("n").disabled(model.needsSetup)
             Button("Restore from Backup…") { model.chooseBackupToRestore() }.disabled(model.isRestoring || model.needsSetup)
@@ -59,14 +67,26 @@ private struct GawportCommands: Commands {
             Divider()
             Button("Empty Deleted Devices from Trash…") { model.confirmation = .emptyTrash }
         }
-        CommandGroup(before: .toolbar) {
-            Button("Edit Game Controls") { model.currentPlayer?.toggleControlsEditor() }.keyboardShortcut("k")
-            Button("Switch Keys Between Playing and Typing") { model.currentPlayer?.toggleKeys() }
-                .keyboardShortcut("k", modifiers: [.command, .shift])
-            Button("Toggle Player Full Screen") {
-                model.currentPlayer?.toggleFullscreen()
+        // The bar of a device's window, for whoever has no pointer: keys pressed there belong to Android.
+        CommandMenu("Controls") {
+            let player = model.currentPlayer
+            Group {
+                ForEach([[.back, .home, .recents], [.rotate, .volumeUp, .volumeDown, .power, .shake], [.screenshot, .record]] as [[PlayerControl]], id: \.self) { group in
+                    ForEach(group, id: \.self) { control in
+                        Button(player?.view.chrome.title(of: control) ?? control.label) { player?.perform(control) }
+                    }
+                    Divider()
+                }
+                Button("Edit Game Controls") { player?.toggleControlsEditor() }.keyboardShortcut("k")
+                Button("Switch Keys Between Playing and Typing") { player?.toggleKeys() }.keyboardShortcut("k", modifiers: [.command, .shift])
+                // Macros and what the keys look like.
+                Button("Macros and More…") { player?.perform(.gameControls) }
             }
-            .keyboardShortcut("f", modifiers: [.command, .control])
+            .disabled(player == nil)
+        }
+        CommandGroup(before: .toolbar) {
+            Button("Show Device in Full Screen") { model.currentPlayer?.toggleFullscreen() }
+                .keyboardShortcut("f", modifiers: [.command, .control]).disabled(model.currentPlayer == nil)
             Divider()
         }
         CommandGroup(replacing: .help) {

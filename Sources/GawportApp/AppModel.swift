@@ -103,7 +103,7 @@ final class AppModel: ObservableObject {
     @Published var sheet: Sheet?
     @Published var confirmation: Confirmation?
 
-    private(set) var players: [String: PlayerWindowController] = [:]
+    @Published private(set) var players: [String: PlayerWindowController] = [:]
     /// What opens in the window of an instance once it is up.
     private enum Wish { case home, app(GuestApp) }
     private var wishes: [String: Wish] = [:]
@@ -658,6 +658,7 @@ final class AppModel: ObservableObject {
                 self.matchPriorities()
             }
         }
+        player.onRecording = { [weak self] in self?.objectWillChange.send() }
         player.otherPlayers = { [weak self, weak player] in self?.players.values.filter { $0 !== player } ?? [] }
         players[instance.id] = player
         show(player)

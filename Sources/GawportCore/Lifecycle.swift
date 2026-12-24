@@ -70,14 +70,18 @@ public struct LaunchFailure: Codable, Sendable, Equatable {
         }
     }
 
+    public static var portInUse: String {
+        tr("Another program on this Mac uses the connection that this device needs. Quit other Android emulators, then try again.")
+    }
+
     public var title: String {
         switch kind {
-        case .spawn: return tr("Engine failed to start")
-        case .portInUse: return tr("gRPC port is busy")
-        case .engineExited: return tr("Engine exited during boot")
-        case .bootTimeout: return tr("Boot timed out")
+        case .spawn: return tr("Android Emulator did not start")
+        case .portInUse: return tr("The connection is in use")
+        case .engineExited: return tr("Android quit while it was starting")
+        case .bootTimeout: return tr("The start took too long")
         case .adbUnavailable: return tr("Gawport cannot talk to Android")
-        case .unknown: return tr("Launch failed")
+        case .unknown: return tr("Did not start")
         }
     }
 }
@@ -118,7 +122,7 @@ public struct LifecycleSnapshot: Codable, Equatable, Sendable {
         func seconds(_ s: Double) -> String { String(format: "%.1f s", s) }
         // In place of the times: the line has little room.
         if lostState == true, [.spawning, .booting, .ready].contains(phase) {
-            let reason = tr("cold boot: last state not saved")
+            let reason = tr("started fresh: the last state was not saved")
             return phase == .ready ? tr("ready") + " · " + reason : reason
         }
         switch phase {
@@ -126,12 +130,12 @@ public struct LifecycleSnapshot: Codable, Equatable, Sendable {
             return tr("starting… \(seconds(elapsed))")
         case .booting:
             if let g = milestones.seconds(from: milestones.spawnedAt, to: milestones.grpcReadyAt) {
-                return tr("booting · engine ready after \(seconds(g))")
+                return tr("starting · Android Emulator ready after \(seconds(g))")
             }
-            return tr("booting… \(seconds(elapsed))")
+            return tr("starting… \(seconds(elapsed))")
         case .ready:
             if let b = milestones.seconds(from: milestones.spawnedAt, to: milestones.bootCompletedAt) {
-                return tr("ready · booted in \(seconds(b))")
+                return tr("ready · started in \(seconds(b))")
             }
             return tr("ready")
         case .stopping:

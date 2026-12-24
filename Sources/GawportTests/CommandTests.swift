@@ -28,7 +28,7 @@ func testLeftoversCanBeDeleted() {
     box.addInstance(1, name: "Ghost")
     try? FileManager.default.removeItem(at: box.avdRoot.appendingPathComponent("gawport_1.avd"))
     try? FileManager.default.removeItem(at: box.avdRoot.appendingPathComponent("gawport_1.ini"))
-    expect(box.ctl("delete", "Ghost").ok && box.ctl("list").out == "no instances", "an entry without files can go")
+    expect(box.ctl("delete", "Ghost").ok && box.ctl("list").out == "no devices", "an entry without files can go")
 
     box.addInstance(2, name: "Two")
     box.ctl("status", "Two")

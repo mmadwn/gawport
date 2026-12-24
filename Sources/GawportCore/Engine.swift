@@ -207,7 +207,7 @@ public enum Engine {
         // The engine looks for the image in the one SDK it is told about.
         let image = SystemImage(id: instance.systemImage)
         guard let sdk = image.flatMap(Sdk.root) else {
-            throw GawportError.failed(tr("The Android image of \(instance.name) is not installed: \(instance.systemImage)"))
+            throw SystemImage.isMissing(instance.systemImage)
         }
         childEnv["ANDROID_SDK_ROOT"] = sdk.path
         childEnv["ANDROID_HOME"] = sdk.path
@@ -224,7 +224,7 @@ public enum Engine {
         if portIsOpen(instance.grpcPort) {
             let message = tr("Port \(String(instance.grpcPort)) of this Mac is used by another program")
             LifecycleStore.shared.fail(instance.avdName, .portInUse, message)
-            throw GawportError.failed(message)
+            throw GawportError.failed(LaunchFailure.portInUse)
         }
         // One log per run, so a failure is explained by its own output.
         let log = instance.logFile
@@ -297,7 +297,7 @@ public enum Engine {
             }
         }
         guard result == 0 else {
-            throw GawportError.failed(tr("posix_spawn failed: \(String(cString: strerror(result)))"))
+            throw GawportError.failed(tr("macOS could not start Android Emulator: \(String(cString: strerror(result)))"))
         }
         return pid
     }
@@ -661,12 +661,15 @@ public enum Engine {
         return name
     }
 
+    /// Its console writes the file with the token when it starts.
+    private static var noAnswer: String { tr("Android Emulator did not answer. Stop the device, start it again, then try once more.") }
+
     /// Runs one command through the emulator console and returns its output.
     private static func consoleCommand(_ instance: Instance, _ command: String) throws -> String {
         let tokenURL = GawportPaths.engineHome.appendingPathComponent(".emulator_console_auth_token")
         guard let token = try? String(contentsOf: tokenURL, encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines), !token.isEmpty else {
-            throw GawportError.failed(tr("Emulator console auth token not found"))
+            throw GawportError.failed(noAnswer)
         }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/nc")
@@ -692,7 +695,7 @@ public enum Engine {
         progress?(tr("saving snapshot"))
         let text = try consoleCommand(instance, "avd snapshot save \(name)")
         guard text.contains("OK"), !text.contains("KO") else {
-            throw GawportError.failed(text.isEmpty ? tr("No response from the emulator console") : text)
+            throw GawportError.failed(text.isEmpty ? noAnswer : text)
         }
         progress?(tr("saved snapshot \(name)"))
     }
@@ -707,7 +710,7 @@ public enum Engine {
         progress?(tr("deleting snapshot"))
         let text = try consoleCommand(instance, "avd snapshot del \(name)")
         guard text.contains("OK"), !text.contains("KO") else {
-            throw GawportError.failed(text.isEmpty ? tr("No response from the emulator console") : text)
+            throw GawportError.failed(text.isEmpty ? noAnswer : text)
         }
         progress?(tr("deleted snapshot \(name)"))
     }

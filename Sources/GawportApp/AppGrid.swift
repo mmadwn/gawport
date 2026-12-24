@@ -65,7 +65,7 @@ struct AppGrid: View {
                         note(tr("Drop an APK file here to install it, or get apps from the Play Store.")).padding(.horizontal, bleed)
                     }
                     if !own.isEmpty { LazyVGrid(columns: items, alignment: .leading, spacing: 12) { ForEach(own, content: tile) } }
-                    if !own.isEmpty, !system.isEmpty { Text("Came with Android").foregroundStyle(.quiet).padding(.horizontal, bleed) }
+                    if !own.isEmpty, !system.isEmpty { Text("Came with Android").foregroundStyle(.quiet).accessibilityAddTraits(.isHeader).padding(.horizontal, bleed) }
                     if !system.isEmpty { LazyVGrid(columns: items, alignment: .leading, spacing: 12) { ForEach(system, content: tile) } }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -103,6 +103,7 @@ struct AppGrid: View {
         .help(app.name)
         .accessibilityLabel(app.name)
         .accessibilityHint(isReady ? "" : tr("Starts the device first"))
+        .accessibilityAddTraits(isFocused && selected == app.id ? .isSelected : [])
         .id(app.id)
     }
 

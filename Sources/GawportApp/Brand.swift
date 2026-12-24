@@ -8,7 +8,7 @@ extension NSColor {
     /// Teal means live, and nothing else. This one is for text and thin marks.
     static let live = brand(light: 0x09736C, dark: 0x32D8CD)
     /// Teal for filled shapes. Too pale in light mode to carry text or to be text.
-    static let liveFill = brand(light: 0x129A92, dark: 0x32D8CD)
+    static let liveFill = brand(light: 0x129A92, dark: 0x32D8CD, strong: (0x09736C, 0x6FEDE4))
     /// The brightest moment of a port that fills. Never as pale as the stage, or the fill would seem to shrink.
     static let liveGlint = brand(light: 0x32D8CD, dark: 0xD8FFFA)
     /// The one button that moves things on. macOS puts white or black on it, whichever reads better,
@@ -18,7 +18,7 @@ extension NSColor {
         return brand(light: 0x09736C, dark: 0x0B7D75)
     }()
     /// Failure and recording, and nothing else.
-    static let alarm = brand(light: 0xBE2323, dark: 0xFA6863)
+    static let alarm = brand(light: 0xBE2323, dark: 0xFB716C)
     /// Text that steps back. The system's own grey is only 4 to 1 on paper.
     static let quiet = brand(light: 0x6B675E, dark: 0x9AA0A8, strong: (0x4A473F, 0xC2C8D0))
     /// The chosen one of several tabs. Without colour, so that teal stays the only accent; macOS writes on it in white.
@@ -37,10 +37,11 @@ extension NSColor {
     // On a game, which has colours of its own, so light and dark mode make no difference.
 
     /// A key cap: our graphite, thin enough to see the game's button through it.
-    static let cap = NSColor(srgbRed: 18 / 255, green: 20 / 255, blue: 23 / 255, alpha: 0.72)
+    static let cap = named { _, isStrong in graphite.withAlphaComponent(isStrong ? 1 : 0.72) }
     /// The same while someone plays. Only the cap fades; its letter stays white.
-    static let quietCap = cap.withAlphaComponent(0.55)
-    static let capRing = NSColor(white: 1, alpha: 0.35)
+    static let quietCap = named { _, isStrong in graphite.withAlphaComponent(isStrong ? 0.9 : 0.55) }
+    static let capRing = named { _, isStrong in NSColor(white: 1, alpha: isStrong ? 0.9 : 0.35) }
+    private static let graphite = NSColor(srgbRed: 18 / 255, green: 20 / 255, blue: 23 / 255, alpha: 1)
     /// Over the picture while its controls are edited.
     static let dim = NSColor(white: 0, alpha: 0.45)
 
@@ -53,12 +54,15 @@ extension NSColor {
         }
     }
 
+    /// For tests and pictures: macOS only hands out the stronger appearances while the setting is on.
+    nonisolated(unsafe) static var isAlwaysStrong = false
+
     /// `isStrong` is Increase Contrast in System Settings.
     private static func named(_ pick: @escaping @Sendable (_ isDark: Bool, _ isStrong: Bool) -> NSColor) -> NSColor {
         NSColor(name: nil) { appearance in
             let name = appearance.bestMatch(from: [.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua])
             return pick(name == .darkAqua || name == .accessibilityHighContrastDarkAqua,
-                        name == .accessibilityHighContrastAqua || name == .accessibilityHighContrastDarkAqua)
+                        isAlwaysStrong || name == .accessibilityHighContrastAqua || name == .accessibilityHighContrastDarkAqua)
         }
     }
 }

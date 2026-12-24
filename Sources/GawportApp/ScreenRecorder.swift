@@ -18,7 +18,7 @@ final class ScreenRecorder {
         file = folder.appendingPathComponent(Screenshots.fileName(name, "mp4"))
         movie = try Movie(size, file)
         self.renderer = renderer
-        guard let device = renderer.device else { throw GawportError.failed(tr("This Mac has no Metal device.")) }
+        guard let device = renderer.device else { throw GawportError.failed(tr("Gawport cannot use the graphics of this Mac.")) }
         CVMetalTextureCacheCreate(nil, nil, device, nil, &cache)
         let movie = movie
         link.watchAudio { movie.add(sound: $0) }

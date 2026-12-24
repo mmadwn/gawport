@@ -4,27 +4,28 @@ import GawportGRPC
 import GawportInput
 
 let usage = """
-gawport — Android emulator instance manager
+gawport: Android devices on this Mac, from the command line
 
   gawport setup [--image ID] [--accept-terms]
       download what is missing from Google; without the flag, show Google's terms
-  gawport list
+  gawport list                    your devices: number, name, files, screen, power, state, port
   gawport create <name> [hardware] [--image ID] [--device ID] [--storage GB]
-  gawport images                  Android images installed on this Mac
-  gawport devices                 screens of real phones and tablets
+  gawport images                  Android versions on this Mac, for --image
+  gawport devices                 real phones and tablets, for --device
   gawport config <name> [hardware] [--preset NAME]
       hardware: --cores N --ram MB --width W --height H --dpi D --hz 60|90|120
                 --profile economy|balanced|high --driver automatic|kosmickrisp|moltenvk
-  gawport presets
-  gawport prefs <name>
+  gawport presets                 screens, for --preset
+  gawport prefs <name>            the hardware of a device
   gawport boot <name> [--windowed] [--cold] [--snapshot NAME] [--wait]
+      start a device; --cold starts it fresh, --wait returns once Android is ready
   gawport stop <name>
-  gawport delete <name>
+  gawport status <name>
+  gawport delete <name>           move a device to the Trash
   gawport rename <name> <new name>
   gawport clone <name> <new name>
   gawport backup <name> <file>
   gawport restore <file> [<new name>]
-  gawport status <name>
   gawport snapshots <name>
   gawport snapshot-save <name> <snapshot>
   gawport snapshot-delete <name> <snapshot>
@@ -43,16 +44,16 @@ gawport — Android emulator instance manager
   gawport shake <name>
   gawport airplane <name> on|off
   gawport proxy <name> <host:port>|off
-  gawport root <name> on|off      only on images without the Play Store
-  gawport camera <name> mac|test        from the next boot
-  gawport microphone <name> on|off      from the next boot
-  gawport send <name> <file>...   copy files to the guest's Downloads
+  gawport root <name> on|off      only on devices without the Play Store
+  gawport camera <name> mac|test        counts from the next start
+  gawport microphone <name> on|off      counts from the next start
+  gawport send <name> <file>...   copy files to Downloads on the device
   gawport sync <name>             sync the shared folder once
   gawport tap <name> <x> <y> [--times N] [--every MS]
       x and y are fractions of the picture, from 0 to 1
   gawport macros
   gawport play <name> <macro> [--times N | --loop] [--speed X]
-  gawport engine [<path>|auto]    show or pick the emulator build
+  gawport engine [<path>|auto]    show or choose the Android Emulator that devices run on
 """
 
 /// The command line after the command: positional words, `--flag`s and
@@ -139,7 +140,7 @@ struct Arguments {
     }
 }
 
-/// Runs input against a booted instance and returns once it has arrived.
+/// Runs input against a running instance and returns once it has arrived.
 @MainActor
 func play(on instance: Instance, _ actions: (PlayerInput) async throws -> Void) async throws {
     guard let access = Engine.grpcAccess(instance) else { throw GawportError.failed("\(instance.name) is not running.") }
@@ -184,7 +185,7 @@ func run(_ command: String, _ args: inout Arguments) async throws {
     case "list":
         try args.finish()
         let all = store.all.map(Engine.refresh)
-        if all.isEmpty { print("no instances") }
+        if all.isEmpty { print("no devices") }
         for i in all {
             print("\(i.id)\t\(i.name)\t\(i.avdName)\t\(i.width)x\(i.height)\t\(i.cores)c/\(i.memoryMB)MB\t"
                 + "\(i.isRunning ? "running" : "stopped")\tport \(i.port)")
@@ -247,7 +248,7 @@ func run(_ command: String, _ args: inout Arguments) async throws {
         let snapshot = try args.option("--snapshot")
         try args.finish()
         let pid = try Engine.boot(instance, headless: !windowed, cold: cold, snapshot: snapshot, monitored: false)
-        print("booted pid \(pid) on \(instance.serial)")
+        print("started \(instance.name): pid \(pid), \(instance.serial)")
         guard wait else { return try spawnMonitor(of: instance, engine: pid) }
         Engine.runBootMonitor(instance, engine: pid)
         let life = LifecycleStore.shared.snapshot(instance.avdName)
@@ -255,7 +256,7 @@ func run(_ command: String, _ args: inout Arguments) async throws {
         print("ready")
 
     case "monitor":
-        let instance = try args.instance(), text = try args.word("PID of the engine")
+        let instance = try args.instance(), text = try args.word("PID of the emulator")
         try args.finish()
         guard let pid = Int32(text) else { throw GawportError.failed("A PID is a number, not “\(text)”.") }
         Engine.runBootMonitor(instance, engine: pid)
@@ -468,7 +469,7 @@ func run(_ command: String, _ args: inout Arguments) async throws {
 
     case "macros":
         try args.finish()
-        print(Macro.names.isEmpty ? "no macros; record one in a player" : Macro.names.joined(separator: "\n"))
+        print(Macro.names.isEmpty ? "no macros; record one in the window of a device" : Macro.names.joined(separator: "\n"))
 
     case "play":
         let instance = try args.instance(), macro = try Macro.load(args.word("macro name"))
@@ -521,7 +522,7 @@ func printEngines() {
     let current = EngineBinary.current
     var engines = EngineBinary.installed
     if let current, !engines.contains(current) { engines.insert(current, at: 0) }
-    if engines.isEmpty { print("no engine installed") }
+    if engines.isEmpty { print("Android Emulator is not installed") }
     for engine in engines {
         print("\(engine == current ? "*" : " ") \(engine.label)  \(engine.url.path)\(engine.standing.map { "  (\($0))" } ?? "")")
     }
