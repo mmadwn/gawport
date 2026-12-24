@@ -13,6 +13,7 @@ import android.graphics.Color;
 import android.graphics.drawable.AdaptiveIconDrawable;
 import android.graphics.drawable.Drawable;
 import android.os.Looper;
+import android.os.ParcelFileDescriptor;
 import android.util.DisplayMetrics;
 import java.io.BufferedOutputStream;
 import java.io.ByteArrayOutputStream;
@@ -82,9 +83,17 @@ public final class Helper {
         return manager;
     }
 
-    /** Above 0 when someone has chosen a picture for the home or the lock screen. */
-    private static int wallpaperId(WallpaperManager manager) {
-        return Math.max(manager.getWallpaperId(WallpaperManager.FLAG_SYSTEM), manager.getWallpaperId(WallpaperManager.FLAG_LOCK));
+    /**
+     * Above 0 when someone has chosen a picture for the home or the lock screen, or a live wallpaper. From its
+     * second start on, Android has a number for its own picture too, but no file.
+     */
+    private static int wallpaperId(WallpaperManager manager) throws IOException {
+        boolean isChosen = manager.getWallpaperInfo() != null;
+        for (int which : new int[] {WallpaperManager.FLAG_SYSTEM, WallpaperManager.FLAG_LOCK}) {
+            try (ParcelFileDescriptor picture = manager.getWallpaperFile(which)) { isChosen |= picture != null; }
+        }
+        if (!isChosen) return 0;
+        return Math.max(1, Math.max(manager.getWallpaperId(WallpaperManager.FLAG_SYSTEM), manager.getWallpaperId(WallpaperManager.FLAG_LOCK)));
     }
 
     private static void setWallpaper(WallpaperManager manager) throws IOException {

@@ -13,10 +13,12 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Parcel;
 import android.os.UserHandle;
 import android.provider.Settings;
 import android.view.View;
 import android.window.OnBackInvokedDispatcher;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -161,16 +163,42 @@ public final class Home extends Activity {
     // The wallpaper
 
     /**
-     * Darkens a bright picture until white text on it has a contrast of 4.5 to 1. Ours is dark enough as it is.
+     * Darkens a picture until white text has a contrast of 4.5 to 1 on nearly all of it. Ours is dark enough.
      */
     private void shade(WallpaperColors colors) {
-        float light = 0;
-        if (colors != null) {
-            for (Color color : new Color[] {colors.getPrimaryColor(), colors.getSecondaryColor()}) if (color != null) light = Math.max(light, color.luminance());
-        }
-        // In places a picture is brighter than its main colours.
-        light = Math.min(light * 1.4f, 1);
-        float most = 1.05f / 4.5f - 0.05f;
+        float light = colors == null ? 0 : brightest(colors), most = 1.05f / 4.5f - 0.05f;
         desk.setShade(light > most ? 1 - (float) Math.pow(most / light, 1 / 2.2) : 0);
+    }
+
+    /**
+     * How bright the picture gets, without the brightest three of a hundred parts. The colors that Android calls
+     * the main ones are the most colorful, and may miss a white sky. How much there is of each color is only in
+     * the parcel, since Android 12; without that, the main ones have to do.
+     */
+    private static float brightest(WallpaperColors colors) {
+        Parcel parcel = Parcel.obtain();
+        try {
+            colors.writeToParcel(parcel, 0);
+            parcel.setDataPosition(0);
+            for (int main = parcel.readInt(); main > 0; main--) parcel.readInt();
+            int count = parcel.readInt();
+            if (count > 0 && parcel.dataAvail() == count * 8 + 4) {
+                float[][] parts = new float[count][];
+                float all = 0, seen = 0;
+                for (int i = 0; i < count; i++) {
+                    parts[i] = new float[] {Color.luminance(parcel.readInt()), parcel.readInt()};
+                    all += parts[i][1];
+                }
+                Arrays.sort(parts, (a, b) -> Float.compare(b[0], a[0]));
+                for (float[] part : parts) if ((seen += part[1]) > all * 0.03f) return part[0];
+            }
+        } finally {
+            parcel.recycle();
+        }
+        float light = 0;
+        for (Color color : new Color[] {colors.getPrimaryColor(), colors.getSecondaryColor(), colors.getTertiaryColor()}) {
+            if (color != null) light = Math.max(light, color.luminance());
+        }
+        return light;
     }
 }
