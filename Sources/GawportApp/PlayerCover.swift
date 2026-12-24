@@ -83,29 +83,44 @@ struct PlayerCover: View {
     var picture: NSImage?
     var actions = DeviceActions()
 
-    private var light: ScreenLight { if case .waiting(let part) = content { .waking(part) } else { .off } }
-
-    private var background: NSImage {
-        if case .waiting = content { return ScreenPicture.wallpaper(for: panel) }
-        return picture ?? ScreenPicture.wallpaper(for: panel)
+    private var port: PortState {
+        switch content {
+        case .waiting(let part): return .filling(part)
+        case .stopping, .stopped: return .stopped
+        case .failed, .refused: return .failed
+        }
     }
 
+    private var screen: NSImage? { if case .waiting = content { nil } else { picture } }
+
     var body: some View {
-        VStack(spacing: 20) { words }
-            .multilineTextAlignment(.center)
-            .foregroundStyle(.white)
-            .padding(24)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background {
-                Image(nsImage: background).resizable().scaledToFill().saturation(light.look.saturation)
-                    .overlay(.black.opacity(1 - light.look.brightness))
-                    .animation(.easeInOut(duration: 0.4), value: light)
-                    .accessibilityHidden(true)
+        GeometryReader { area in
+            ViewThatFits(in: .vertical) {
+                // In a low window the device gives way to the words, and in the lowest it goes.
+                page(area.size, device: 0.5, floor: 0.62)
+                page(area.size, device: 0.42, floor: 0.5)
+                page(area.size, device: 0.32, floor: 0.38)
+                VStack(spacing: 20) { words }
             }
-            .clipped()
-            .capsuleButtons()
-            // It lies on a dark picture, whatever the rest of the Mac looks like.
-            .environment(\.colorScheme, .dark)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 24)
+            .frame(width: area.size.width, height: area.size.height)
+        }
+        .background(.stage)
+        .capsuleButtons()
+    }
+
+    /// The device in its port, as in the main window, and what there is to say below it. The port stays where it
+    /// is, whatever is said. Both numbers are parts of the height.
+    private func page(_ area: CGSize, device: CGFloat, floor: CGFloat) -> some View {
+        let panel = screen?.size ?? panel
+        return VStack(spacing: 28) {
+            DeviceFrame(shape: .onPort(panel, in: CGSize(width: area.width - 48, height: area.height * device)), picture: screen ?? ScreenPicture.wallpaper(for: panel), state: port)
+                .frame(height: (area.height * floor).rounded(), alignment: .bottom)
+                // The words say the same.
+                .accessibilityHidden(true)
+            VStack(spacing: 20) { words }.padding(.bottom, 20).frame(maxHeight: .infinity, alignment: .top)
+        }
     }
 
     @ViewBuilder

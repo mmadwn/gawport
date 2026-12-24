@@ -83,9 +83,7 @@ struct FirstRunView: View {
     /// What the download is for. It stands dark on an empty port, and wakes up as that fills.
     private func device(in stage: CGSize) -> some View {
         let panel = isRepair ? FirstDevice.Shape.phone.panel : model.firstDevice.shape.panel
-        let scale = min((stage.width - 2 * Metrics.portOverhang - 28) / panel.width, (stage.height - Metrics.portStage / 2) / panel.height)
-        return DeviceFrame(panel: panel, picture: HomeScreen.image(for: panel), state: port)
-            .frame(width: panel.width * scale + 2 * Metrics.portOverhang, height: panel.height * scale + Metrics.portStage / 2)
+        return DeviceFrame(shape: .onPort(panel, in: CGSize(width: stage.width - 28, height: stage.height)), picture: HomeScreen.image(for: panel), state: port)
             .padding(.leading, 28)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(tr("Download"))
@@ -161,7 +159,7 @@ private struct FirstDeviceForm: View {
         let isChosen = device.shape == shape
         return Button { device.shape = shape } label: {
             VStack(spacing: 8) {
-                DeviceScreen(panel: shape.panel, picture: ScreenPicture.wallpaper(for: shape.panel, side: 160), light: isChosen ? .on : .off).frame(width: 56, height: 48)
+                SmallDevice(panel: shape.panel, picture: ScreenPicture.wallpaper(for: shape.panel, side: 160), light: isChosen ? .on : .off).frame(width: 56, height: 48)
                 Text(shape.title)
             }
             .frame(width: 88, height: 88)

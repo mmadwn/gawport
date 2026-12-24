@@ -89,6 +89,8 @@ private let crowded = Keymap(controls: [
 @MainActor let playerScenes = [
     player("streaming", Samples.pixel, Samples.home720, width: 392),
     player("streaming-smallest", long, Samples.home720, width: PlayerLayout.narrowest),
+    // As white as the bars around it.
+    player("streaming-white", Samples.pixel, Samples.page, width: 392),
     player("streaming-landscape", Samples.racing, Samples.game, width: 1000),
     player("waiting", Samples.pixel, nil, then: finds(Samples.starting())),
     player("waiting-off", long, nil, width: PlayerLayout.narrowest, then: finds(Samples.stopped())),
@@ -105,6 +107,7 @@ private let crowded = Keymap(controls: [
     player("typing", Samples.racing, Samples.game, width: 1000, controls: racingControls, isOn: false),
     player("full-screen", Samples.racing, Samples.game, width: 1400, controls: racingControls, isFullscreen: true),
     player("full-screen-tablet", Samples.tablet, Samples.homeTablet, width: 1400, isFullscreen: true),
+    player("full-screen-waiting", Samples.pixel, nil, width: 1400, isFullscreen: true, then: finds(Samples.starting())),
     player("first-controls", Samples.pixel, Samples.home720, width: 392) { player in
         player.toggleControlsEditor()
         player.view.surface.draft?.add(.stick)

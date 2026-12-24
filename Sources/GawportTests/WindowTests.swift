@@ -86,9 +86,6 @@ func testTheCoverLeavesTheKeyboard() {
     let middle = player.view.hitTest(NSPoint(x: surface.frame.midX, y: surface.frame.midY))
     expect(!surface.cover.isHidden && surface.cover.rootView.content == .waiting(0), "without a picture the window waits for one: \(surface.cover.rootView.content)")
     expect(middle === surface.cover && middle?.acceptsFirstResponder == false, "a click on it leaves the keyboard with the game: \(String(describing: middle))")
-    // White words on the brightest picture there can be, as dark as it is made.
-    let brightness = ScreenLight.off.look.brightness
-    expect(contrast(.white, NSColor(srgbRed: brightness, green: brightness, blue: brightness, alpha: 1), .darkAqua) >= 4.5, "and it can be read on any last picture")
     player.controller.close()
 }
 
@@ -323,6 +320,12 @@ func testPlayerLayout() {
         let layout = PlayerLayout(shape: shape), ratio = shape.height / shape.width
         for width in stride(from: layout.least.width, through: 1400, by: 1) {
             let content = layout.content(width: width), picture = layout.picture(in: content), bar = content.height - picture.height
+            for scale in [1, 2] as [CGFloat] {
+                // Windows have whole pixels. The rest of one was a dark line at a side of the picture.
+                let drawn = CGSize(width: width * scale, height: (picture.height * scale).rounded())
+                let area = FrameRenderer.picture(PixelSize(Int(shape.width), Int(shape.height)), in: drawn)
+                if area != CGRect(origin: .zero, size: drawn) { expect(false, "\(shape) at \(width) fills its place: \(area) in \(drawn)") }
+            }
             guard abs(picture.height / picture.width - ratio) > 1e-9 || abs(bar - PlayerLayout.bar) > 0.5 || picture.width != width else { continue }
             expect(false, "\(shape) at \(width) keeps its shape: \(picture) in \(content)")
         }
@@ -353,6 +356,9 @@ func testWindowKeepsTheShape() async {
         // To the nearest pixel, and those are larger on some screens.
         let least = 0.51 / window.backingScaleFactor
         expect(abs(picture.height - picture.width * CGFloat(shape.height) / CGFloat(shape.width)) <= least, "no letterbox \(what): \(picture)")
+        let edges = player.view.edges.map(\.frame)
+        expect(edges.map(\.minX) == [0, 0] && edges.map(\.width) == [picture.width, picture.width] && edges[0].maxY == picture.maxY && edges[1].minY == picture.minY,
+               "the picture has the same hairline above and below \(what): \(edges)")
         expect(bar.maxY == picture.minY && bar.minY == 0 && picture.maxY == player.view.bounds.height && abs(bar.height - PlayerLayout.bar) <= 1,
                "the bar is under the picture \(what): \(bar)")
     }
@@ -399,6 +405,7 @@ func testBarInFullScreen() async {
     player.window.setContentSize(NSSize(width: 1200, height: 750))
     view.layoutSubtreeIfNeeded()
     expect(player.surface.frame == view.bounds && player.chrome.frame.minY == 0, "the bar lies over the picture")
+    expect(view.edges.allSatisfy(\.isHidden), "which goes to the edges of the screen, without a line around it")
     player.window.appearance = NSAppearance(named: .aqua)
     expect(player.chrome.effectiveAppearance.name == .darkAqua, "and is dark there in light mode too: \(player.chrome.effectiveAppearance.name.rawValue)")
     await pause(2)
@@ -419,7 +426,7 @@ func testBarInFullScreen() async {
     player.controller.windowWillExitFullScreen(note)
     player.controller.windowDidExitFullScreen(note)
     await pause(2)
-    expect(!player.chrome.isHidden && player.chrome.alphaValue == 1, "in a window it is always there")
+    expect(!player.chrome.isHidden && player.chrome.alphaValue == 1 && !view.edges.contains(where: \.isHidden), "in a window it is always there")
     expect(player.chrome.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua, "and looks like the window")
     player.controller.close()
 }

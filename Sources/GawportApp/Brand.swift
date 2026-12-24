@@ -44,6 +44,12 @@ extension NSColor {
     static let screenOff = brand(light: 0xE9E5DC, dark: 0x22262B)
     /// The hairline around every picture, pure black or white so that it takes no side.
     static let ring = named { isDark, isStrong in NSColor(white: isDark ? 1 : 0, alpha: isStrong ? 0.45 : 0.1) }
+    /// The body of a device, and the edge of it that catches the light: the phone of the icon. They stay as they
+    /// are in light and dark, like a thing. In the dark, the edge is the ring that sets it apart.
+    static let deviceBody = brand(light: 0x07090B, dark: 0x07090B)
+    static let deviceRim = brand(light: 0x4A525B, dark: 0x4A525B, strong: (0x07090B, 0xA0A8B0))
+    /// The whole body of a very small device.
+    static let deviceLine = brand(light: 0x07090B, dark: 0x4A525B, strong: (0x07090B, 0xA0A8B0))
     /// Under a device in light mode. In dark mode the ring does this work.
     static let deviceShadow = named { isDark, _ in NSColor(white: 0, alpha: isDark ? 0 : 0.14) }
 
@@ -94,6 +100,9 @@ extension ShapeStyle where Self == Color {
     static var portEdge: Color { Color(nsColor: .portEdge) }
     static var screenOff: Color { Color(nsColor: .screenOff) }
     static var ring: Color { Color(nsColor: .ring) }
+    static var deviceBody: Color { Color(nsColor: .deviceBody) }
+    static var deviceRim: Color { Color(nsColor: .deviceRim) }
+    static var deviceLine: Color { Color(nsColor: .deviceLine) }
     static var deviceShadow: Color { Color(nsColor: .deviceShadow) }
     static var cap: Color { Color(nsColor: .cap) }
     static var quietCap: Color { Color(nsColor: .quietCap) }
@@ -124,8 +133,10 @@ enum Metrics {
     static let portOverhang: CGFloat = 26
     /// The part of a stopped device that is down in its port.
     static let sunk = 0.16
-    /// Corners of a device, as a part of its short side.
-    static let deviceCorner = 0.07
+    /// How thick the body of a device is, and how round the corners of its screen are, as parts of the
+    /// screen's short side. Rounder corners cut into Android's clock: `testTheStatusBarIsWhole`. The phone
+    /// of the icon has the same numbers in `make-icon.swift`.
+    static let deviceEdge = 0.05, deviceCorner = 0.032
     /// How bright and how colourful the screen of a device is while it is off, and how much of the way
     /// from there to its full light it goes during a start.
     static let off = (brightness: 0.35, saturation: 0.5), waking = (from: 0.2, to: 0.85)

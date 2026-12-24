@@ -120,10 +120,18 @@ private extension NSImage {
     }()
 }
 
-/// The upper edge of the bar. A separator of the system's reaches past its own edges, into the picture.
-private final class Hairline: NSView {
+/// An edge of the picture or of the bar. A separator of the system's reaches past its own edges.
+final class Hairline: NSView {
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
     override var wantsUpdateLayer: Bool { true }
     override func updateLayer() { layer?.backgroundColor = NSColor.ring.cgColor }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 /// The bar under the picture, in which the device is docked: how the device is doing, the phone's
@@ -285,6 +293,8 @@ final class PlayerChrome: NSView {
     }
 
     func setFullscreen(_ isOn: Bool) {
+        // In a window the picture has a line of its own.
+        line.isHidden = !isOn
         buttons[.fullscreen]?.show(symbol: isOn ? "arrow.down.right.and.arrow.up.left" : PlayerControl.fullscreen.symbol,
                                    label: isOn ? tr("Exit Full Screen") : PlayerControl.fullscreen.label, shortcut: isOn ? "Esc" : "⌃⌘F")
     }

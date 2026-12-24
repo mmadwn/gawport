@@ -224,10 +224,12 @@ final class FrameRenderer {
         return true
     }
 
-    /// The largest centered rectangle with the picture's shape.
+    /// The largest centered rectangle with the picture's shape. What is missing by a pixel or two is only
+    /// rounding, and would be a dark line at the side of a window.
     static func picture(_ size: PixelSize, in bounds: CGSize) -> CGRect {
         let scale = min(bounds.width / CGFloat(size.width), bounds.height / CGFloat(size.height))
         let width = CGFloat(size.width) * scale, height = CGFloat(size.height) * scale
+        if bounds.width - width < 2.5, bounds.height - height < 2.5 { return CGRect(origin: .zero, size: bounds) }
         return CGRect(x: (bounds.width - width) / 2, y: (bounds.height - height) / 2, width: width, height: height)
     }
 

@@ -24,9 +24,8 @@ extension Samples {
         NSColor(srgbRed: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: alpha)
     }
 
-    private static func write(_ text: String, _ size: CGFloat, at point: CGPoint, centred: Bool = false, _ alpha: CGFloat = 1) {
-        let line = NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: size, weight: .medium), .foregroundColor: NSColor(white: 1, alpha: alpha)])
-        line.draw(at: CGPoint(x: point.x - (centred ? line.size().width / 2 : 0), y: point.y))
+    private static func write(_ text: String, _ size: CGFloat, at point: CGPoint) {
+        NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: size, weight: .medium), .foregroundColor: NSColor.white]).draw(at: point)
     }
 
     /// Fills its square, as the ones from the guest do. The same name has the same picture everywhere.
@@ -56,23 +55,19 @@ extension Samples {
         return picture.cgImage(forProposedRect: nil, context: nil, hints: nil)!
     }
 
-    /// Gawport's home screen with the sample apps on it, in the places of `tools/gawport-home`.
+    /// Gawport's home screen with the sample apps on it.
     private static func homeScreen(_ size: CGSize) -> NSImage {
-        let empty = HomeScreen.image(for: size, side: max(size.width, size.height), now: Date(timeIntervalSince1970: 1_798_082_640), locale: Locale(identifier: "en_US"))
-        return draw(size) { _ in
-            let unit = min(size.width, size.height) / 720, isWide = size.width > size.height
-            empty.draw(in: CGRect(origin: .zero, size: size), from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: nil)
-            let columns = isWide ? 6 : 4, step = (isWide ? 190 : 164) * unit, side = 120 * unit, top = size.height * 0.24 + (isWide ? 100 : 150) * unit
-            for (i, app) in apps.filter({ !$0.isSystem }).enumerated() {
-                let x = size.width / 2 + step * (CGFloat(i % columns) - CGFloat(columns - 1) / 2), y = top + 200 * unit * CGFloat(i / columns)
-                let place = CGRect(x: x - side / 2, y: y, width: side, height: side)
-                NSGraphicsContext.saveGraphicsState()
-                NSBezierPath(roundedRect: place, xRadius: 28 * unit, yRadius: 28 * unit).addClip()
-                NSImage(cgImage: iconPicture(app.name), size: place.size).draw(in: place, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-                NSGraphicsContext.restoreGraphicsState()
-                write(app.name, 26 * unit, at: CGPoint(x: x, y: y + side + 10 * unit), centred: true)
-            }
-        }
+        func shown(_ app: GuestApp) -> HomeScreen.App { .init(name: app.name, icon: NSImage(cgImage: iconPicture(app.name), size: CGSize(width: 192, height: 192))) }
+        let groups = AppGrid.groups(apps, matching: ""), day = Date(timeIntervalSince1970: 1_798_082_640)
+        return HomeScreen.image(for: size, side: max(size.width, size.height), now: day, locale: Locale(identifier: "en_US"), apps: groups.own.map(shown), dock: groups.needed.map(shown))
+    }
+
+    /// An app with a white ground.
+    static let page = draw(CGSize(width: 720, height: 1600)) { _ in
+        NSColor.white.setFill()
+        CGRect(x: 0, y: 0, width: 720, height: 1600).fill()
+        NSColor(white: 0.9, alpha: 1).setFill()
+        for y in stride(from: 160, to: 1500, by: 150) { NSBezierPath(roundedRect: CGRect(x: 40, y: y, width: 640, height: 110), xRadius: 24, yRadius: 24).fill() }
     }
 
     /// A racing game with buttons at its edges, bright where the controls lie.
