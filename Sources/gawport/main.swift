@@ -505,8 +505,7 @@ func run(_ command: String, _ args: inout Arguments) async throws {
 func printStatus(_ instance: Instance) {
     let adb = Engine.adb(instance)
     let booted = instance.isRunning && adb?.isBooted() == true
-    LifecycleStore.shared.observe(instance.avdName, running: instance.isRunning,
-                                  grpcOpen: Engine.grpcReady(instance), booted: booted)
+    Engine.observe(instance, booted: booted)
     let life = LifecycleStore.shared.snapshot(instance.avdName), steps = life.milestones
     print("running: \(instance.isRunning)")
     print("booted:  \(booted)")

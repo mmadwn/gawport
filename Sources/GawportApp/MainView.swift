@@ -254,7 +254,7 @@ extension AppModel {
         case .running: return tr("Running")
         case .filling: return tr("Starting")
         case .asking: return tr("Needs your permission")
-        case .failed: return tr("Could not start")
+        case .failed: return life.failure?.kind == .died ? tr("Ended unexpectedly") : tr("Could not start")
         case .stopped:
             if operations[instance.id]?.kind == .stop || life.phase == .stopping { return tr("Stopping") }
             return life.milestones.spawnedAt == nil ? tr("New") : tr("Stopped")

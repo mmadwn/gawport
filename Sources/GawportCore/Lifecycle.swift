@@ -40,6 +40,8 @@ public struct LaunchFailure: Codable, Sendable, Equatable {
         case spawn
         case portInUse
         case engineExited
+        /// It was up, and nobody stopped it.
+        case died
         case bootTimeout
         case adbUnavailable
         case unknown
@@ -67,7 +69,7 @@ public struct LaunchFailure: Codable, Sendable, Equatable {
             recovery = [.retry, .coldBoot, .openLog]
         case .adbUnavailable:
             recovery = [.openLog]
-        case .unknown:
+        case .died, .unknown:
             recovery = [.retry, .openLog]
         }
     }
@@ -81,6 +83,7 @@ public struct LaunchFailure: Codable, Sendable, Equatable {
         case .spawn: return tr("Android Emulator did not start")
         case .portInUse: return tr("The connection is in use")
         case .engineExited: return tr("Android quit while it was starting")
+        case .died: return tr("Ended unexpectedly")
         case .bootTimeout: return tr("The start took too long")
         case .adbUnavailable: return tr("Gawport cannot talk to Android")
         case .unknown: return tr("Could not start")
@@ -249,16 +252,22 @@ public final class LifecycleStore: @unchecked Sendable {
 
     /// Reconciles the stored phase with a live probe. Safe to call from any
     /// process; fills milestones the first time each step is observed.
-    public func observe(_ avd: String, running: Bool, grpcOpen: Bool, booted: Bool) {
+    /// `endedInOrder` is asked about an engine that is gone.
+    public func observe(_ avd: String, running: Bool, grpcOpen: Bool, booted: Bool, endedInOrder: () -> Bool = { true }) {
         mutate(avd) { snap in
             if !running {
                 // Between the click and the engine there is a moment, and more than one on a busy Mac.
                 if snap.phase == .spawning, snap.engine == nil, let start = snap.milestones.spawnedAt, -start.timeIntervalSinceNow < 60 { return }
-                // Nobody stopped it, so it quit on its way up. Whoever watches that start adds the engine's last
-                // words. This look only came first, and "stopped" would have silenced the watcher.
                 if [.spawning, .booting].contains(snap.phase), let start = snap.milestones.spawnedAt, -start.timeIntervalSinceNow < 300 {
+                    // Launched a moment ago, and not in the list of instances yet.
+                    if let engine = snap.engine, pidAlive(engine) { return }
+                    // Nobody stopped it, so it quit on its way up. Whoever watches that start adds the engine's last
+                    // words. This look only came first, and "stopped" would have silenced the watcher.
                     snap.phase = .failed
                     snap.failure = LaunchFailure(kind: .engineExited, message: "")
+                } else if snap.phase == .ready, !endedInOrder() {
+                    snap.phase = .failed
+                    snap.failure = LaunchFailure(kind: .died, message: "")
                 } else if ![.stopped, .failed, .stopping].contains(snap.phase) {
                     snap.phase = .stopped
                 }

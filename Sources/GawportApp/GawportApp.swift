@@ -41,6 +41,9 @@ public struct GawportApp: App {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// A device is a window, and never a tab. This also takes Show Tab Bar out of the menu.
+    func applicationWillFinishLaunching(_ notification: Notification) { NSWindow.allowsAutomaticWindowTabbing = false }
+
     /// SwiftUI opens the window once the app is active, which a binary started
     /// from a shell is not. Finder starts it from launchd and activates it.
     func applicationDidFinishLaunching(_ notification: Notification) {

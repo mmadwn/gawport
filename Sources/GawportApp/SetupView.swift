@@ -42,6 +42,8 @@ final class Setup: ObservableObject {
     }
 
     var bytes: Int64 { packages.map(\.bytes).reduce(0, +) }
+    /// What is not here yet, which is less after a download that was cancelled.
+    var left: [SdkPackage] { packages.filter { !finished.contains($0.id) } }
     /// How far everything is. A package counts as its bytes; the last quarter of that is unpacking it.
     var progress: Double {
         guard phase != .done else { return 1 }
@@ -78,7 +80,7 @@ final class Setup: ObservableObject {
 
     /// Downloads what is not there yet, also after a failure.
     func install() {
-        let left = packages.filter { !finished.contains($0.id) }
+        let left = left
         // Said before the download, not after most of it.
         if let short = SdkInstaller.shortage(for: left) { return phase = .failed(.full(needed: short.needed, free: short.free)) }
         guard let first = left.first else { return phase = .done }
@@ -165,7 +167,10 @@ struct Agreement: View {
             }
             Button("Download") { setup.install() }.primaryAction().controlSize(.large).keyboardShortcut(.defaultAction).disabled(!setup.isAccepted)
             HStack(spacing: 6) {
-                Text("\(size(setup.bytes)) to download, about \(roughSize(SdkInstaller.space(for: setup.packages))) of free space needed").foregroundStyle(.quiet).monospacedDigit()
+                let space = roughSize(SdkInstaller.space(for: setup.left))
+                Text(setup.arrived == 0 ? tr("\(size(setup.bytes)) to download, about \(space) of free space needed")
+                     : tr("\(size(setup.bytes - setup.arrived)) left to download, about \(space) of free space needed"))
+                    .foregroundStyle(.quiet).monospacedDigit()
                 PackageDetails(setup: setup)
             }
         }

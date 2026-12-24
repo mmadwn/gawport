@@ -56,7 +56,7 @@ private let small = CGSize(width: 760, height: 480)
         (device.sharesFolder, device.forwardsNotifications, device.usesMacCamera) = (true, true, true)
         return three(device, Samples.running(device, Samples.home720))
     },
-    .window("main-device-testing", CGSize(width: 460, height: 760)) {
+    .window("main-device-testing", CGSize(width: 460, height: 860)) {
         DeviceTab(instance: Samples.device(1, "Pixel", image: "system-images;android-36.1;google_apis;arm64-v8a"), isReady: true, showsTesting: true)
             .padding(.horizontal, 20).background(.stage).capsuleButtons().environmentObject(AppModel(showing: []))
     },
@@ -100,6 +100,10 @@ private let small = CGSize(width: 760, height: 480)
     },
     main("stopped") { three(Samples.pixel, Samples.stopped()) },
     main("stopped-landscape") { three(Samples.racing, Samples.stopped(Samples.game)) },
+    // Between the first start and its first picture.
+    main("running-first") { fresh(Samples.pixel, .init(isRunning: true, life: Samples.life(.ready))) },
+    main("ended") { three(Samples.pixel, Samples.failed(.died)) },
+    .window("main-behind", isInFront: false) { MainView().environmentObject(three(Samples.pixel, Samples.stopped())) },
     main("new") { fresh(Samples.tablet, Samples.new) },
     main("failed") { three(Samples.pixel, Samples.failed()) },
     main("failed-approval") { three(Samples.pixel, Samples.failed(.adbUnavailable)) },

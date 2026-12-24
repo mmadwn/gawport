@@ -45,5 +45,13 @@ func testNothingReal() {
                   FileManager.default.homeDirectoryForCurrentUser, URL(fileURLWithPath: NSHomeDirectory())] + Sdk.roots
     let outside = places.map(\.path).filter { !"\($0)/".hasPrefix(home + "/") || "\($0)/".hasPrefix(real + "/") }
     expect(outside.isEmpty, "every place is in the home of the tests: \(outside)")
+    // Preferences follow the name of a program and not its home. A window of a trial copy wrote its place
+    // into those of the real app.
+    let mark = "written-by-the-tests"
+    UserDefaults.standard.set(true, forKey: mark)
+    let isShared = CFPreferencesCopyAppValue(mark as CFString, "com.mmadwn.gawport" as CFString) != nil
+    UserDefaults.standard.removeObject(forKey: mark)
+    expect(!isShared && Bundle.main.bundleIdentifier != "com.mmadwn.gawport", "preferences are not those of the app")
+    if isShared { _exit(1) }
     if !outside.isEmpty { _exit(1) }
 }

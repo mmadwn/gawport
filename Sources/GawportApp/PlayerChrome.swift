@@ -120,6 +120,12 @@ private extension NSImage {
     }()
 }
 
+/// The upper edge of the bar. A separator of the system's reaches past its own edges, into the picture.
+private final class Hairline: NSView {
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() { layer?.backgroundColor = NSColor.ring.cgColor }
+}
+
 /// The bar under the picture, in which the device is docked: how the device is doing, the phone's
 /// own buttons, where the keys go, and the tools. While game controls are edited, it holds the
 /// editor's tools instead.
@@ -139,12 +145,19 @@ final class PlayerChrome: NSView {
     private var buttons: [PlayerControl: ChromeButton] = [:]
     private let more = ChromeButton(symbol: "ellipsis", label: tr("More controls"))
     private let hint = NSTextField(labelWithString: tr("Pick a control to change it, or drag it into place."))
-    private let row = NSStackView()
+    private let row = NSStackView(), line = Hairline()
     private var playerParts: [NSView] = [], editorParts: [NSView] = []
     private static let margin: CGFloat = 12
 
     override var wantsUpdateLayer: Bool { true }
     override func updateLayer() { layer?.backgroundColor = NSColor.bar.cgColor }
+
+    override func layout() {
+        super.layout()
+        // On whole pixels and never above the bar, whose height is what the picture leaves.
+        let scale = window?.backingScaleFactor ?? 2
+        line.frame = NSRect(x: 0, y: ((bounds.height - 1) * scale).rounded(.down) / scale, width: bounds.width, height: 1)
+    }
 
     init() {
         super.init(frame: .zero)
@@ -193,19 +206,12 @@ final class PlayerChrome: NSView {
         row.spacing = 8
         // Never widens the window, not even for a moment before `fit`.
         row.setClippingResistancePriority(.defaultLow, for: .horizontal)
-        let line = NSBox()
-        line.boxType = .separator
-        for view in [row, line] {
-            view.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(view)
-        }
+        row.translatesAutoresizingMaskIntoConstraints = false
+        for view in [row, line] { addSubview(view) }
         NSLayoutConstraint.activate([
             row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.margin),
             row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Self.margin),
             row.centerYAnchor.constraint(equalTo: centerYAnchor),
-            line.leadingAnchor.constraint(equalTo: leadingAnchor),
-            line.trailingAnchor.constraint(equalTo: trailingAnchor),
-            line.topAnchor.constraint(equalTo: topAnchor),
         ])
         fit()
     }
@@ -399,7 +405,7 @@ final class StatusMark: NSStackView, NSViewToolTipOwner {
     private func draw() { mark.rootView = Port(state: recordingSince == nil ? state : .running, light: recordingSince == nil ? .liveFill : .alarm) }
 
     private func tellTime() {
-        guard let recordingSince else { return }
+        guard let recordingSince else { return setAccessibilityValue(nil) }
         let old = time.stringValue
         time.stringValue = Self.clock(-recordingSince.timeIntervalSinceNow)
         setAccessibilityValue(time.stringValue)

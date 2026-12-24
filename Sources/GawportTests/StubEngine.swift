@@ -121,7 +121,11 @@ final class Sandbox: @unchecked Sendable {
           *md5sum*) cat "$HOME/app-state" ;;
           *"packages -3"*) cat "$HOME/user-packages" ;;
           *"packages -e"*) cat "$HOME/all-packages" ;;
-          *monkey*missing*) echo "No activities found to run, monkey aborted."; exit 252 ;;
+          *query-activities*)
+            # Runs what was sent, with a guest whose every app but one can be opened.
+            cmd() { case "$*" in *missing*) echo "No activities found" ;; *) for package; do :; done; printf '1 activities found:\n  Activity #0:\n    priority=0 match=0x108000\n    %s/.Main\n' "$package" ;; esac; }
+            am() { echo "did: am $*" >> "$HOME/adb-log"; }
+            for sent; do :; done; eval "$sent" ;;
           *"cmd game"*notes*) echo "Package com.example.notes is not of game type"; exit 255 ;;
           *install*bad.apk*) echo "Failure [INSTALL_PARSE_FAILED_NOT_APK]"; exit 1 ;;
           *"emu kill"*) [ -e "$HOME/stuck" ] && exec sleep 60; [ ! -e "$HOME/deaf" ] && kill "$(cat "$HOME/engine-pid")" && rm -f "$HOME/engine-pid" ;;

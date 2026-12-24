@@ -117,6 +117,49 @@ func testTheCoverHasAWayOut() {
     player.controller.close()
 }
 
+/// After a turn the old picture lay on its side for a second.
+func testATurnHidesTheOldPicture() {
+    /// Two bars and a few buttons, the way a panel shows them: `isTurned` once the device lies on its side.
+    func glance(isTurned: Bool, _ width: Int = 360, _ height: Int = 800) -> TurnWatch.Glance {
+        var pixels = [UInt32](repeating: 0xFF20_2020, count: width * height)
+        for y in 0..<height {
+            for x in 0..<width {
+                let (across, down) = isTurned ? (Double(y) / Double(height), Double(x) / Double(width)) : (Double(x) / Double(width), Double(y) / Double(height))
+                if down < 0.1 || down > 0.9 || across > 0.4 && across < 0.6 && down > 0.6 { pixels[y * width + x] = 0xFFE0_E0E0 }
+            }
+        }
+        return pixels.withUnsafeBytes { TurnWatch.glance(at: $0.baseAddress!, width: width, height: height) }
+    }
+    let old = glance(isTurned: false), new = glance(isTurned: true)
+    var turn = TurnWatch()
+    let before = turn.isOld(old, at: 1)
+    turn.turned(at: 5)
+    expect(!before && turn.isOld(old, at: 5.01), "the picture from before the turn is not drawn on its side")
+    expect(turn.isOld(glance(isTurned: false, 180, 400), at: 5.3), "nor when it comes again in another size")
+    expect(!turn.isOld(new, at: 5.6) && !turn.isOld(old, at: 5.7), "the first new one ends that")
+
+    turn = TurnWatch()
+    _ = turn.isOld(old, at: 1)
+    _ = turn.isOld(new, at: 4.9)
+    turn.turned(at: 5)
+    expect(!turn.isOld(new, at: 5.01), "one that was there before the news of the turn is not hidden")
+
+    turn = TurnWatch()
+    _ = turn.isOld(old, at: 1)
+    turn.turned(at: 5)
+    expect(turn.isOld(old, at: 5.1) && !turn.isOld(old, at: 5 + TurnWatch.patience), "and a device that looks the same both ways is not dark for long")
+}
+
+/// The View menu offered tabs, which no window of Gawport has.
+@MainActor
+func testNoTabs() {
+    NSWindow.allowsAutomaticWindowTabbing = true
+    AppDelegate().applicationWillFinishLaunching(Notification(name: NSApplication.willFinishLaunchingNotification))
+    let player = Player(1)
+    expect(!NSWindow.allowsAutomaticWindowTabbing && player.window.tabbingMode == .disallowed, "a device is a window and never a tab")
+    player.controller.close()
+}
+
 /// It shows the way of a start, and what was there before a stop.
 @MainActor
 func testTheCoverFollowsTheDevice() {
@@ -252,6 +295,8 @@ func testWindowKeepsTheShape() async {
     func check(_ what: String) {
         player.view.layoutSubtreeIfNeeded()
         let picture = player.surface.frame, bar = player.chrome.frame, shape = player.surface.geometry.upright
+        // A separator of the system's drew a dark row into the picture.
+        expect(player.chrome.subviews.allSatisfy { player.chrome.bounds.contains($0.frame) }, "nothing of the bar lies on the picture \(what): \(player.chrome.subviews.map(\.frame))")
         // To the nearest pixel, and those are larger on some screens.
         let least = 0.51 / window.backingScaleFactor
         expect(abs(picture.height - picture.width * CGFloat(shape.height) / CGFloat(shape.width)) <= least, "no letterbox \(what): \(picture)")
@@ -511,5 +556,11 @@ func testBarIsReadable() {
 @MainActor
 func testRecordingIsSeen() {
     let clocks = [0, 42, 59.6, 754, 3600, 4354].map(StatusMark.clock)
+    let player = Player(1), status = player.chrome.status
+    player.chrome.setRecording(since: Date(timeIntervalSinceNow: -42))
+    expect((status.accessibilityValue() as? String)?.hasPrefix("0:4") == true, "VoiceOver reads it: \(String(describing: status.accessibilityValue()))")
+    player.chrome.setRecording(since: nil)
+    expect(status.accessibilityValue() == nil, "and not after the end: \(String(describing: status.accessibilityValue()))")
+    player.controller.close()
     expect(clocks == ["0:00", "0:42", "1:00", "12:34", "1:00:00", "1:12:34"], "the time is told: \(clocks)")
 }

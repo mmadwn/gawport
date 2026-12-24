@@ -150,6 +150,8 @@
 "Start %@ again?" = "Nyalakan ulang %@?";
 "Android was not ready after 4 minutes. It may still be starting, so open the device to see. If it does not go on, try again or start it fresh: apps and accounts stay." = "Android belum siap setelah 4 menit. Mungkin masih dalam proses menyala, jadi buka gawainya untuk memeriksa. Kalau tidak ada kemajuan, coba lagi atau nyalakan dari awal: aplikasi dan akun tidak hilang.";
 "Start Again" = "Nyalakan Ulang";
+"%@ ended unexpectedly" = "%@ berhenti tiba-tiba";
+"Android ended by itself. What was open and not saved is lost, and apps and accounts stay. Start it again, or look at the log for the reason." = "Android berhenti sendiri. Yang sedang terbuka dan belum disimpan hilang, tetapi aplikasi dan akun tetap ada. Nyalakan lagi, atau lihat log untuk mengetahui penyebabnya.";
 "Android on it may still be running, and ends without saving. Whatever is open on it is lost. Its apps, accounts and snapshots stay." = "Android di gawai ini mungkin masih berjalan, dan akan berhenti tanpa menyimpan. Yang sedang terbuka akan hilang. Aplikasi, akun, dan snapshot tetap ada.";
 "Delete snapshot %@?" = "Hapus snapshot %@?";
 "The device itself stays as it is. You cannot undo this." = "Gawainya tidak berubah. Snapshot yang dihapus tidak bisa dikembalikan.";
@@ -195,6 +197,8 @@
 "CPU cores" = "Core CPU";
 "Memory (MB)" = "Memori (MB)";
 "Advanced" = "Lanjutan";
+"expanded" = "terbuka";
+"collapsed" = "tertutup";
 "Refresh rate" = "Refresh rate";
 "Graphics driver" = "Driver grafis";
 "Automatic" = "Otomatis";
@@ -406,6 +410,7 @@
 "The connection is in use" = "Sambungannya sedang dipakai";
 "Android quit while it was starting" = "Android berhenti sebelum selesai menyala";
 "The start took too long" = "Android butuh waktu terlalu lama untuk menyala";
+"Ended unexpectedly" = "Berhenti tiba-tiba";
 "Gawport cannot talk to Android" = "Gawport tidak bisa terhubung ke Android";
 "Another program on this Mac uses the connection that this device needs. Quit other Android emulators, then try again." = "Program lain di Mac ini memakai sambungan yang diperlukan gawai ini. Tutup emulator Android lain, lalu coba lagi.";
 "Android quit while it was starting. Try again first. If that does not help, start it fresh: apps and accounts stay." = "Android berhenti sebelum selesai menyala. Coba lagi dulu. Kalau tetap gagal, nyalakan dari awal: aplikasi dan akun tidak hilang.";
@@ -476,6 +481,7 @@
 "I have read Google's terms and accept them" = "Saya sudah membaca dan menyetujui ketentuan Google";
 "Download" = "Unduh";
 "%@ to download, about %@ of free space needed" = "Unduhan %@, perlu ruang kosong sekitar %@";
+"%@ left to download, about %@ of free space needed" = "Sisa unduhan %@, perlu ruang kosong sekitar %@";
 "They are kept in Gawport's own folder, apart from Android Studio." = "Disimpan di folder milik Gawport, terpisah dari Android Studio.";
 "Downloading Android" = "Mengunduh Android";
 "Unpacking Android" = "Mengekstrak Android";

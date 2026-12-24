@@ -29,7 +29,7 @@ final class AppModel: ObservableObject {
 
         /// Up, and with Android's own wallpaper still. Never for long, whatever happens to ours.
         var isSettling: Bool {
-            isNew && life.phase == .ready && life.milestones.settledAt == nil && (life.milestones.bootCompletedAt.map { -$0.timeIntervalSinceNow < 20 } ?? false)
+            isNew && life.phase == .ready && life.milestones.settledAt == nil && (life.milestones.bootCompletedAt.map { -$0.timeIntervalSinceNow < 60 } ?? false)
         }
         var isReady: Bool { isRunning && life.phase == .ready && !isSettling }
         var isStarting: Bool { life.phase == .spawning || isRunning && (life.phase == .booting || isSettling) }
@@ -292,12 +292,9 @@ final class AppModel: ObservableObject {
         now.isRunning = instance.isRunning
         now.isNew = instance.hasWallpaper == false
         let adb = instance.isRunning ? Engine.adb(instance) : nil
-        if turn % 3 == 0 {
-            // Fills in what a process that did not launch it cannot know.
-            LifecycleStore.shared.observe(instance.avdName, running: instance.isRunning,
-                                          grpcOpen: instance.isRunning && Engine.grpcReady(instance),
-                                          booted: adb?.isBooted() == true)
-        }
+        // Fills in what a process that did not launch it cannot know, and at once when an engine is gone.
+        let isGone = !instance.isRunning && [.spawning, .booting, .ready].contains(LifecycleStore.shared.snapshot(instance.avdName).phase)
+        if turn % 3 == 0 || isGone { Engine.observe(instance, booted: adb?.isBooted() == true) }
         now.life = LifecycleStore.shared.snapshot(instance.avdName)
         if now.picture == nil { now.picture = LastPicture.load(instance).flatMap(ScreenPicture.init) }
         if closely, turn % (now.isReady ? 15 : 5) == 0 { now.snapshots = Engine.snapshotInfos(instance) }

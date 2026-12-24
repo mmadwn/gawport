@@ -118,9 +118,9 @@ func testEveryRowCanBeReached() {
 
 /// What VoiceOver finds in a view, as "role: label, value". SwiftUI answers to the messages, but not to
 /// the protocol that belongs to them.
-/// Buttons with these names are pressed, in this order.
+/// Buttons with these names are pressed, in this order, and `then` gets what is there afterwards.
 @MainActor
-func spoken(_ view: some View, _ size: CGSize = CGSize(width: 760, height: 480), pressing names: [String] = []) -> [String] {
+func spoken(_ view: some View, _ size: CGSize = CGSize(width: 760, height: 480), pressing names: [String] = [], then: (([String]) -> Void)? = nil) -> [String] {
     NSApplication.shared.setActivationPolicy(.prohibited)
     // What VoiceOver does first. Without it SwiftUI does not describe its views.
     NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
@@ -146,7 +146,13 @@ func spoken(_ view: some View, _ size: CGSize = CGSize(width: 760, height: 480),
     // With the toolbar.
     walk(window.contentView!.superview!)
     for name in names { _ = buttons[name]?.perform(NSSelectorFromString("accessibilityPerformPress")) }
-    return found
+    guard let then else { return found }
+    let first = found
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5))
+    (found, buttons) = ([], [:])
+    walk(window.contentView!.superview!)
+    then(found)
+    return first
 }
 
 @MainActor
@@ -326,8 +332,9 @@ func testAppOnAStoppedDevice() async {
     let model = desk.open(), game = app("Game", "com.ex.game")
     guard let device = model.instances.first(where: { $0.id == "2" }) else { return expect(false, "the device is listed") }
     model.open(game, on: device)
-    expect(model.port(of: device) == .filling(0) && !desk.adbLog.contains("monkey"), "a stopped device starts first")
-    let isOpen = await desk.wait { desk.adbLog.contains("monkey -p com.ex.game") }
+    expect(model.port(of: device) == .filling(0) && !desk.adbLog.contains("com.ex.game"), "a stopped device starts first")
+    // `monkey` opened it too, and turned a rotated device upright.
+    let isOpen = await desk.wait { desk.adbLog.contains("did: am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000 -n com.ex.game/.Main") }
     expect(isOpen && model.players[device.id] != nil && model.problem == nil, "then the app opens in its window")
 
     let missing = app("Gone", "com.ex.missing")
@@ -501,6 +508,67 @@ func testAnOldEngineWasPicked() async {
     await desk.leave(model)
 }
 
+/// Killed on its way up, a device was "Stopped" now and then, and always when it had been up.
+@MainActor
+func testAnEngineThatDiesIsAFailure() async {
+    let desk = Desk()
+    desk.box.addInstance(10, name: "Ten")
+    let booting = desk.box.file("booting"), model = desk.open()
+    guard let device = model.instances.first(where: { $0.id == "10" }) else { return expect(false, "the device is listed") }
+    model.selection = device.id
+    // Whoever sees it first: the watcher of the start, or a look of the app.
+    for i in 1...4 {
+        model.start(device)
+        _ = await desk.wait { model.port(of: device) == .filling(0.6) }
+        kill(desk.box.enginePid ?? 0, SIGKILL)
+        let isTold = await desk.wait { model.port(of: device) == .failed }
+        _ = await desk.wait(1.5) { false }
+        let failure = model.state(of: device).life.failure
+        expect(isTold && model.port(of: device) == .failed && failure?.kind == .engineExited, "\(i): a start that ends too early has failed: \(model.word(for: device)), \(String(describing: failure))")
+    }
+    try? FileManager.default.removeItem(at: booting)
+    model.start(device)
+    _ = await desk.wait { model.players[device.id] != nil }
+    kill(desk.box.enginePid ?? 0, SIGKILL)
+    let isTold = await desk.wait { model.port(of: device) == .failed }
+    expect(isTold && model.word(for: device) == "Ended unexpectedly" && model.problem == nil, "one that was up says that it ended unexpectedly: \(model.word(for: device))")
+    let content = { model.players[device.id]?.surface.cover.rootView.content }
+    let isShown = await desk.wait { if case .failed(let failure, isRunning: false) = content() { failure.kind == .died } else { false } }
+    expect(isShown, "in its window too: \(String(describing: content()))")
+    let found = spoken(MainView().environmentObject(model))
+    expect(["Start Again", "Show Log"].allSatisfy { found.contains("Button: \($0)") }, "with a way out: \(found)")
+
+    model.start(device)
+    _ = await desk.wait { model.state(of: device).isReady }
+    // What an engine does that somebody closes: it saves, and says so.
+    kill(desk.box.enginePid ?? 0, SIGTERM)
+    let isOff = await desk.wait { !model.state(of: device).isRunning }
+    _ = await desk.wait(1.5) { false }
+    expect(isOff && model.word(for: device) == "Stopped", "one that was closed has only stopped: \(model.word(for: device))")
+    await desk.leave(model)
+}
+
+/// "Advanced" did not open for VoiceOver.
+@MainActor
+func testAdvancedOpensForVoiceOver() {
+    for (view, title, row) in [(AnyView(InstanceForm(instance: nil)), "Advanced", "Refresh rate"),
+                               (AnyView(DeviceTab(instance: device(1, "Pixel"), isReady: true)), "For testing", "Airplane mode")] {
+        var opened: [String] = []
+        let closed = spoken(view.environmentObject(AppModel(showing: [])), CGSize(width: 460, height: 900), pressing: [title], then: { opened = $0 })
+        expect(closed.contains("Button: \(title), collapsed") && !closed.contains { $0.contains(row) }, "“\(title)” is closed at first: \(closed)")
+        expect(opened.contains("Button: \(title), expanded") && opened.contains { $0.contains(row) }, "and a press opens it: \(opened)")
+    }
+}
+
+/// After a cancel at 592 MB it said "2.4 GB to download" again.
+@MainActor
+func testACancelledDownloadSaysWhatIsLeft() {
+    let package = SdkPackage(id: "emulator", title: "", version: "1", bytes: 2_400_000_000, url: URL(fileURLWithPath: "/"), sha1: "", licenseID: "")
+    func found(_ arrived: Int64) -> String { spoken(Agreement(setup: Setup(showing: .ready, packages: [package], arrived: arrived))).joined(separator: "; ") }
+    expect(found(0).contains("2.4 GB to download"), "before a download it says how much it is: \(found(0))")
+    expect(found(592_000_000).contains("1.81 GB left to download"), "and later what is left: \(found(592_000_000))")
+}
+
 /// The same words came twice, in a dialog over the note that has the buttons.
 @MainActor
 func testAFailedStartIsToldOnce() async {
@@ -520,6 +588,8 @@ func testAFailedStartIsToldOnce() async {
     _ = await desk.wait { !model.isBusy(device) }
     expect(isTaken && model.port(of: device) == .failed && model.state(of: device).life.failure?.kind == .portInUse, "the stage says that it failed: \(model.port(of: device))")
     expect(model.problem == nil, "and no dialog says it again: \(model.problem?.message ?? "")")
+    let log = (try? String(contentsOf: device.logFile, encoding: .utf8)) ?? ""
+    expect(log.contains("is used by another program"), "Show Log has the reason too: \(log.suffix(200))")
     model.selection = "9"
     model.start(device)
     _ = await desk.wait { !model.isBusy(device) }

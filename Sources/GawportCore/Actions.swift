@@ -23,7 +23,8 @@ public enum Actions {
 
     public static func launch(_ instance: Instance, packageID: String) throws {
         let result = try adb(for: instance).launch(package: packageID)
-        guard result.ok else { throw GawportError.failed(tr("\(packageID) has no app to open.")) }
+        // Before Android 12, `am` ends well whatever happens.
+        guard result.ok, !result.combined.contains("Error:") else { throw GawportError.failed(tr("\(packageID) has no app to open.")) }
     }
 
     public static func screenshotPNG(_ instance: Instance) throws -> Data {

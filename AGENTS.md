@@ -44,11 +44,14 @@ swift build -c release --product GawportApp
 ```
 
 `GawportTests` starts itself again in a throwaway home (`TestHome`), and the first test proves that no path
-leads out of it. `Sandbox` runs `gawport` against a stand-in engine in a home of its own, so fixes in the core
-get a check there. `WindowTests` opens real player windows without showing them. Tests wait for a thing with
-`wait`, not for a time: a busy Mac needs ten seconds for what usually takes a tenth of one. A change to a screen gets a look at its pictures from `GawportGallery`; a new
-state of a screen gets a scene. A popover only exists on a screen, so the windows of those scenes
-stand behind the desktop for a moment. What a player shows still has to be seen in the running app.
+leads out of it. Preferences do not follow a home, only the name of a program: a copy of the app that is tried
+out in a throwaway home needs another `CFBundleIdentifier` and a new signature, or it writes the places of its
+windows into the preferences of the real one. `Sandbox` runs `gawport` against a stand-in engine in a home of
+its own, so fixes in the core get a check there. `WindowTests` opens real player windows without showing them.
+Tests wait for a thing with `wait`, not for a time: a busy Mac needs ten seconds for what usually takes a
+tenth of one. A change to a screen gets a look at its pictures from `GawportGallery`; a new state of a screen
+gets a scene. A popover only exists on a screen, so the windows of those scenes stand behind the desktop for a
+moment. What a player shows still has to be seen in the running app.
 
 ## Rules that cost
 
@@ -79,6 +82,9 @@ stand behind the desktop for a moment. What a player shows still has to be seen 
 - **Everything in the bar of a device's window is in the menu Controls too.** Keys pressed in that window
   belong to Android, so the menu is the way there without a pointer. `spoken` in the tests reads what
   VoiceOver finds.
+- **Open apps with `am start`, not with `monkey`:** that one turns a rotated device upright.
+- **Only an engine that says what becomes of its state was closed.** One that is gone without that has failed
+  (`engineExited` before Android was up, `died` after), and people are told.
 - **The guest helper uses calls that Android hides**, and a new Android may close them. Whatever it
   does needs a fallback and a line in the instance's log, and must not hold up a boot. Without the
   app bundle, `GAWPORT_GUEST_HELPER=Resources/guest-helper.dex` says where it is. The gate compares

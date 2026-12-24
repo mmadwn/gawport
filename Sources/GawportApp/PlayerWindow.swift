@@ -61,6 +61,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         window.titlebarAppearsTransparent = true
         window.backgroundColor = .bar
         window.collectionBehavior = .fullScreenPrimary
+        window.tabbingMode = .disallowed
         window.isReleasedWhenClosed = false
         window.contentView = view
         window.initialFirstResponder = surface
@@ -192,7 +193,9 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
 
     func handle(_ event: GuestEvent) {
         switch event {
-        case .rotation(let turns): apply(rotation: turns)
+        case .rotation(let turns):
+            if turns != surface.geometry.rotation { surface.renderer.turned() }
+            apply(rotation: turns)
         case .typing(let typing):
             surface.input.isTyping = typing
             showKeys()
@@ -322,7 +325,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
             chrome.show(port, detail: tr("Needs your permission"))
             surface.show(.waiting(1))
         case .failed:
-            chrome.show(.failed, detail: tr("Could not start"))
+            chrome.show(.failed, detail: now.life.failure?.kind == .died ? tr("Ended unexpectedly") : tr("Could not start"))
             surface.show(.failed(now.life.failure ?? LaunchFailure(kind: .unknown, message: ""), isRunning: now.isRunning), picture: lastPicture)
         }
     }

@@ -33,11 +33,12 @@ enum GuestHelper {
     static let mark = "Gawport      | "
 
     /// Adds a line to the instance's log, once per run. One line, whatever the guest puts into its words.
-    static func note(_ text: String, in log: URL) {
+    /// `isFirst` also makes a log for an instance that never ran.
+    static func note(_ text: String, in log: URL, isFirst: Bool = false) {
         let line = Data("\(mark)\(text.split(whereSeparator: \.isNewline).joined(separator: " "))\n".utf8)
-        guard let logged = try? Data(contentsOf: log), logged.range(of: line) == nil else { return }
+        guard let logged = (try? Data(contentsOf: log)) ?? (isFirst ? Data() : nil), logged.range(of: line) == nil else { return }
         // The engine is writing to it too, so only ever append.
-        let file = open(log.path, O_WRONLY | O_APPEND)
+        let file = open(log.path, O_WRONLY | O_APPEND | (isFirst ? O_CREAT : 0), 0o644)
         guard file >= 0 else { return }
         try? FileHandle(fileDescriptor: file, closeOnDealloc: true).write(contentsOf: line)
     }

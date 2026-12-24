@@ -77,12 +77,13 @@ struct DeviceTab: View {
             .disabled(!isReady)
             // For people who make apps, so it is there without being in everyone's way.
             Section {
-                DisclosureGroup(tr("For testing"), isExpanded: $showsTesting) {
+                MoreRows(title: tr("For testing"), isOpen: $showsTesting)
+                if showsTesting {
                     Toggle("Airplane mode", isOn: Binding { isAirplane } set: { isOn in
                         isAirplane = isOn
                         act(isOn ? tr("Airplane mode is on") : tr("Airplane mode is off")) { try Actions.setAirplaneMode(instance, isOn) }
                     })
-                    .disabled(!isReady).padding(.top, 8)
+                    .disabled(!isReady)
                     HStack {
                         TextField("Proxy", text: $proxy, prompt: Text(verbatim: "192.168.1.10:8080")).onSubmit(setProxy)
                         Button("Set", action: setProxy)

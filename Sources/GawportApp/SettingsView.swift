@@ -104,6 +104,28 @@ struct SettingsTitle: View {
     var body: some View { Text(text).font(.screenTitle).foregroundStyle(.primary) }
 }
 
+/// A row that opens the rows below it. `DisclosureGroup` did not answer a press by VoiceOver in a form,
+/// and put its rows closer together than the form's own.
+struct MoreRows: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let title: String
+    @Binding var isOpen: Bool
+
+    var body: some View {
+        Button { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { isOpen.toggle() } } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.quiet).rotationEffect(.degrees(isOpen ? 90 : 0))
+                Text(title)
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityValue(isOpen ? tr("expanded") : tr("collapsed"))
+    }
+}
+
 /// The small print under a part of a form. macOS makes it too pale to read.
 struct FormNote: View {
     private let text: String

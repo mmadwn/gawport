@@ -109,8 +109,11 @@ public struct Adb: Sendable {
 
     public func uninstall(package: String) throws -> CommandResult { try run(["uninstall", package], timeout: 60) }
 
+    /// Opens an app the way a launcher does. `monkey` is shorter, and turned a rotated device upright again.
     public func launch(package: String) throws -> CommandResult {
-        try run(["shell", "monkey", "-p", package, "-c", "android.intent.category.LAUNCHER", "1"])
+        let intent = "-a android.intent.action.MAIN -c android.intent.category.LAUNCHER"
+        // The first of its activities, like the one that the list of apps has the name and the icon of.
+        return try run(["shell", "a=$(cmd package query-activities --brief \(intent) \(package) | grep -m 1 -o '\(package)/[^ ]*') && am start \(intent) -f 0x10200000 -n \"$a\""])
     }
 
     /// False when the engine was not reached, as in its first seconds.

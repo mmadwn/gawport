@@ -12,10 +12,10 @@ struct GalleryScene {
     var isOnScreen = false
 
     /// A window with a title bar and a toolbar, like the main window.
-    static func window(_ name: String, _ size: CGSize = CGSize(width: 1020, height: 680), then: @escaping (NSWindow) -> Void = { _ in },
+    static func window(_ name: String, _ size: CGSize = CGSize(width: 1020, height: 680), isInFront: Bool = true, then: @escaping (NSWindow) -> Void = { _ in },
                        @ViewBuilder _ view: @escaping () -> some View) -> GalleryScene {
         GalleryScene(name: name, make: {
-            let host = NSHostingController(rootView: view().environment(\.controlActiveState, .key))
+            let host = NSHostingController(rootView: view().environment(\.controlActiveState, isInFront ? .key : .inactive))
             if #available(macOS 14, *) { host.sceneBridgingOptions = .all }
             let window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                                   backing: .buffered, defer: false)

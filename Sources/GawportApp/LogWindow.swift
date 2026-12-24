@@ -31,6 +31,7 @@ final class LogWindowController: NSWindowController, NSWindowDelegate {
         window.backgroundColor = .stage
         window.contentMinSize = NSSize(width: 420, height: 280)
         window.isReleasedWhenClosed = false
+        window.tabbingMode = .disallowed
         window.center()
         super.init(window: window)
         window.delegate = self

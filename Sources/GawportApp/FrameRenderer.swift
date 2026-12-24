@@ -38,6 +38,51 @@ final class FrameInbox: @unchecked Sendable {
     func clear() { lock.withLock { latest = nil } }
 }
 
+/// Tells the picture from before a turn of the device from the one after it. Android says that it turned
+/// up to a second before it has drawn again, and until then the old picture lay on its side.
+struct TurnWatch {
+    /// A few hundred points of a picture: enough to see whether it is another one.
+    typealias Glance = [UInt32]
+    private static let side = 24
+    /// Nobody looks at a dark window for longer than this, even if Android draws the same again.
+    static let patience: TimeInterval = 1.5
+
+    private var seen: [(at: TimeInterval, glance: Glance)] = []
+    private var old: Glance?, end: TimeInterval = 0
+
+    static func glance(at pixels: UnsafeRawPointer, width: Int, height: Int) -> Glance {
+        (0..<side * side).map { i in
+            let x = (i % side * 2 + 1) * width / (2 * side), y = (i / side * 2 + 1) * height / (2 * side)
+            return pixels.loadUnaligned(fromByteOffset: (y * width + x) * 4, as: UInt32.self)
+        }
+    }
+
+    mutating func turned(at now: TimeInterval) {
+        // What came in the last moments may be the new picture already.
+        old = (seen.last { now - $0.at > 0.4 } ?? seen.first)?.glance
+        end = now + Self.patience
+    }
+
+    /// Whether this picture, which is about to be drawn, is still the old one.
+    mutating func isOld(_ glance: Glance, at now: TimeInterval) -> Bool {
+        if let last = seen.lastIndex(where: { now - $0.at > 0.4 }), last > 0 { seen.removeFirst(last) }
+        seen.append((now, glance))
+        guard let old, now < end, !Self.differ(old, glance) else {
+            self.old = nil
+            return false
+        }
+        return true
+    }
+
+    private static func differ(_ a: Glance, _ b: Glance) -> Bool {
+        func channel(_ color: UInt32, _ number: UInt32) -> Int { Int((color >> (number * 8)) & 255) }
+        let others = zip(a, b).filter { a, b in
+            (0..<3 as Range<UInt32>).contains { abs(channel(a, $0) - channel(b, $0)) > 40 }
+        }
+        return others.count * 16 > a.count
+    }
+}
+
 /// Draws the emulator's frames through Metal. The shared memory is wrapped in
 /// a texture without copying, so pixels go from the engine straight to the GPU.
 @MainActor
@@ -47,6 +92,7 @@ final class FrameRenderer {
     /// How the picture lies on the streamed panel.
     var geometry: DisplayGeometry { didSet { if geometry != oldValue { inbox.drawSoon() } } }
     private(set) var hasFrame = false
+    private var turn = TurnWatch(), hidesPicture = false
     var onFirstFrame: (() -> Void)?
 
     let device = MTLCreateSystemDefaultDevice()
@@ -109,6 +155,15 @@ final class FrameRenderer {
         inbox.drawSoon()
     }
 
+    /// The device turned. Its picture stays dark until Android has drawn it anew.
+    func turned() {
+        guard hasFrame else { return }
+        turn.turned(at: CACurrentMediaTime())
+        inbox.drawSoon()
+        // A guest that stands still sends nothing more.
+        DispatchQueue.main.asyncAfter(deadline: .now() + TurnWatch.patience + 0.05) { [weak self] in self?.inbox.drawSoon() }
+    }
+
     /// Forgets the stream, so the last picture of a stopped guest is not kept.
     func reset() {
         inbox.clear()
@@ -117,13 +172,22 @@ final class FrameRenderer {
     }
 
     private func draw() {
-        guard let frame = inbox.take(), let drawable = layer.nextDrawable(),
+        guard let frame = inbox.take() else { return }
+        hidesPicture = glance(frame).map { turn.isOld($0, at: CACurrentMediaTime()) } ?? false
+        guard let drawable = layer.nextDrawable(),
               render(frame, to: drawable.texture, then: { $0.present(drawable) }) else { return }
         if !hasFrame {
             hasFrame = true
             onFirstFrame?()
         }
         onDraw?()
+    }
+
+    private func glance(_ frame: EmulatorLink.Frame) -> TurnWatch.Glance? {
+        func look(_ pixels: UnsafeRawPointer) -> TurnWatch.Glance { TurnWatch.glance(at: pixels, width: frame.width, height: frame.height) }
+        if let mapped = frame.mapped { return look(mapped.bytes) }
+        guard let data = frame.rgba, data.count >= frame.width * frame.height * 4 else { return nil }
+        return data.withUnsafeBytes { $0.baseAddress.map(look) }
     }
 
     /// Draws the current frame into any texture and reports when it is there.
@@ -150,7 +214,7 @@ final class FrameRenderer {
             return SIMD2<Float>(Float(p.x), Float(p.y))
         }
         encoder.setVertexBytes(map, length: MemoryLayout<SIMD2<Float>>.stride * map.count, index: 0)
-        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        if !hidesPicture { encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3) }
         encoder.endEncoding()
         // The GPU still reads the mapping after this function returns.
         let mapped = frame.mapped

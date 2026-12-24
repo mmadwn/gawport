@@ -90,11 +90,11 @@ struct InstanceForm: View {
                     if let profile = profile.wrappedValue { FormNote(profile.explanation) }
                 }
                 Section {
-                    DisclosureGroup(tr("Advanced"), isExpanded: $showsAdvanced) {
+                    MoreRows(title: tr("Advanced"), isOpen: $showsAdvanced)
+                    if showsAdvanced {
                         Picker("Refresh rate", selection: $draft.refreshRate) {
                             ForEach(InstancePreferences.refreshRates, id: \.self) { Text(verbatim: "\($0) Hz").tag($0) }
                         }
-                        .padding(.top, 8)
                         Picker("Graphics driver", selection: $driver) {
                             ForEach(GraphicsDriver.allCases, id: \.self) { Text($0.title).tag($0).selectable($0.isAvailable()) }
                         }

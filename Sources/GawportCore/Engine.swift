@@ -224,6 +224,8 @@ public enum Engine {
         if portIsOpen(instance.grpcPort) {
             let message = tr("Port \(String(instance.grpcPort)) of this Mac is used by another program")
             LifecycleStore.shared.fail(instance.avdName, .portInUse, message)
+            // Or the log would only show the run before, which went well.
+            note(message, in: instance)
             throw GawportError.failed(LaunchFailure.portInUse)
         }
         // One log per run, so a failure is explained by its own output.
@@ -347,6 +349,18 @@ public enum Engine {
         return androidRan(log) && !isBrief ? .lost : .untouched
     }
 
+    /// An engine that is closed says what becomes of its state. One that crashed or was killed says nothing.
+    static func endedInOrder(_ log: String) -> Bool {
+        ["Saving with gfxstream", "Not saving state", "Saving snapshot 'default_boot' took"].contains { log.contains($0) }
+    }
+
+    /// Writes down what can be seen of an instance right now.
+    public static func observe(_ instance: Instance, booted: Bool) {
+        LifecycleStore.shared.observe(instance.avdName, running: instance.isRunning, grpcOpen: instance.isRunning && grpcReady(instance), booted: booted) {
+            endedInOrder(log(of: instance))
+        }
+    }
+
     private static func androidRan(_ log: String) -> Bool {
         log.contains("Successfully loaded snapshot") || log.contains("Boot completed in")
     }
@@ -360,7 +374,7 @@ public enum Engine {
     }
 
     /// Adds something to the log of an instance that is worth knowing when somebody looks for a reason.
-    public static func note(_ text: String, in instance: Instance) { GuestHelper.note(text, in: instance.logFile) }
+    public static func note(_ text: String, in instance: Instance) { GuestHelper.note(text, in: instance.logFile, isFirst: true) }
 
     /// Seconds an engine gets to stop. Saving gigabytes of the guest's memory
     /// takes a second or two, but far longer on a busy Mac.
@@ -474,7 +488,10 @@ public enum Engine {
         runBootMonitor(instance, engine: engine)
         let now = LifecycleStore.shared.snapshot(instance.avdName)
         guard now.phase == .ready, now.engine == engine else { return }
+        let isNew = InstanceStore.shared.get(instance.id)?.hasWallpaper == false
         Wallpaper.giveOnce(to: instance.id)
+        // Android takes the picture, and draws it a moment later.
+        if isNew { Thread.sleep(forTimeInterval: 2) }
         LifecycleStore.shared.settled(instance.avdName, by: engine)
     }
 
@@ -487,7 +504,11 @@ public enum Engine {
         var grpcSeen = false, adbSeen = false, asked = false
         while Date() < deadline {
             // Asked by its PID, which was ours a moment ago, and not looked for among all programs.
-            guard pidAlive(engine) else { return LifecycleStore.shared.fail(avd, .engineExited, lastWords(instance), by: engine) }
+            guard pidAlive(engine) else {
+                // Another watcher saw it up already, so its start has not failed.
+                if LifecycleStore.shared.snapshot(avd).milestones.bootCompletedAt != nil { return }
+                return LifecycleStore.shared.fail(avd, .engineExited, lastWords(instance), by: engine)
+            }
             if !grpcSeen, portIsOpen(instance.grpcPort) {
                 grpcSeen = true
                 LifecycleStore.shared.grpcReady(avd, by: engine)

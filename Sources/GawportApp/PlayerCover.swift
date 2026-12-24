@@ -44,7 +44,7 @@ struct FailureButtons: View {
         if opens {
             Button("Open") { actions.open?() }.primaryAction()
         } else if failure.recovery.contains(.retry) {
-            Button("Try Again") { actions.start(false) }.primaryAction()
+            Button(failure.kind == .died ? tr("Start Again") : tr("Try Again")) { actions.start(false) }.primaryAction()
         }
     }
 
@@ -119,7 +119,7 @@ struct PlayerCover: View {
             Text("Stopped").font(.title3)
             Button("Start") { actions.start(false) }.primaryAction().controlSize(.large).keyboardShortcut(.defaultAction)
         case .failed(let failure, let isRunning):
-            explanation(tr("Could not start \(name)"), failure.reason)
+            explanation(failure.kind == .died ? tr("\(name) ended unexpectedly") : tr("Could not start \(name)"), failure.reason)
             FailureButtons(failure: failure, isRunning: isRunning, actions: actions, alignment: .center)
         case .refused:
             explanation(tr("Cannot show \(name)'s screen"), tr("Stop the device and start it again."))
