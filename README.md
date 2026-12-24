@@ -1,3 +1,5 @@
+<img src="site/img/icon-180.png" width="90" alt="">
+
 # Gawport
 
 ![SuperTuxKart running in a Gawport window](site/img/player.webp)

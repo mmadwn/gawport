@@ -24,8 +24,8 @@ enum ScreenLight: Hashable {
     }
 }
 
-/// How a device is built, the same everywhere and in our icon: a slim body, and in it the screen, whose
-/// corners have the same middle as the body's. All of it lies on whole pixels.
+/// How a device is built, the same everywhere: a slim body, and in it the screen, whose corners have the
+/// same middle as the body's. All of it lies on whole pixels.
 struct DeviceShape: Equatable {
     /// Of the whole body, or of as much as stands above the port.
     let size: CGSize

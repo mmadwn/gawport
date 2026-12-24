@@ -1,137 +1,179 @@
-// Draws the app icon, a lit screen standing in the port: swift scripts/make-icon.swift
-// Writes Resources/Gawport.icns and the site's two copies. With a size and a file it writes that one
-// picture instead. site/img/og.png shows the icon too, but is edited by hand.
+// Draws the app icon, a device that is a G: swift scripts/make-icon.swift
+// Writes Resources/Gawport.icns, the site's copies and site/img/og.png, the picture that links to the site show.
+// With a size and a file it writes that one picture of the icon instead.
 import SwiftUI
 
-typealias Hex = Int
-func color(_ hex: Hex, _ alpha: CGFloat = 1) -> CGColor {
+func color(_ hex: Int, _ alpha: CGFloat = 1) -> CGColor {
     CGColor(srgbRed: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: alpha)
 }
+
+/// The numbers of `Brand.swift`: `liveFill` and `liveGlint` in the dark, `iconMetal`, and the two greys of `quiet`.
+let live = 0x32D8CD, glint = 0xD8FFFA, metal = [0xE6EAEE, 0xC2C8D0, 0x9AA0A8]
+
+func box(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> CGRect { CGRect(x: x, y: y, width: width, height: height) }
 
 /// The corner of macOS, not a circle's.
 func rounded(_ rect: CGRect, _ radius: CGFloat) -> CGPath { Path(roundedRect: rect, cornerRadius: radius, style: .continuous).cgPath }
 func capsule(_ rect: CGRect) -> CGPath { CGPath(roundedRect: rect, cornerWidth: rect.height / 2, cornerHeight: rect.height / 2, transform: nil) }
 
-/// Draws on Apple's grid of 1024 points, origin at the bottom left. Below 40 pixels everything is
-/// larger and plainer: a glow is dirt there and a thin line is grey.
-struct Icon {
-    let context: CGContext
-    let isSmall: Bool
+func canvas(_ width: Int, _ height: Int, _ alpha: CGImageAlphaInfo = .premultipliedLast) -> CGContext {
+    CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: alpha.rawValue)!
+}
 
-    static func draw(_ side: Int) -> CGImage {
-        let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-        context.scaleBy(x: CGFloat(side) / 1024, y: CGFloat(side) / 1024)
-        let icon = Icon(context: context, isSmall: side < 40)
-        icon.plate { icon.slot() }
-        return context.makeImage()!
+/// Where the parts lie on Apple's grid of 1024 points, origin at the bottom left. Each size has edges that lie on
+/// its pixels, the same stroke all around, and an opening at least as wide as that stroke, or the G would close.
+struct Plan {
+    let plate, device, slot: CGRect
+    let stroke: CGFloat
+    /// The upper end of the opening.
+    let end: CGFloat
+
+    init(_ side: Int) {
+        switch side {
+        case ..<20:
+            (plate, device, slot) = (box(64, 64, 896, 896), box(192, 192, 640, 640), box(448, 384, 384, 128))
+            (stroke, end) = (128, 640)
+        case ..<40:
+            (plate, device, slot) = (box(96, 96, 832, 832), box(192, 288, 640, 448), box(480, 448, 352, 64))
+            (stroke, end) = (64, 608)
+        case ..<100:
+            (plate, device, slot) = (box(100, 100, 824, 824), box(192, 288, 640, 448), box(480, 448, 352, 64))
+            (stroke, end) = (64, 612)
+        default:
+            // A little above the middle: most of the G's weight is in its lower half.
+            (plate, device, slot) = (box(100, 100, 824, 824), box(192, 288, 640, 464), box(472, 456, 360, 72))
+            (stroke, end) = (72, 636)
+        }
     }
 
-    // MARK: Parts
+    /// The outline of the device, from below the slot all the way round to the end of the opening.
+    func frame(isRound: Bool) -> CGPath {
+        let gap = CGPath(rect: box(700, slot.midY, 300, end - slot.midY), transform: nil)
+        return rounded(device.insetBy(dx: stroke / 2, dy: stroke / 2), 124 - stroke / 2).lineSubtracting(gap)
+            .copy(strokingWithWidth: stroke, lineCap: isRound ? .round : .butt, lineJoin: .round, miterLimit: 1).normalized()
+    }
+}
 
-    func fade(_ path: CGPath, _ stops: [(CGFloat, CGColor)], from: CGPoint, to: CGPoint) {
+struct Icon {
+    let context: CGContext
+    let side: Int
+    /// Below 40 pixels there is no glow and no shadow: they are dirt there.
+    var isSmall: Bool { side < 40 }
+
+    static func draw(_ side: Int) -> CGImage {
+        let icon = Icon(context: canvas(side, side), side: side)
+        icon.context.scaleBy(x: CGFloat(side) / 1024, y: CGFloat(side) / 1024)
+        icon.draw(Plan(side))
+        return icon.context.makeImage()!
+    }
+
+    /// The device is pale metal, and its screen as dark as our wallpaper. In it lies the lit slot, the crossbar of
+    /// the G, and its light gets out at the opening.
+    private func draw(_ plan: Plan) {
+        let (device, slot) = (plan.device, plan.slot), plate = rounded(plan.plate, 186), frame = plan.frame(isRound: !isSmall)
+        within(plate) {
+            fade([color(0x363C44), color(0x0F1114)], from: CGPoint(x: 0, y: plan.plate.maxY), to: CGPoint(x: 0, y: plan.plate.minY))
+            within(rounded(device.insetBy(dx: 30, dy: 30), 94)) {
+                fade([color(0x061718), color(0x061718, 0)], from: CGPoint(x: 480, y: 0), to: CGPoint(x: 790, y: 0))
+            }
+            light(live, 0.45, at: CGPoint(x: slot.midX, y: slot.midY), 400, 260)
+
+            shadow(color(0x07090B, 0.55), blur: 36, down: 14) { fill(frame) }
+            within(frame) {
+                fade(metal.map { color($0) }, from: CGPoint(x: 0, y: device.maxY), to: CGPoint(x: 0, y: device.minY))
+                if !isSmall { edge(frame, 3, [0.7, 0.12, 0.1], in: device) }
+            }
+            // The slot is a whole one, as everywhere in the app, and lies on the metal.
+            shadow(color(live, 0.7), blur: 56) { fill(capsule(slot)) }
+            within(frame) { shadow(color(0x062422, 0.9), blur: 26) { fill(capsule(slot)) } }
+            within(capsule(slot)) {
+                fade([color(live), color(live)], from: .zero, to: CGPoint(x: 1, y: 0))
+                // Brightest in the middle, and round at the top, or the eye sees a line there.
+                let swell = stride(from: 0, through: 1, by: 0.125).map { color(glint, (isSmall ? 0.35 : 0.65) * pow(sin($0 * .pi), 2)) }
+                fade(swell, from: CGPoint(x: slot.minX, y: 0), to: CGPoint(x: slot.maxX, y: 0))
+            }
+            // At least one pixel, and down to the foot: without it the plate is lost on a dark desktop.
+            edge(plate, max(3, 1024 / CGFloat(side)), isSmall ? [0.18, 0.1, 0.12] : [0.3, 0.1, 0.12], in: plan.plate)
+        }
+    }
+
+    // MARK: Tools
+
+    private func within(_ path: CGPath, _ body: () -> Void) {
         context.saveGState()
         context.addPath(path)
         context.clip()
-        let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB)!, colors: stops.map(\.1) as CFArray, locations: stops.map(\.0))!
-        context.drawLinearGradient(gradient, start: from, end: to, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
-        context.restoreGState()
-    }
-
-    func glow(_ blur: CGFloat, _ color: CGColor, _ body: () -> Void) {
-        context.saveGState()
-        // Shadows count in pixels, whatever the scale.
-        if !isSmall { context.setShadow(offset: .zero, blur: blur * context.ctm.a, color: color) }
         body()
         context.restoreGState()
     }
 
-    func fill(_ path: CGPath, _ color: CGColor) {
+    private func fill(_ path: CGPath) {
         context.addPath(path)
-        context.setFillColor(color)
         context.fillPath()
     }
 
-    /// Light in the room around a point, wider than it is high.
-    func light(at center: CGPoint, _ width: CGFloat, _ height: CGFloat, _ alpha: CGFloat) {
+    private func fade(_ colors: [CGColor], at places: [CGFloat]? = nil, from start: CGPoint, to end: CGPoint) {
+        let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB)!, colors: colors as CFArray, locations: places)!
+        context.drawLinearGradient(gradient, start: start, end: end, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+    }
+
+    /// Light around a point, falling off softly.
+    private func light(_ hex: Int, _ alpha: CGFloat, at center: CGPoint, _ width: CGFloat, _ height: CGFloat) {
+        let steps = stride(from: CGFloat(0), through: 1, by: 0.1), colors = steps.map { color(hex, alpha * pow(1 - $0, 2)) }
+        let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB)!, colors: colors as CFArray, locations: Array(steps))!
         context.saveGState()
         context.translateBy(x: center.x, y: center.y)
         context.scaleBy(x: 1, y: height / width)
-        let stops = stride(from: 0.0, through: 1, by: 0.125).map { ($0, color(0x32D8CD, alpha * pow(1 - $0, 2))) }
-        let gradient = CGGradient(colorsSpace: nil, colors: stops.map(\.1) as CFArray, locations: stops.map { CGFloat($0.0) })!
         context.drawRadialGradient(gradient, startCenter: .zero, startRadius: 0, endCenter: .zero, endRadius: width, options: [])
         context.restoreGState()
     }
 
-    /// Below 40 pixels, edges lie on pixels.
-    func box(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> CGRect {
-        guard isSmall else { return CGRect(x: x, y: y, width: width, height: height) }
-        let pixel = 1 / context.ctm.a
-        func snap(_ value: CGFloat) -> CGFloat { (value / pixel).rounded() * pixel }
-        return CGRect(x: snap(x), y: snap(y), width: snap(x + width) - snap(x), height: snap(y + height) - snap(y))
-    }
-
-    /// Graphite, on Apple's grid: 824 points with 100 around them.
-    func plate(_ body: () -> Void) {
-        let area = isSmall ? box(84, 84, 856, 856) : box(100, 100, 824, 824), shape = rounded(area, 186)
-        let (top, bottom) = (CGPoint(x: 512, y: area.maxY), CGPoint(x: 512, y: area.minY))
+    /// Dark or lit. What casts it is drawn over afterwards. Shadows count in pixels, whatever the scale.
+    private func shadow(_ color: CGColor, blur: CGFloat, down: CGFloat = 0, _ body: () -> Void) {
+        guard !isSmall else { return }
         context.saveGState()
-        context.addPath(shape)
-        context.clip()
-        fade(shape, [(0, color(0x363C44)), (1, color(0x0F1114))], from: top, to: bottom)
+        context.setShadow(offset: CGSize(width: 0, height: -down * context.ctm.a), blur: blur * context.ctm.a, color: color)
+        context.setFillColor(color.copy(alpha: 1)!)
         body()
-        if !isSmall {
-            // The edge that catches the light from above.
-            let edge = shape.copy(strokingWithWidth: 6, lineCap: .butt, lineJoin: .round, miterLimit: 1)
-            fade(edge, [(0, color(0xFFFFFF, 0.3)), (0.4, color(0xFFFFFF, 0.05)), (1, color(0xFFFFFF, 0.04))], from: top, to: bottom)
-        }
         context.restoreGState()
     }
 
-    /// Lit from the port: brightest at its foot, which is where the port hides the rest.
-    func screen(_ rect: CGRect, _ radius: CGFloat, foot: CGFloat) {
-        fade(rounded(rect, radius), [(0, color(0x7FEDE4)), (0.5, color(0x2BBDB4)), (1, color(0x117A75))],
-             from: CGPoint(x: rect.midX, y: foot), to: CGPoint(x: rect.midX, y: rect.maxY))
-    }
-
-    /// A phone: a dark body with a lit screen, built like every device in the app. The two numbers are
-    /// `Metrics.deviceEdge` and `deviceCorner`. When small, the body is one dark line around the screen.
-    func phone(_ rect: CGRect, foot: CGFloat) {
-        let width = isSmall ? rect.width : rect.width / (1 + 2 * 0.05), corner = 0.032 * width
-        guard !isSmall else {
-            let pixel = 1 / context.ctm.a
-            fill(rounded(rect.insetBy(dx: -pixel, dy: -pixel), corner + pixel), color(0x15181B))
-            return screen(rect, corner, foot: foot)
+    /// The edge that catches the light from above.
+    private func edge(_ path: CGPath, _ width: CGFloat, _ strength: [CGFloat], in area: CGRect) {
+        within(path.copy(strokingWithWidth: 2 * width, lineCap: .butt, lineJoin: .round, miterLimit: 1)) {
+            fade(strength.map { color(0xFFFFFF, $0) }, at: [0, 0.4, 1], from: CGPoint(x: 0, y: area.maxY), to: CGPoint(x: 0, y: area.minY))
         }
-        let edge = 0.05 * width, radius = corner + edge
-        glow(80, color(0x32D8CD, 0.27)) { fill(rounded(rect, radius), color(0x07090B)) }
-        fill(rounded(rect, radius), color(0x4A525B))
-        fill(rounded(rect.insetBy(dx: 5, dy: 5), radius - 5), color(0x07090B))
-        screen(rect.insetBy(dx: edge, dy: edge), corner, foot: foot)
-        fill(CGPath(ellipseIn: CGRect(x: rect.midX - 11, y: rect.maxY - 58, width: 22, height: 22), transform: nil), color(0x07090B))
     }
+}
 
-    /// From a little above: a slot in the floor with light in it. Its back rim is behind the phone,
-    /// its front rim before it.
-    func slot() {
-        // Small, the rim is thicker: 2 of 32 pixels, or 1 of 16.
-        let slot = !isSmall ? box(186, 206, 652, 184) : context.width < 20 ? box(128, 128, 768, 320) : box(160, 160, 704, 288)
-        let rim: CGFloat = isSmall ? 64 : 26
-        let hole = slot.insetBy(dx: rim, dy: rim)
-        if !isSmall { light(at: CGPoint(x: 512, y: slot.midY), 560, 250, 0.45) }
-        glow(60, color(0x32D8CD, 0.54)) { fill(capsule(slot), color(0x32D8CD)) }
-        // The light in the hole would swallow the rim when small.
-        fade(capsule(hole), [(0, color(0x062422)), (1, color(isSmall ? 0x062422 : 0x1FA79E))],
-             from: CGPoint(x: 512, y: hole.maxY), to: CGPoint(x: 512, y: hole.minY))
-        // What is in front of the hole's upper half, or in the hole.
-        let seen = CGMutablePath()
-        seen.addRect(CGRect(x: 0, y: hole.midY, width: 1024, height: 1024))
-        context.saveGState()
-        context.addPath(seen.union(capsule(hole)))
-        context.clip()
-        phone(isSmall ? box(384, 64, 256, 768) : box(354, 130, 316, 692), foot: hole.minY)
-        context.restoreGState()
+/// The site in one picture: the icon, its first words, and a game. In the type and the light colours of `site/style.css`.
+func card(_ shot: URL) -> CGImage {
+    // Without alpha, to stay below the 600 KB that some messengers show.
+    let context = canvas(1200, 630, .noneSkipLast), ink = NSColor(cgColor: color(0x24221D))!
+    context.setFillColor(color(0xFCFAF6))
+    context.fill(box(0, 0, 1200, 630))
+    context.interpolationQuality = .high
+    // One pixel stays one pixel. The plate begins where the words do.
+    context.draw(Icon.draw(64), in: box(58, 516, 64, 64))
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+    func write(_ words: String, _ size: CGFloat, at place: CGPoint) {
+        let font = NSFont.systemFont(ofSize: size, weight: .semibold, width: .expanded)
+        NSAttributedString(string: words, attributes: [.font: font, .foregroundColor: ink]).draw(at: place)
     }
+    write("Gawport", 30, at: CGPoint(x: 134, y: 530))
+    write("Android games on your Mac,\neach in its own window", 54, at: CGPoint(x: 62, y: 368))
+    guard let game = NSImage(contentsOf: shot) else { fatalError("no \(shot.path)") }
+    let area = box(64, 330 - 1072 * game.size.height / game.size.width, 1072, 1072 * game.size.height / game.size.width)
+    context.saveGState()
+    context.setShadow(offset: CGSize(width: 0, height: -8), blur: 48, color: color(0x000000, 0.25))
+    context.addPath(rounded(area, 10))
+    context.setFillColor(color(0x000000))
+    context.fillPath()
+    context.restoreGState()
+    context.addPath(rounded(area, 10))
+    context.clip()
+    game.draw(in: area)
+    return context.makeImage()!
 }
 
 func png(_ image: CGImage) -> Data { NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])! }
@@ -147,7 +189,8 @@ let set = FileManager.default.temporaryDirectory.appendingPathComponent("Gawport
 try? FileManager.default.removeItem(at: set)
 try FileManager.default.createDirectory(at: set, withIntermediateDirectories: true)
 for size in [16, 32, 128, 256, 512] {
-    try png(Icon.draw(size)).write(to: set.appendingPathComponent("icon_\(size)x\(size).png"))
+    // macOS 26 puts these two into a white frame, whatever their shape. Without them it makes a larger one smaller.
+    if size > 32 { try png(Icon.draw(size)).write(to: set.appendingPathComponent("icon_\(size)x\(size).png")) }
     try png(Icon.draw(size * 2)).write(to: set.appendingPathComponent("icon_\(size)x\(size)@2x.png"))
 }
 let tool = try Process.run(URL(fileURLWithPath: "/usr/bin/iconutil"),
@@ -157,4 +200,5 @@ try? FileManager.default.removeItem(at: set)
 guard tool.terminationStatus == 0 else { exit(1) }
 
 let site = root.appendingPathComponent("site/img")
-for side in [64, 180] { try png(Icon.draw(side)).write(to: site.appendingPathComponent("icon-\(side).png")) }
+for side in [16, 32, 64, 180] { try png(Icon.draw(side)).write(to: site.appendingPathComponent("icon-\(side).png")) }
+try png(card(site.appendingPathComponent("player.webp"))).write(to: site.appendingPathComponent("og.png"))
