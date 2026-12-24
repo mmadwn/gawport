@@ -507,6 +507,38 @@ func testSettingsNeverCoverTheBar() {
     expect(edge(0.9, 0.5) == .minX && edge(0.1, 0.5) == .maxX, "else towards the side with more room")
 }
 
+/// "Taps per second" was a line without a knob: a click had opened the settings, and SwiftUI was still at work on it.
+@MainActor
+func testSettingsHaveTheirKnob() async {
+    let player = Player(1), window = player.window
+    player.resize(500)
+    player.surface.input.keymap = Keymap(controls: [.init(.button, keys: ["k"], x: 0.3, y: 0.5)])
+    // A popover only exists on a screen, so this one is behind the desktop.
+    window.level = NSWindow.Level(Int(CGWindowLevelForKey(.desktopWindow)) - 1)
+    window.orderFrontRegardless()
+    player.controller.toggleControlsEditor()
+    guard let editor = player.surface.editor else { return expect(false, "the editor opens") }
+    await pause(0.3)
+    let caps = editor.convert(CGPoint(x: editor.bounds.width * 0.3, y: editor.bounds.height * 0.5), to: nil)
+    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+        window.sendEvent(NSEvent.mouseEvent(with: type, location: caps, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
+        await pause(0.1)
+    }
+    func slider(in view: NSView) -> NSSlider? { view as? NSSlider ?? view.subviews.lazy.compactMap(slider).first }
+    /// Whether something is drawn that is as high as a knob, and no line. A picture of the slider would tell
+    /// nothing: to take one draws the knob that was missing.
+    func hasKnob(_ layer: CALayer) -> Bool {
+        layer.className != "NSViewBackingLayer" && layer.frame.height > 10 || layer.sublayers?.contains(where: hasKnob) == true
+    }
+    var settings: NSSlider? { window.childWindows?.lazy.compactMap { $0.contentView.flatMap(slider) }.first }
+    await wait { settings != nil }
+    expect(settings != nil, "a click on a control opens its settings")
+    await pause(0.5)
+    expect(settings?.layer.map(hasKnob) == true, "their slider has a knob")
+    player.controller.close()
+}
+
 /// Whoever knows the keys can have the whole picture. They still have to work.
 @MainActor
 func testHiddenKeysStillPlay() {

@@ -255,7 +255,9 @@ final class PlayerSurface: NSView {
     func editControls() {
         input.releaseAll()
         let draft = KeymapDraft(input.keymap), view = EditorView(rootView: KeymapEditor(draft: draft))
-        draft.onSettings = { [weak self] in self?.showSettings() }
+        // In a turn of its own. SwiftUI tells of a click or a new place while it is still at work, and settings
+        // that open then have sliders without a knob.
+        draft.onSettings = { [weak self] in DispatchQueue.main.async { self?.showSettings() } }
         view.sizingOptions = []
         view.frame = picture
         addSubview(view)
@@ -269,6 +271,7 @@ final class PlayerSurface: NSView {
         guard let draft else { return nil }
         // Also stops waiting for a key: the next one belongs to the game again.
         draft.select(nil)
+        showSettings()
         editor?.removeFromSuperview()
         (self.draft, editor) = (nil, nil)
         showCaps()
