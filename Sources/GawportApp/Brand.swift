@@ -129,8 +129,12 @@ enum Metrics {
     static let portMark = CGSize(width: 22, height: 9)
     /// The height of the port that a device stands on.
     static let portStage: CGFloat = 13
-    /// How far that port reaches past the device on each side.
-    static let portOverhang: CGFloat = 26
+    /// How far that port reaches past the device on each side: a part of the device's width, and never more
+    /// than this. Beside a small upright device, longer round ends make a shape that nobody wants to see.
+    static let portOverhang = (part: CGFloat(0.1), most: CGFloat(26))
+    /// An upright device that is narrower than this stands without a port, for the same reason. The words
+    /// beside it and the mark in the bar say how it is doing.
+    static let narrowestOnPort: CGFloat = 100
     /// The part of a stopped device that is down in its port.
     static let sunk = 0.16
     /// How thick the body of a device is, and how round the corners of its screen are, as parts of the

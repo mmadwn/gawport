@@ -48,13 +48,20 @@ struct DeviceShape: Equatable {
         depth = isStanding ? Metrics.portStage + 2 * (edge + Metrics.deviceCorner * min(screen.width, screen.height)) : 0
     }
 
-    /// Standing on its port, which takes a part of the room.
+    /// Standing on its port, which takes a part of the room. Without one if it is upright and very small.
     static func onPort(_ panel: CGSize, in room: CGSize) -> DeviceShape {
-        DeviceShape(panel, in: CGSize(width: max(room.width - 2 * Metrics.portOverhang, 1), height: max(room.height - Metrics.portStage, 1)), isStanding: true)
+        let (part, most) = Metrics.portOverhang, width = max(room.width / (1 + 2 * part), room.width - 2 * most)
+        let standing = DeviceShape(panel, in: CGSize(width: max(width, 1), height: max(room.height - Metrics.portStage, 1)), isStanding: true)
+        return panel.height > panel.width && standing.size.width < Metrics.narrowestOnPort ? DeviceShape(panel, in: room) : standing
     }
 
-    /// With the port.
-    var sizeOnPort: CGSize { CGSize(width: size.width + 2 * Metrics.portOverhang, height: size.height + Metrics.portStage) }
+    var hasPort: Bool { depth > 0 }
+
+    /// How far the port reaches past the device on each side.
+    var overhang: CGFloat { hasPort ? min((size.width * Metrics.portOverhang.part).rounded(.down), Metrics.portOverhang.most) : 0 }
+
+    /// With the port, if there is one.
+    var sizeOnPort: CGSize { CGSize(width: size.width + 2 * overhang, height: size.height + (hasPort ? Metrics.portStage : 0)) }
 
     /// Too small for more than a line around the screen.
     var isSmall: Bool { edge < 3 }
@@ -131,7 +138,8 @@ struct SmallDevice: View {
     }
 }
 
-/// A device standing in its port. It rises out of it when it starts and sinks back when it stops.
+/// A device standing in its port. It rises out of it when it starts and sinks back when it stops. One that is
+/// too small for a port only lights up and goes dark.
 struct DeviceFrame: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Made with `onPort`.
@@ -151,20 +159,22 @@ struct DeviceFrame: View {
 
     var body: some View {
         DeviceBody(shape: shape, picture: picture, light: light ?? ScreenLight(state))
-            .modifier(Lowered(by: isUp ? 0 : (shape.size.height * Metrics.sunk).rounded()))
+            .modifier(Lowered(by: isUp || !shape.hasPort ? 0 : (shape.size.height * Metrics.sunk).rounded()))
             // Without motion, the device in its new place fades in over the old one.
             .id(reduceMotion ? isUp : true)
             .transition(.opacity)
-            .clipShape(AboveFloor())
+            .clipShape(AboveFloor(isThere: shape.hasPort))
             .overlay(alignment: .top) {
-                // The screen ends where the port begins, so all of it is seen while the device is up.
-                Port(state: state, size: CGSize(width: shape.sizeOnPort.width, height: Metrics.portStage))
-                    // The front of the slot: what is down in it is out of sight.
-                    .background(.stage, in: Capsule())
-                    .offset(y: shape.size.height)
+                if shape.hasPort {
+                    // The screen ends where the port begins, so all of it is seen while the device is up.
+                    Port(state: state, size: CGSize(width: shape.sizeOnPort.width, height: Metrics.portStage))
+                        // The front of the slot: what is down in it is out of sight.
+                        .background(.stage, in: Capsule())
+                        .offset(y: shape.size.height)
+                }
             }
-            .padding(.horizontal, Metrics.portOverhang)
-            .padding(.bottom, Metrics.portStage)
+            .padding(.horizontal, shape.overhang)
+            .padding(.bottom, shape.sizeOnPort.height - shape.size.height)
             .animation(reduceMotion ? .easeInOut(duration: 0.2) : .dock, value: state)
     }
 }
@@ -182,7 +192,9 @@ private struct Lowered: GeometryEffect {
 
 /// Everything but what is below the middle of the port, with room around it for the shadow.
 private struct AboveFloor: Shape {
+    let isThere: Bool
+
     func path(in rect: CGRect) -> Path {
-        Path(CGRect(x: rect.minX - 60, y: rect.minY - 60, width: rect.width + 120, height: rect.height + 60 + (Metrics.portStage / 2).rounded()))
+        Path(CGRect(x: rect.minX - 60, y: rect.minY - 60, width: rect.width + 120, height: rect.height + 60 + (isThere ? (Metrics.portStage / 2).rounded() : 60)))
     }
 }
