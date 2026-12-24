@@ -4,6 +4,8 @@ import AppKit
 /// the whole screen, and the bar lies over its lower edge while the pointer is near.
 final class PlayerView: NSView {
     let surface: PlayerSurface, chrome: PlayerChrome
+    /// Above and below the picture, on it as on every picture. Android may be as white as the title bar and the bar.
+    let edges = [Hairline(), Hairline()]
     var isFullscreen = false { didSet { if isFullscreen != oldValue { changedMode() } } }
     /// Keeps the bar in sight in full screen too: there is no picture yet, or the bar is needed.
     var keepsBar = true { didSet { if keepsBar != oldValue { pointerMoved(to: nil) } } }
@@ -16,8 +18,7 @@ final class PlayerView: NSView {
     init(surface: PlayerSurface, chrome: PlayerChrome) {
         (self.surface, self.chrome) = (surface, chrome)
         super.init(frame: .zero)
-        addSubview(surface)
-        addSubview(chrome)
+        ([surface] + edges + [chrome]).forEach(addSubview)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -33,6 +34,10 @@ final class PlayerView: NSView {
         var picture = PlayerLayout(shape: CGSize(width: shape.width, height: shape.height)).picture(in: bounds.size)
         picture.height = isFullscreen ? bounds.height : (picture.height * scale).rounded() / scale
         surface.frame = CGRect(x: 0, y: bounds.height - picture.height, width: bounds.width, height: picture.height)
+        for (edge, y) in zip(edges, [surface.frame.maxY - 1, surface.frame.minY]) {
+            edge.frame = CGRect(x: 0, y: y, width: bounds.width, height: 1)
+            edge.isHidden = isFullscreen
+        }
         chrome.frame = CGRect(x: 0, y: 0, width: bounds.width, height: isFullscreen ? PlayerLayout.bar : bounds.height - picture.height)
     }
 
