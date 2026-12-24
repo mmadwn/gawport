@@ -74,6 +74,7 @@ struct SettingsView: View {
         .toggleStyle(.brandSwitch)
         .scrollContentBackground(.hidden)
         .background(StageGround())
+        .toolbarBackground(.hidden, for: .windowToolbar)
         .frame(width: 520)
         .fixedSize(horizontal: false, vertical: true)
         .sheet(item: $download) { which in
