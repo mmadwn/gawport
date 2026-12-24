@@ -10,6 +10,10 @@ enum InstallableApp {
     }
 }
 
+extension NSPasteboard {
+    var files: [URL] { readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? [] }
+}
+
 /// Where the device stands and how large: beside its apps when it is upright, above them when it is wide.
 struct StagePlan {
     let isBeside: Bool
@@ -25,7 +29,8 @@ struct InstanceDetail: View {
     @EnvironmentObject private var model: AppModel
     let instance: Instance
     let state: AppModel.Live
-    @State private var isDropTarget = false
+    /// What is held over it.
+    @State private var dropped: [URL]?
     @State private var showsDetails = false
     @State private var tab = Tab.apps
     @State private var filter = ""
@@ -66,13 +71,16 @@ struct InstanceDetail: View {
             .padding(.top, Self.top)
         }
         .overlay {
-            if isDropTarget { DropHint() }
+            if let dropped { DropHint(files: dropped) }
         }
         .dropDestination(for: URL.self) { files, _ in
             guard model.takesFiles(instance), !files.isEmpty else { return false }
             model.take(files, on: instance)
             return true
-        } isTargeted: { isDropTarget = $0 && model.takesFiles(instance) }
+        } isTargeted: {
+            // SwiftUI names the files only once they are let go.
+            dropped = $0 && model.takesFiles(instance) ? NSPasteboard(name: .drag).files : nil
+        }
         .toolbar {
             if #available(macOS 26, *) { ToolbarSpacer(.flexible) } else { ToolbarItem { Spacer() } }
             ToolbarItemGroup {
@@ -231,9 +239,18 @@ struct DeviceTitle: View {
 
 /// Says what letting go does, over everything that takes the file.
 struct DropHint: View {
+    var files: [URL] = []
+
+    /// Without any names it says both.
+    var text: String {
+        let apps = InstallableApp.filter(files).count
+        if apps > 0, apps == files.count { return tr("Drop to install") }
+        return apps == 0 && !files.isEmpty ? tr("Drop to copy to Downloads") : tr("Drop to install apps and copy other files to Downloads")
+    }
+
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        Text("Drop to install").font(.screenTitle).multilineTextAlignment(.center).foregroundStyle(.white).padding(.horizontal, 22).padding(.vertical, 12)
+        Text(verbatim: text).font(.screenTitle).multilineTextAlignment(.center).foregroundStyle(.white).padding(.horizontal, 22).padding(.vertical, 12)
             .background(.black.opacity(0.75), in: Capsule())
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.action.opacity(0.12), in: shape)

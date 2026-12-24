@@ -31,7 +31,7 @@ struct MainView: View {
             }
         }
         .confirmationDialog(model.confirmation?.title ?? "", isPresented: isConfirming, presenting: model.confirmation) { question in
-            Button(question.action, role: .destructive) { model.confirm(question) }
+            Button(question.action, role: question.isDestructive ? .destructive : nil) { model.confirm(question) }
         } message: { Text($0.message) }
         .alert(model.problem?.title ?? "", isPresented: hasProblem, presenting: model.problem) { _ in
             Button("OK") {}
@@ -72,9 +72,13 @@ extension AppModel.Confirmation {
         case .startAgain(let instance, _): return tr("Start \(instance.name) again?")
         case .deleteSnapshot(_, let name): return tr("Delete snapshot \(name)?")
         case .uninstall(let instance, let app): return tr("Uninstall \(app.name) from \(instance.name)?")
+        case .useHome(let instance): return tr("Use Gawport's home screen on \(instance.name)?")
         case .emptyTrash: return tr("Permanently delete the devices in the Trash?")
         }
     }
+
+    /// It takes something away for good. Whoever only gets something is not warned in red.
+    var isDestructive: Bool { if case .useHome = self { false } else { true } }
 
     /// The button that does it.
     var action: String {
@@ -84,6 +88,7 @@ extension AppModel.Confirmation {
         case .startAgain(_, let isFresh): return isFresh ? tr("Start Fresh") : tr("Start Again")
         case .deleteSnapshot: return tr("Delete Snapshot")
         case .uninstall: return tr("Uninstall")
+        case .useHome: return tr("Use Home Screen")
         case .emptyTrash: return tr("Delete Permanently")
         }
     }
@@ -98,6 +103,7 @@ extension AppModel.Confirmation {
             return tr("Android on it may still be running, and ends without saving. Whatever is open on it is lost. Its apps, accounts and snapshots stay.")
         case .deleteSnapshot: return tr("The device itself stays as it is. You cannot undo this.")
         case .uninstall: return tr("What the app has saved on this device is deleted with it. You cannot undo this.")
+        case .useHome: return GuestHome.whatGoesOff
         case .emptyTrash: return tr("Their apps, accounts and saved games cannot be restored after this. Everything else in the Trash stays.")
         }
     }

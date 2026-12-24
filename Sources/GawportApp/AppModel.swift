@@ -84,7 +84,7 @@ final class AppModel: ObservableObject {
     }
 
     enum Confirmation: Identifiable {
-        case delete(Instance), forceStop(Instance), startAgain(Instance, isFresh: Bool), deleteSnapshot(Instance, String), uninstall(Instance, GuestApp), emptyTrash
+        case delete(Instance), forceStop(Instance), startAgain(Instance, isFresh: Bool), deleteSnapshot(Instance, String), uninstall(Instance, GuestApp), useHome(Instance), emptyTrash
 
         var id: String {
             switch self {
@@ -93,6 +93,7 @@ final class AppModel: ObservableObject {
             case .startAgain(let i, let isFresh): return "again\(i.id)\(isFresh)"
             case .deleteSnapshot(let i, let name): return "snapshot\(i.id)\(name)"
             case .uninstall(let i, let app): return "app\(i.id)\(app.id)"
+            case .useHome(let i): return "home\(i.id)"
             case .emptyTrash: return "trash"
             }
         }
@@ -318,6 +319,12 @@ final class AppModel: ObservableObject {
         }
         // A picture can take until the engine is gone, and somebody has written that down meanwhile.
         now.life = LifecycleStore.shared.snapshot(instance.avdName)
+        // Both from the same moment, or it says "stopped" while its last picture is still to be kept.
+        if now.isRunning, !instance.isRunning {
+            now.isRunning = false
+            Engine.observe(instance, booted: false)
+            now.life = LifecycleStore.shared.snapshot(instance.avdName)
+        }
         // Switched off from inside, nobody else keeps it.
         if before?.isRunning == true, !now.isRunning, let picture = now.picture { LastPicture.keep(picture.png, of: instance) }
         return now
@@ -443,6 +450,7 @@ final class AppModel: ObservableObject {
         case .startAgain(let instance, let isFresh): start(instance, cold: isFresh)
         case .deleteSnapshot(let instance, let name): deleteSnapshot(name, of: instance)
         case .uninstall(let instance, let app): uninstall(app, from: instance)
+        case .useHome(let instance): useHome(on: instance)
         case .emptyTrash: emptyTrash()
         }
     }
@@ -580,7 +588,8 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func useHome(on instance: Instance) {
+    /// After a yes, because it also switches apps off.
+    private func useHome(on instance: Instance) {
         perform("Setting the home screen", on: instance, failure: "Could not set the home screen") {
             try GuestHome.use(on: instance)
             return tr("Home screen set")

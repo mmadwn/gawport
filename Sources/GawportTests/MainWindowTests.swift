@@ -507,6 +507,14 @@ func testFilesDroppedOnTheDevicesWindow() async {
     expect(view.registeredDraggedTypes.contains(.fileURL) && view.draggingUpdated(apps) == .copy && isLit, "once it is ready, it lights up under a file")
     view.draggingExited(apps)
     expect(!isLit, "and goes dark when the file leaves")
+    // "Drop to install" was there for a photo too.
+    for (files, words) in [([files[0]], "Drop to install"), ([files[2]], "Drop to copy to Downloads"), (files, "Drop to install apps and copy other files to Downloads")] {
+        let drag = Drag(files.map { $0 as NSURL })
+        _ = view.draggingEntered(drag)
+        expect(view.dropHint.rootView.text == words, "it says what will happen: \(view.dropHint.rootView.text)")
+        view.draggingExited(drag)
+        drag.draggingPasteboard.releaseGlobally()
+    }
     expect(view.draggingEntered(words) == [] && !isLit, "only files count")
 
     player.windowWillEnterFullScreen(Notification(name: NSWindow.willEnterFullScreenNotification))
@@ -568,6 +576,14 @@ func testLastPicture() async {
     expect(left.isEmpty && !model.instances.contains { $0.id == device.id }, "a deleted device takes its picture with it: \(left)")
     LastPicture.keep(png, of: device)
     expect(LastPicture.load(device) == nil, "also one that was on its way, or the next device would get its face")
+    var next = device
+    next.createdAt = Date()
+    InstanceStore.shared.add(next)
+    LastPicture.keep(png, of: device)
+    expect(LastPicture.load(next) == nil, "even when that one is there already, with the same number")
+    LastPicture.keep(png, of: next)
+    expect(LastPicture.load(next) == png, "its own is kept")
+    LastPicture.forget(next)
     await desk.leave(model)
 }
 
@@ -594,15 +610,38 @@ func testThePictureFromBeforeThePowerMenu() async {
         _ = await desk.wait { desk.pictures > asked + 1 }
         expect(model.state(of: device).picture?.png == game, "the menu, and what comes after it, is no picture of it")
     }
-    // It goes without anybody's click on Stop.
+    // It goes without anybody's click on Stop, and in the middle of a look at it.
+    desk.box.file("slow-screen")
+    let asked = desk.pictures
+    _ = await desk.wait { desk.pictures > asked }
     desk.end(device, SIGTERM)
     let isOff = await desk.wait { model.word(for: device) == "Stopped" }
     expect(isOff && LastPicture.load(device) == game, "and it is remembered by the game")
-    for file in ["focus", "shutdown", "screen.png"] { try? FileManager.default.removeItem(at: desk.box.home.appendingPathComponent(file)) }
+    for file in ["focus", "shutdown", "slow-screen", "screen.png"] { try? FileManager.default.removeItem(at: desk.box.home.appendingPathComponent(file)) }
     await desk.leave(model)
 }
 
 // MARK: Nothing is lost by a click
+
+/// It switched nine apps off on a device in use, and said nothing about it.
+@MainActor
+func testTheHomeScreenAsksFirst() async {
+    let desk = Desk()
+    desk.box.addInstance(1, name: "One")
+    let model = desk.open()
+    guard let device = model.instances.first else { return expect(false, "the device is listed") }
+    model.start(device)
+    _ = await desk.wait { model.state(of: device).isReady && !model.isBusy(device) }
+    let question = AppModel.Confirmation.useHome(device)
+    _ = spoken(VStack { InstanceActions(model: model, instance: device) }, CGSize(width: 400, height: 900), pressing: ["Use Gawport's Home Screen…"])
+    expect(model.confirmation?.id == question.id && !model.isBusy(device), "the click only asks: \(model.confirmation?.id ?? "nil")")
+    expect(["Gmail", "Nothing is deleted", "switches it on again"].allSatisfy(question.message.contains) && !question.isDestructive, "it says what happens to the apps: \(question.message)")
+    model.confirm(question)
+    let isTried = await desk.wait { !model.isBusy(device) && (model.problem != nil || model.results[device.id] != nil) }
+    expect(isTried, "after a yes it is done")
+    model.problem = nil
+    await desk.leave(model)
+}
 
 /// "Force Stop" came where Stop had been, did not ask, and threw the saved state away: a double click was enough.
 @MainActor

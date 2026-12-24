@@ -43,7 +43,7 @@ struct InstanceActions: View {
         }
         // The engine's console deletes them, because they also live in its disks.
         .disabled(!isReady || snapshots.isEmpty)
-        Button("Use Gawport's Home Screen") { model.useHome(on: instance) }.disabled(!isReady)
+        Button("Use Gawport's Home Screen…") { model.confirmation = .useHome(instance) }.disabled(!isReady)
         Button("Use Gawport's Wallpaper") { model.useWallpaper(on: instance) }.disabled(!isReady)
         Button("Free Up Memory and Storage") { model.freeUp(instance) }.disabled(!isReady)
         Divider()

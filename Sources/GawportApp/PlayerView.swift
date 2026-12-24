@@ -111,15 +111,12 @@ final class PlayerView: NSView {
 
     // MARK: Files
 
-    private func files(of drag: NSDraggingInfo) -> [URL] {
-        drag.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
-    }
-
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
 
     /// Asked again while the pointer rests here: the device may become ready under it.
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        let isWelcome = takesFiles() && !files(of: sender).isEmpty
+        let files = sender.draggingPasteboard.files, isWelcome = takesFiles() && !files.isEmpty
+        if isWelcome, dropHint.rootView.files != files { dropHint.rootView = DropHint(files: files) }
         dropHint.isHidden = !isWelcome
         return isWelcome ? .copy : []
     }
@@ -129,7 +126,7 @@ final class PlayerView: NSView {
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         dropHint.isHidden = true
-        let files = files(of: sender)
+        let files = sender.draggingPasteboard.files
         guard takesFiles(), !files.isEmpty else { return false }
         onFiles(files)
         return true

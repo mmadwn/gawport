@@ -10,7 +10,8 @@ public enum LastPicture {
 
     /// Not of a deleted one: a look at it may have been under way, and its number is given out again.
     public static func keep(_ png: Data, of instance: Instance) {
-        guard InstanceStore.shared.get(instance.id) != nil else { return }
+        // The list on disk has whole seconds.
+        guard let now = InstanceStore.shared.get(instance.id), abs(now.createdAt.timeIntervalSince(instance.createdAt)) < 1 else { return }
         let file = file(instance)
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? png.write(to: file, options: .atomic)

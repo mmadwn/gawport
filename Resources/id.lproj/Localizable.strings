@@ -46,6 +46,8 @@
 "Copy Package Name" = "Salin Nama Paket";
 "Starts %@ and opens %@" = "Nyalakan %@, lalu buka %@";
 "Drop to install" = "Lepaskan untuk memasang";
+"Drop to copy to Downloads" = "Lepaskan untuk menyalin ke Download";
+"Drop to install apps and copy other files to Downloads" = "Lepaskan untuk memasang aplikasi dan menyalin file lain ke Download";
 
 /* Actions */
 "Start" = "Nyalakan";
@@ -58,7 +60,7 @@
 "Save Snapshot…" = "Simpan Snapshot…";
 "Delete Snapshot" = "Hapus Snapshot";
 "Free Up Memory and Storage" = "Bebaskan Memori dan Penyimpanan";
-"Use Gawport's Home Screen" = "Pakai Layar Utama Gawport";
+"Use Gawport's Home Screen…" = "Pakai Layar Utama Gawport…";
 "Use Gawport's Wallpaper" = "Pakai Wallpaper Gawport";
 "Hardware…" = "Hardware…";
 "Rename…" = "Ganti Nama…";
@@ -111,6 +113,9 @@
 "Installed %@" = "%@ terpasang";
 "Uninstalling %@" = "Mencopot %@";
 "Uninstalled %@" = "%@ dicopot";
+"Use Gawport's home screen on %@?" = "Pakai layar utama Gawport di %@?";
+"Use Home Screen" = "Pakai Layar Utama";
+"Gmail, YouTube, YouTube Music, Maps, Google, Calendar, Messages, Personal Safety and SIM Toolkit are switched off, so that they use no memory. Nothing is deleted: a click on one of them under “Came with Android” switches it on again. Apps that you switched on in Gawport stay on." = "Gmail, YouTube, YouTube Music, Maps, Google, Kalender, Message, Personal Safety, dan SIM Toolkit dimatikan supaya tidak memakai memori. Tidak ada yang dihapus: klik salah satunya di “Bawaan Android” untuk menyalakannya lagi. Aplikasi yang sudah Anda nyalakan lewat Gawport tetap menyala.";
 "Setting the home screen" = "Memasang layar utama";
 "Home screen set" = "Layar utama terpasang";
 "Switching off %@" = "Mematikan %@";

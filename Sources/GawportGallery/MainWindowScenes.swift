@@ -66,7 +66,9 @@ private let small = CGSize(width: 760, height: 480)
         DeviceTab(instance: Samples.device(1, "Pixel", image: "system-images;android-36.1;google_apis;arm64-v8a"), isReady: true, showsTesting: true)
             .padding(.horizontal, 20).background(.stage).capsuleButtons().environmentObject(AppModel(showing: []))
     },
-    .window("main-drop") { DropHint().frame(maxWidth: .infinity, maxHeight: .infinity).background(.stage) },
+    .window("main-drop") { DropHint(files: [URL(fileURLWithPath: "/game.apk")]).frame(maxWidth: .infinity, maxHeight: .infinity).background(.stage) },
+    .window("main-drop-photo") { DropHint(files: [URL(fileURLWithPath: "/photo.jpg")]).frame(maxWidth: .infinity, maxHeight: .infinity).background(.stage) },
+    .window("main-drop-both", CGSize(width: 320, height: 640)) { DropHint().frame(maxWidth: .infinity, maxHeight: .infinity).background(.stage) },
     main("stopped-phone", then: { $0.pick(segment: 1) }) { three(Samples.pixel, Samples.stopped()) },
     main("starting-clicked") { three(Samples.pixel, Samples.stopped(), operations: ["1": .init(title: tr("Starting"), kind: .start)]) },
     main("starting") { three(Samples.pixel, Samples.starting()) },
