@@ -85,7 +85,8 @@ struct Port: View {
         .accessibilityValue(state.percent ?? "")
     }
 
-    private var line: CGFloat { max(1.5, size.height * 0.14) }
+    /// On half points, or its inner edge is a grey blur.
+    private var line: CGFloat { max(1.5, (size.height * 0.28).rounded() / 2) }
 
     /// The width of the fill with the gap around it. It starts as a round light at the leading edge
     /// and grows from there; nothing done yet shows nothing.

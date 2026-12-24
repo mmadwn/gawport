@@ -1,6 +1,7 @@
 import AppKit
 @testable import GawportApp
-import GawportCore
+@testable import GawportCore
+import SwiftUI
 
 /// What a port shows for a device, from the click on Start to the end.
 @MainActor
@@ -38,6 +39,63 @@ func testScreenWakesUp() {
     let noon = Date(timeIntervalSince1970: 1_798_103_640), zone = TimeZone.current.secondsFromGMT(for: noon)
     let clocks = ["en_US", "id_ID"].map { HomeScreen.clock(noon.addingTimeInterval(-Double(zone)), Locale(identifier: $0)) }
     expect(clocks == ["9:14", "09.14"], "the clock is the one that Android shows there: \(clocks)")
+}
+
+/// The room for a device beside its apps, in the smallest window, an ordinary and a large one.
+let stageAreas = [CGSize(width: 444, height: 390), CGSize(width: 704, height: 592), CGSize(width: 1400, height: 1000)]
+
+/// Every size that the app draws a device at.
+@MainActor
+private func shapes(of panel: CGSize) -> [DeviceShape] {
+    // The list, the choices of the first run and the form, on both kinds of screens.
+    [CGSize(width: 36, height: 36), CGSize(width: 56, height: 48), CGSize(width: 56, height: 56)].flatMap { room in
+        [0.5, 1].map { DeviceShape(panel, in: room, pixel: $0) }
+    } + stageAreas.map { StagePlan(panel, in: $0).device } + [CGSize(width: 300, height: 600), CGSize(width: 260, height: 200)].map { .onPort(panel, in: $0) }
+}
+
+/// The rounded corners of the screen cut into Android's clock. Its places are measured on real screens: in
+/// `dp` from the nearer side and from the top, for a phone that is upright and for everything wider.
+@MainActor
+func testTheStatusBarIsWhole() {
+    let screens = DeviceModel.all.map { ($0.width, $0.height, $0.dpi) } + ResolutionPreset.all.map { ($0.width, $0.height, $0.dpi) }
+    for (width, height, dpi) in Set(screens.map { [$0.0, $0.1, $0.2] }).map({ ($0[0], $0[1], $0[2]) }) {
+        for panel in [CGSize(width: width, height: height), CGSize(width: height, height: width)] {
+            let dp = CGFloat(dpi) / 160, isPhone = panel.width < panel.height && panel.width / dp < 600
+            let clock = isPhone ? CGRect(x: 5, y: 6, width: 34, height: 11) : CGRect(x: 16.5, y: 6, width: 27, height: 11)
+            let battery = CGRect(x: panel.width / dp - 24 - 30, y: 5.5, width: 30, height: 13), face = CGRect(x: panel.width / dp - 22 - 18, y: 3, width: 18, height: 18)
+            for shape in shapes(of: panel) {
+                // Enlarged: `contains` takes small curves for straight lines.
+                let glass = shape.outline(shape.edge).applying(CGAffineTransform(scaleX: 50, y: 50)), scale = CGSize(width: shape.screen.width / panel.width * dp, height: shape.screen.height / panel.height * dp)
+                for (name, box) in [("clock", clock), ("battery", battery), ("face on the lock screen", face)] {
+                    let corners = [(box.minX, box.minY), (box.maxX, box.minY), (box.minX, box.maxY), (box.maxX, box.maxY)].map {
+                        CGPoint(x: (shape.screen.minX + $0.0 * scale.width) * 50, y: (shape.screen.minY + $0.1 * scale.height) * 50)
+                    }
+                    expect(corners.allSatisfy { glass.contains($0) }, "the \(name) of \(panel) at \(dpi) dpi is seen whole at \(shape.size)")
+                }
+            }
+        }
+    }
+}
+
+/// The lower corners began to curve above the port and were cut off by it.
+@MainActor
+func testTheSidesGoStraightIntoThePort() {
+    for panel in [CGSize(width: 720, height: 1600), CGSize(width: 1600, height: 720), CGSize(width: 2560, height: 1600), CGSize(width: 1080, height: 1080)] {
+        for shape in shapes(of: panel) {
+            let onPixels = [shape.size.width, shape.size.height, shape.edge, shape.screen.width, shape.screen.height].allSatisfy { ($0 * 2).rounded() == $0 * 2 }
+            expect(onPixels && shape.edge >= 1, "the edges of \(panel) lie on pixels: \(shape)")
+            guard shape.depth > 0 else { continue }
+            // A little higher than it ever stands, for a spring that is turned around on its way.
+            let floor = shape.size.height + Metrics.portStage, top = 2 * (shape.corner + shape.edge)
+            for (inset, line) in [(0, "body"), (shape.edge, "screen")] {
+                let outline = shape.outline(inset)
+                let isStraight = stride(from: top, through: floor, by: 0.5).allSatisfy {
+                    outline.contains(CGPoint(x: inset + 0.01, y: $0)) && outline.contains(CGPoint(x: shape.size.width - inset - 0.01, y: $0))
+                }
+                expect(isStraight, "the \(line) of \(panel) goes straight down to the port at \(shape.size)")
+            }
+        }
+    }
 }
 
 /// The fill is exactly as long as the work that is done, and never spills over.
@@ -84,7 +142,7 @@ func testIncreasedContrast() {
             NSColor.isAlwaysStrong = isStrong
             return contrast(color, ground, look)
         }
-        for (name, color, least) in [("quiet", NSColor.quiet, 7), ("portEdge", .portEdge, 4.5), ("liveFill", .liveFill, 4.5), ("ring", .ring, 3)] {
+        for (name, color, least) in [("quiet", NSColor.quiet, 7), ("portEdge", .portEdge, 4.5), ("liveFill", .liveFill, 4.5), ("ring", .ring, 3), ("deviceRim", .deviceRim, 3)] {
             let strong = on(color, .stage, true), normal = on(color, .stage, false)
             expect(strong >= least && strong > normal, "\(name) on the stage in \(look.rawValue): \(strong), else \(normal)")
         }

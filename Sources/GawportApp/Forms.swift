@@ -145,7 +145,7 @@ struct InstanceForm: View {
             Spacer(minLength: 0)
             // Nobody has typed a whole number yet, or one that no screen has.
             if panel.width >= 100, panel.height >= 100 {
-                DeviceScreen(panel: panel, picture: ScreenPicture.wallpaper(for: panel, side: 160)).frame(width: 56, height: 56).accessibilityHidden(true)
+                SmallDevice(panel: panel, picture: ScreenPicture.wallpaper(for: panel, side: 160)).frame(width: 56, height: 56).accessibilityHidden(true)
             }
         }
         .padding(.horizontal, 20).padding(.top, 20)

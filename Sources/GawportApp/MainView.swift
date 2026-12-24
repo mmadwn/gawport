@@ -107,9 +107,14 @@ private struct NoDevices: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
+        let panel = FirstDevice.Shape.phone.panel
         VStack(spacing: 0) {
-            DeviceFrame(panel: FirstDevice.Shape.phone.panel, picture: HomeScreen.image(for: FirstDevice.Shape.phone.panel), state: .stopped)
-                .frame(maxHeight: 260).accessibilityHidden(true)
+            // It gives way in a low window, and the words do not.
+            GeometryReader { area in
+                DeviceFrame(shape: .onPort(panel, in: area.size), picture: HomeScreen.image(for: panel), state: .stopped)
+                    .frame(width: area.size.width, height: area.size.height)
+            }
+            .frame(maxHeight: 260).accessibilityHidden(true)
             Text("No devices yet").font(.screenTitle).padding(.top, 28)
             Text("A device is an Android phone or tablet in a window on your Mac, with its own apps and accounts.")
                 .foregroundStyle(.quiet).multilineTextAlignment(.center).frame(maxWidth: 340).padding(.top, 8)
@@ -181,8 +186,8 @@ private struct DeviceRow: View {
     var body: some View {
         HStack(spacing: 8) {
             // A new device has the wallpaper that it will start with.
-            DeviceScreen(panel: picture?.image.size ?? instance.panel, picture: picture?.small ?? ScreenPicture.wallpaper(for: instance.panel, side: 96),
-                         light: ScreenLight(port))
+            SmallDevice(panel: picture?.image.size ?? instance.panel, picture: picture?.small ?? ScreenPicture.wallpaper(for: instance.panel, side: 96),
+                        light: ScreenLight(port))
                 .frame(width: 36, height: 36)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {

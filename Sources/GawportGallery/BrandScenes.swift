@@ -82,9 +82,9 @@ private struct BrandBoard: View {
             part("Screens in a list") {
                 HStack(spacing: 26) {
                     ForEach([Samples.home720, Samples.game, Samples.homeTablet], id: \.self) { picture in
-                        ForEach([ScreenLight.on, .waking(0.3), .off], id: \.self) { DeviceScreen(panel: picture.size, picture: picture, light: $0).frame(width: 44, height: 40) }
+                        ForEach([ScreenLight.on, .waking(0.3), .off], id: \.self) { SmallDevice(panel: picture.size, picture: picture, light: $0).frame(width: 44, height: 40) }
                     }
-                    DeviceScreen(panel: CGSize(width: 720, height: 1600), picture: nil).frame(width: 44, height: 40)
+                    SmallDevice(panel: CGSize(width: 720, height: 1600), picture: nil).frame(width: 44, height: 40)
                 }
             }
             HStack(alignment: .top, spacing: 70) {
@@ -138,7 +138,7 @@ private struct BrandBoard: View {
     private func device(_ name: String, _ picture: NSImage?, _ state: PortState) -> some View {
         let panel = picture?.size ?? CGSize(width: 720, height: 1600)
         return VStack(spacing: 22) {
-            DeviceFrame(panel: panel, picture: picture, state: state).frame(height: panel.width > panel.height ? 200 : 330)
+            DeviceFrame(shape: .onPort(panel, in: CGSize(width: 560, height: panel.width > panel.height ? 210 : 290)), picture: picture, state: state)
             note(name)
         }
     }

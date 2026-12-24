@@ -11,7 +11,8 @@ Emulator (qemu + gfxstream) over gRPC. Public repo.
   `Keycaps` and `KeymapEditor` over it), `PlayerChrome` (the bar), `FrameRenderer` (Metal). It is a
   library, so that tests can open its windows; `GawportMain` starts it.
   `Brand.swift` holds every colour, type style and measure of the brand; `Port` and `DeviceFrame` are its
-  parts. Screens use those names, never a value of their own.
+  parts. Screens use those names, never a value of their own. Every device that is drawn, the icon's phone
+  too, is built as `DeviceShape` says.
 - `gawport` — CLI over the same core. Unknown or malformed arguments are errors.
 - `GawportGallery` — pictures of every screen, with sample data. Not shipped.
 - `GawportCore` — instances, AVD config, engine choice and lifecycle, adb, display geometry.

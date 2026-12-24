@@ -55,13 +55,22 @@ extension Samples {
         return picture.cgImage(forProposedRect: nil, context: nil, hints: nil)!
     }
 
+    /// Exactly where Android 16 has them at 320 dpi, which is close to the corners.
+    private static func statusBar(_ size: CGSize) {
+        write("10:24", 30, at: CGPoint(x: size.width > size.height ? 31 : 8, y: 4))
+        color(0x1BCB4B).setFill()
+        NSBezierPath(roundedRect: CGRect(x: size.width - 117, y: 11, width: 61, height: 26), xRadius: 8, yRadius: 8).fill()
+        NSColor.white.setFill()
+        for i in 0..<4 { NSBezierPath(roundedRect: CGRect(x: size.width - 164 + CGFloat(i) * 9, y: 30 - CGFloat(i) * 6, width: 6, height: 6 + CGFloat(i) * 6), xRadius: 2, yRadius: 2).fill() }
+    }
+
     /// Our own wallpaper with a clock and the sample apps on it.
     private static func homeScreen(_ size: CGSize) -> NSImage {
         let wallpaper = NSImage(cgImage: Wallpaper.image(width: Int(size.width), height: Int(size.height)), size: size)
         return draw(size) { _ in
             let unit = min(size.width, size.height) / 720
             wallpaper.draw(in: CGRect(origin: .zero, size: size), from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: nil)
-            write("10:24", 26 * unit, at: CGPoint(x: 40 * unit, y: 20 * unit))
+            statusBar(size)
             write("Thu, Dec 24", 28 * unit, at: CGPoint(x: 44 * unit, y: 130 * unit), 0.9)
             let columns = size.width > size.height ? 8 : 4, step = size.width / CGFloat(columns), side = 104 * unit
             for (i, app) in apps.prefix(8).enumerated() {
@@ -73,6 +82,8 @@ extension Samples {
                 NSGraphicsContext.restoreGraphicsState()
                 write(app.name, 22 * unit, at: CGPoint(x: x, y: y + side + 8 * unit), centred: true)
             }
+            NSColor(white: 1, alpha: 0.9).setFill()
+            NSBezierPath(roundedRect: CGRect(x: size.width / 2 - 108, y: size.height - 28, width: 216, height: 8), xRadius: 4, yRadius: 4).fill()
         }
     }
 

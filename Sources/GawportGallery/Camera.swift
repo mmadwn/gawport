@@ -133,14 +133,20 @@ enum Camera {
         layer.contents = picture.cgImage
     }
 
-    /// `saturation` on a picture is work for the screen as well.
+    /// `saturation` on a picture is work for the screen as well. The filter is on the picture or around it.
     private static func desaturate(_ layer: CALayer) {
-        layer.sublayers?.forEach(desaturate)
-        guard let filter = layer.filters?.first(where: { "\($0)" == "colorSaturate" }) as? NSObject, let amount = filter.value(forKey: "inputAmount"),
-              let contents = layer.contents, CFGetTypeID(contents as CFTypeRef) == CGImage.typeID else { return }
-        let picture = CIImage(cgImage: contents as! CGImage)
+        guard let filter = layer.filters?.first(where: { "\($0)" == "colorSaturate" }) as? NSObject, let amount = filter.value(forKey: "inputAmount") else {
+            layer.sublayers?.forEach(desaturate)
+            return
+        }
         layer.filters = nil
-        layer.contents = CIContext().createCGImage(picture.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: amount]), from: picture.extent)
+        func fade(_ layer: CALayer) {
+            layer.sublayers?.forEach(fade)
+            guard let contents = layer.contents, CFGetTypeID(contents as CFTypeRef) == CGImage.typeID else { return }
+            let picture = CIImage(cgImage: contents as! CGImage)
+            layer.contents = CIContext().createCGImage(picture.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: amount]), from: picture.extent)
+        }
+        fade(layer)
     }
 
     private static func panes(in view: NSView) -> [NSView] {

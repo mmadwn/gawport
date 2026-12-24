@@ -104,6 +104,9 @@ private let small = CGSize(width: 760, height: 480)
                  results: ["1": tr("Freed \(1240) MB of memory and \(3318) MB of storage")], isRestoring: true)
     },
     main("stopped") { three(Samples.pixel, Samples.stopped()) },
+    main("starting-landscape") { three(Samples.racing, Samples.starting(Samples.game)) },
+    main("starting-tablet") { three(Samples.tablet, Samples.starting(Samples.homeTablet)) },
+    main("stopped-tablet") { three(Samples.tablet, Samples.stopped(Samples.homeTablet)) },
     main("stopped-landscape") { three(Samples.racing, Samples.stopped(Samples.game)) },
     // Between the first start and its first picture.
     main("running-first") { fresh(Samples.pixel, .init(isRunning: true, life: Samples.life(.ready))) },

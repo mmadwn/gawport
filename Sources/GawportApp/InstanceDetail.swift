@@ -13,18 +13,12 @@ enum InstallableApp {
 /// Where the device stands and how large: beside its apps when it is upright, above them when it is wide.
 struct StagePlan {
     let isBeside: Bool
-    /// Of the screen alone.
-    let screen: CGSize
+    let device: DeviceShape
 
     init(_ panel: CGSize, in area: CGSize) {
         isBeside = panel.height > panel.width * 1.2
-        let most = isBeside ? CGSize(width: area.width * 0.43, height: min(area.height, 720)) : CGSize(width: area.width, height: min(area.height * 0.42, 340))
-        let scale = min((most.width - 2 * Metrics.portOverhang) / panel.width, (most.height - Metrics.portStage / 2) / panel.height)
-        screen = CGSize(width: max(panel.width * scale, 1), height: max(panel.height * scale, 1))
+        device = .onPort(panel, in: isBeside ? CGSize(width: area.width * 0.43, height: min(area.height, 720)) : CGSize(width: area.width, height: min(area.height * 0.42, 340)))
     }
-
-    /// With the port.
-    var size: CGSize { CGSize(width: screen.width + 2 * Metrics.portOverhang, height: screen.height + Metrics.portStage / 2) }
 }
 
 struct InstanceDetail: View {
@@ -48,12 +42,12 @@ struct InstanceDetail: View {
 
     var body: some View {
         GeometryReader { area in
-            let shape = state.picture?.image.size ?? instance.panel
-            let plan = StagePlan(shape, in: CGSize(width: area.size.width - 2 * Self.margin, height: area.size.height - Self.top - Self.margin))
+            let panel = state.picture?.image.size ?? instance.panel
+            let plan = StagePlan(panel, in: CGSize(width: area.size.width - 2 * Self.margin, height: area.size.height - Self.top - Self.margin))
             let layout = plan.isBeside ? AnyLayout(HStackLayout(alignment: .top, spacing: 36)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 24))
             layout {
                 // Another device takes the place at once. Only its own start and stop move it.
-                stage(shape).id(instance.id).frame(width: plan.size.width, height: plan.size.height)
+                stage(plan.device, panel).id(instance.id)
                     // A wide one has the whole width to itself, so it stands in the middle.
                     .frame(maxWidth: plan.isBeside ? nil : .infinity)
                 VStack(alignment: .leading, spacing: 20) {
@@ -100,10 +94,10 @@ struct InstanceDetail: View {
 
     // MARK: The device
 
-    private func stage(_ shape: CGSize) -> some View {
+    private func stage(_ device: DeviceShape, _ panel: CGSize) -> some View {
         Button { state.isRunning ? model.openPlayer(instance) : model.start(instance) } label: {
             // A new device has no picture yet, but the one it will start with is known.
-            DeviceFrame(panel: shape, picture: state.picture?.image ?? ScreenPicture.wallpaper(for: shape), state: port)
+            DeviceFrame(shape: device, picture: state.picture?.image ?? ScreenPicture.wallpaper(for: panel), state: port)
         }
         .buttonStyle(StageButton(word: state.isRunning ? tr("Open") : tr("Start")))
         .disabled(!state.isRunning && operation != nil)

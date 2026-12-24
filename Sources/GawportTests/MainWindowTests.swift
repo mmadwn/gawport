@@ -75,12 +75,12 @@ func testArrowKeysInTheGrid() {
 
 /// The device keeps its proportions, and leaves room for its apps in every window that is allowed.
 func testStagePlan() {
-    for area in [CGSize(width: 444, height: 390), CGSize(width: 704, height: 592), CGSize(width: 1400, height: 1000)] {
+    for area in stageAreas {
         for panel in [CGSize(width: 720, height: 1600), CGSize(width: 1600, height: 720), CGSize(width: 2560, height: 1600), CGSize(width: 1080, height: 1080)] {
-            let plan = StagePlan(panel, in: area)
-            expect(abs(plan.screen.width / plan.screen.height - panel.width / panel.height) < 0.01, "\(panel) keeps its shape in \(area)")
-            expect(plan.isBeside == (panel.height > panel.width) && plan.size.width <= area.width && plan.size.height <= area.height, "\(panel) fits into \(area): \(plan)")
-            expect(plan.isBeside ? area.width - plan.size.width > 220 : area.height - plan.size.height > 220, "and leaves room in \(area): \(plan)")
+            let plan = StagePlan(panel, in: area), screen = plan.device.screen, size = plan.device.sizeOnPort
+            expect(abs(screen.width / panel.width - screen.height / panel.height) * max(panel.width, panel.height) <= 1.5, "\(panel) keeps its shape in \(area): \(screen)")
+            expect(plan.isBeside == (panel.height > panel.width) && size.width <= area.width && size.height <= area.height, "\(panel) fits into \(area): \(size)")
+            expect(plan.isBeside ? area.width - size.width > 220 : area.height - size.height > 220, "and leaves room in \(area): \(size)")
         }
     }
 }
