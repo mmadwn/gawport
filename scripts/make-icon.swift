@@ -165,13 +165,9 @@ func card(_ shot: URL) -> CGImage {
     let area = box(64, 330 - 1072 * game.size.height / game.size.width, 1072, 1072 * game.size.height / game.size.width)
     context.saveGState()
     context.setShadow(offset: CGSize(width: 0, height: -8), blur: 48, color: color(0x000000, 0.25))
-    context.addPath(rounded(area, 10))
-    context.setFillColor(color(0x000000))
-    context.fillPath()
-    context.restoreGState()
-    context.addPath(rounded(area, 10))
-    context.clip()
+    // The picture of the window has the window's own corners.
     game.draw(in: area)
+    context.restoreGState()
     return context.makeImage()!
 }
 
