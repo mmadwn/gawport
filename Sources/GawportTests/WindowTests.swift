@@ -86,9 +86,6 @@ func testTheCoverLeavesTheKeyboard() {
     let middle = player.view.hitTest(NSPoint(x: surface.frame.midX, y: surface.frame.midY))
     expect(!surface.cover.isHidden && surface.cover.rootView.content == .waiting(0), "without a picture the window waits for one: \(surface.cover.rootView.content)")
     expect(middle === surface.cover && middle?.acceptsFirstResponder == false, "a click on it leaves the keyboard with the game: \(String(describing: middle))")
-    // White words on the brightest picture there can be, as dark as it is made.
-    let brightness = ScreenLight.off.look.brightness
-    expect(contrast(.white, NSColor(srgbRed: brightness, green: brightness, blue: brightness, alpha: 1), .darkAqua) >= 4.5, "and it can be read on any last picture")
     player.controller.close()
 }
 

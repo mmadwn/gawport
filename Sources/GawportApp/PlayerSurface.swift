@@ -39,8 +39,6 @@ final class PlayerSurface: NSView {
         layer?.backgroundColor = .black
 
         cover.sizingOptions = []
-        // Its buttons lie on a dark picture.
-        cover.appearance = NSAppearance(named: .darkAqua)
         caps.sizingOptions = []
         for view in [caps, cover] { addSubview(view) }
         showCaps()

@@ -39,7 +39,8 @@ final class PlayerView: NSView {
     private func changedMode() {
         chrome.setFullscreen(isFullscreen)
         // There it lies on the picture or on black, and a pale bar would be the brightest thing on the screen.
-        chrome.appearance = isFullscreen ? NSAppearance(named: .darkAqua) : nil
+        let look = isFullscreen ? NSAppearance(named: .darkAqua) : nil
+        (chrome.appearance, surface.cover.appearance) = (look, look)
         arrange()
         showBar(true)
         pointerMoved(to: nil)
