@@ -72,6 +72,8 @@ struct SettingsView: View {
         .capsuleButtons()
         .formStyle(.grouped)
         .toggleStyle(.brandSwitch)
+        .scrollContentBackground(.hidden)
+        .background(StageGround())
         .frame(width: 520)
         .fixedSize(horizontal: false, vertical: true)
         .sheet(item: $download) { which in
@@ -95,6 +97,19 @@ struct SettingsView: View {
         panel.message = tr("Choose the program “emulator” or “qemu-system-aarch64”.")
         if panel.runModal() == .OK, let url = panel.url { settings.enginePath = url.path }
     }
+}
+
+/// The ground of the other windows, below the title bar too. SwiftUI makes this window, and gives it the system's.
+private struct StageGround: NSViewRepresentable {
+    private final class Ground: NSView {
+        override func viewDidMoveToWindow() {
+            window?.titlebarAppearsTransparent = true
+            window?.backgroundColor = .stage
+        }
+    }
+
+    func makeNSView(context: Context) -> NSView { Ground() }
+    func updateNSView(_ view: NSView, context: Context) {}
 }
 
 /// What a part of the settings is about.

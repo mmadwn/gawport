@@ -52,7 +52,7 @@ enum Camera {
     private static func photograph(_ window: NSWindow) -> NSBitmapImageRep {
         typealias Capture = @convention(c) (CGRect, CFArray, UInt32) -> Unmanaged<CGImage>?
         let capture = unsafeBitCast(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImageFromArray"), to: Capture.self)
-        let windows = ([window] + (window.childWindows ?? [])).reversed().map { UnsafeRawPointer(bitPattern: UInt($0.windowNumber)) }
+        let windows = ([window] + (window.childWindows ?? []) + window.sheets).reversed().map { UnsafeRawPointer(bitPattern: UInt($0.windowNumber)) }
         var numbers = windows
         let list = CFArrayCreate(nil, &numbers, numbers.count, nil)!
         let picture = NSBitmapImageRep(cgImage: capture(.null, list, 0)!.takeRetainedValue())
@@ -77,7 +77,7 @@ enum Camera {
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: picture)
         look.performAsCurrentDrawingAppearance {
             NSBezierPath(roundedRect: view.bounds, xRadius: 16, yRadius: 16).addClip()
-            NSColor.windowBackgroundColor.setFill()
+            window.backgroundColor.setFill()
             view.bounds.fill()
             draw(view, in: view)
             for pane in glass {

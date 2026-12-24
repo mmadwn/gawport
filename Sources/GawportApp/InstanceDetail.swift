@@ -30,7 +30,7 @@ struct InstanceDetail: View {
     let instance: Instance
     let state: AppModel.Live
     /// What is held over it.
-    @State private var dropped: [URL]?
+    @State var dropped: [URL]?
     @State private var showsDetails = false
     @State private var tab = Tab.apps
     @State private var filter = ""
@@ -71,7 +71,8 @@ struct InstanceDetail: View {
             .padding(.top, Self.top)
         }
         .overlay {
-            if let dropped { DropHint(files: dropped) }
+            // Up into the empty strip below the toolbar, or its frame lies on the top of the device.
+            if let dropped { DropHint(files: dropped).padding(.top, -Self.top) }
         }
         .dropDestination(for: URL.self) { files, _ in
             guard model.takesFiles(instance), !files.isEmpty else { return false }

@@ -66,9 +66,22 @@ private let small = CGSize(width: 760, height: 480)
         DeviceTab(instance: Samples.device(1, "Pixel", image: "system-images;android-36.1;google_apis;arm64-v8a"), isReady: true, showsTesting: true)
             .padding(.horizontal, 20).background(.stage).capsuleButtons().environmentObject(AppModel(showing: []))
     },
-    .window("main-drop") { DropHint(files: [URL(fileURLWithPath: "/game.apk")]).frame(maxWidth: .infinity, maxHeight: .infinity).background(.stage) },
+    .window("main-drop") {
+        let state = Samples.running(Samples.pixel, Samples.home720)
+        InstanceDetail(instance: Samples.pixel, state: state, dropped: [URL(fileURLWithPath: "/game.apk")])
+            .environmentObject(three(Samples.pixel, state)).background(.stage).toolbarBackground(.hidden, for: .windowToolbar)
+    },
     .window("main-drop-photo") { DropHint(files: [URL(fileURLWithPath: "/photo.jpg")]).frame(maxWidth: .infinity, maxHeight: .infinity).background(.stage) },
     .window("main-drop-both", CGSize(width: 320, height: 640)) { DropHint().frame(maxWidth: .infinity, maxHeight: .infinity).background(.stage) },
+    GalleryScene(name: "main-question", make: {
+        let named = [("com.google.android.gm", "Gmail"), ("com.google.android.apps.maps", "Maps"), ("com.google.android.apps.safetyhub", "Personal Safety")]
+        let apps = Samples.apps + named.map { GuestApp(package: $0.0, name: $0.1, version: "", isSystem: true) }
+        let model = three(Samples.pixel, Samples.running(Samples.pixel, Samples.home720, apps))
+        let window = main("question") { model }.make()
+        // Once the window is there to ask in.
+        DispatchQueue.main.async { model.confirmation = .useHome(Samples.pixel) }
+        return window
+    }, isOnScreen: true),
     main("stopped-phone", then: { $0.pick(segment: 1) }) { three(Samples.pixel, Samples.stopped()) },
     main("starting-clicked") { three(Samples.pixel, Samples.stopped(), operations: ["1": .init(title: tr("Starting"), kind: .start)]) },
     main("starting") { three(Samples.pixel, Samples.starting()) },

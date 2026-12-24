@@ -221,8 +221,7 @@ struct ControlSettings: View {
                     }
                 }
             } else {
-                TextField("Name", text: $draft.keymap[id].label).textFieldStyle(.roundedBorder)
-                    .onSubmit { draft.select(id) }
+                NameField(name: $draft.keymap[id].label).onSubmit { draft.select(id) }
                 ForEach(control.keys, id: \.self) { key in
                     HStack {
                         Text(verbatim: Keymap.displayName(key))
@@ -282,6 +281,24 @@ struct ControlSettings: View {
             .accessibilityLabel(title)
         }
         .font(.callout)
+    }
+}
+
+/// The name of a control. An empty one is not passed on, so the old one stays. The system's own field has a
+/// ring in the system's accent.
+private struct NameField: View {
+    @Binding var name: String
+    @State private var text = ""
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        TextField("Name", text: $text).textFieldStyle(.plain).tint(.action).focused($isFocused)
+            .padding(.horizontal, 6).padding(.vertical, 4)
+            .background(.groove, in: shape)
+            .overlay(shape.strokeBorder(isFocused ? Color.action : .ring, lineWidth: isFocused ? 2 : 1))
+            .onAppear { text = name }
+            .onChange(of: text) { if !$0.trimmingCharacters(in: .whitespaces).isEmpty { name = $0 } }
     }
 }
 

@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 @testable import GawportApp
 @testable import GawportCore
 import GawportGRPC
@@ -622,6 +623,31 @@ func testSettingsHaveTheirKnob() async {
     await pause(0.5)
     expect(settings?.layer.map(hasKnob) == true, "their slider has a knob")
     player.controller.close()
+}
+
+/// "Turbo" was saved without its name.
+@MainActor
+func testAControlKeepsItsName() {
+    let draft = KeymapDraft(Keymap(controls: [.init(.button, label: "Turbo", keys: ["k"], x: 0.5, y: 0.5)]))
+    let window = NSWindow(contentViewController: NSHostingController(rootView: ControlSettings(draft: draft, id: draft.keymap.controls[0].id)))
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    func settle() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2)) }
+    func field(in view: NSView) -> NSTextField? { (view as? NSTextField).flatMap { $0.isEditable ? $0 : nil } ?? view.subviews.lazy.compactMap(field).first }
+    window.layoutIfNeeded()
+    settle()
+    guard let name = window.contentView.flatMap(field) else { return expect(false, "it has a field for the name") }
+    expect(name.stringValue == "Turbo", "which shows it: \(name.stringValue)")
+    window.makeFirstResponder(name)
+    func type(_ text: String) {
+        guard let editor = name.currentEditor() as? NSTextView else { return expect(false, "it takes what is typed") }
+        editor.insertText(text, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+        settle()
+    }
+    type("Boost")
+    expect(draft.keymap.controls[0].label == "Boost", "a new name is taken: \(draft.keymap.controls[0].label)")
+    type("")
+    expect(name.stringValue.isEmpty && draft.keymap.controls[0].label == "Boost", "none is not: “\(draft.keymap.controls[0].label)”")
 }
 
 /// Whoever knows the keys can have the whole picture. They still have to work.
