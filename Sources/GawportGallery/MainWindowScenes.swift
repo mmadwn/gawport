@@ -37,6 +37,7 @@ private let small = CGSize(width: 760, height: 480)
 
 @MainActor let mainWindowScenes = [
     main("empty") { AppModel(showing: []) },
+    main("empty-small", small) { AppModel(showing: []) },
     main("running-apps") { three(Samples.pixel, Samples.running(Samples.pixel, Samples.home720)) },
     main("running-apps-landscape") { three(Samples.racing, Samples.running(Samples.racing, Samples.game)) },
     main("running-apps-tablet") { three(Samples.tablet, Samples.running(Samples.tablet, Samples.homeTablet)) },

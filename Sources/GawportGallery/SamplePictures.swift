@@ -87,6 +87,14 @@ extension Samples {
         }
     }
 
+    /// An app with a white ground.
+    static let page = draw(CGSize(width: 720, height: 1600)) { _ in
+        NSColor.white.setFill()
+        CGRect(x: 0, y: 0, width: 720, height: 1600).fill()
+        NSColor(white: 0.9, alpha: 1).setFill()
+        for y in stride(from: 160, to: 1500, by: 150) { NSBezierPath(roundedRect: CGRect(x: 40, y: y, width: 640, height: 110), xRadius: 24, yRadius: 24).fill() }
+    }
+
     /// A racing game with buttons at its edges, bright where the controls lie.
     private static func gameScreen(_ size: CGSize) -> NSImage {
         draw(size) { _ in
