@@ -140,7 +140,8 @@ final class Sandbox: @unchecked Sendable {
           *"pm path com.mmadwn.gawport.home"*)
             [ -e "$HOME/home-copy" ] && echo "$(cat "$HOME/home-copy")  /data/app/x/base.apk"
             [ -e "$HOME/home-chosen" ] && echo com.mmadwn.gawport.home/.Home || echo com.android.launcher/.Launcher ;;
-          *add-role-holder*) touch "$HOME/home-chosen" ;;
+          *add-role-holder*) [ -e "$HOME/slow-role" ] && sleep 4; [ -e "$HOME/role-refused" ] || touch "$HOME/home-chosen" ;;
+          *"am start -W"*) [ ! -e "$HOME/busy" ] ;;
           *query-activities*)
             # Runs what was sent, with a guest whose every app can be opened but one, and those that are off.
             cmd() { for package; do :; done; grep -qxF "package:$package" "$HOME/off-packages" 2>/dev/null && package=missing; case "$package" in *missing*) echo "No activities found" ;; *) printf '1 activities found:\n  Activity #0:\n    priority=0 match=0x108000\n    %s/.Main\n' "$package" ;; esac; }

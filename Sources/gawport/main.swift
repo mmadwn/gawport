@@ -270,6 +270,7 @@ func run(_ command: String, _ args: inout Arguments) async throws {
         try args.finish()
         try GuestHome.use(on: instance)
         print("\(instance.name) has Gawport's home screen")
+        print(GuestHome.whatGoesOff)
 
     case "app":
         let instance = try args.instance(), package = try args.word("package"), isOn = try args.isOn()

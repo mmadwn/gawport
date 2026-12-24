@@ -97,9 +97,9 @@ moment. What a player shows still has to be seen in the running app.
   `Engine.create` sets `hasWallpaper` and `hasHome` to false, and only false is acted on. On all others somebody
   has to ask for them. Until they are there (`settledAt`, or a minute) no window and no picture shows the device.
 - **`GuestHome.unneeded` holds only apps that no other app relies on.** Before one is added, look who answers
-  its intents without it (`cmd package query-activities`). Google's launcher is never one: it shows the recent apps.
+  its intents without it (`cmd package query-activities`), and `AppList.java` and the text `whatGoesOff` get it too. Google's launcher is never one: it shows the recent apps.
 - **Gawport Home keeps nothing.** Each build has a new signature, so Gawport replaces it by uninstalling it, when
-  its SHA-256 differs from the bundled one. Without `directBootAware` on its activity, Android starts with
+  its SHA-256 differs from the bundled one. `hasHome` is false meanwhile, so a start repairs what broke halfway. Without `directBootAware` on its activity, Android starts with
   Google's home screen for some seconds. It draws the time on the light of `Wallpaper.swift`, so `LIGHT` and the
   lengths in `Desk.java` follow that file, and `HomeScreen.swift` follows `Desk.java`.
 - **Nothing that loses a state happens on one click.** Force Stop, and a new start of a device whose engine

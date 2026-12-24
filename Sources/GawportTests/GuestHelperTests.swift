@@ -201,6 +201,110 @@ func testHomeIsGivenOnce() {
     expect(installs == before + 2 && !box.exists("home-copy"), "and whoever uninstalled ours does not get it back")
 }
 
+/// Ours is taken off before the new one goes on. When that broke in between, it was gone for good: the next
+/// start took it for a choice.
+func testABrokenUpdateOfTheHomeIsRepaired() {
+    for (obstacle, when) in [("home-breaks", "Android refuses the new one"), ("role-refused", "only the step after the install fails")] {
+        let home = NewHome()
+        home.boot()
+        expect(home.isSet, "it has ours")
+        // The person has switched every app on again, in Android itself.
+        home.box.file("off-packages", "")
+        home.box.file("gawport-home.apk", "newer")
+        home.box.file(obstacle)
+        home.boot()
+        expect(!home.box.exists("home-chosen"), "\(when): \(home.log)")
+        home.remove(obstacle)
+        home.boot()
+        expect(home.isSet && home.box.exists("home-copy"), "the next start repairs it when \(when): \(home.log)")
+    }
+    let home = NewHome()
+    home.boot()
+    home.box.file("gawport-home.apk", "newer")
+    home.box.file("home-breaks")
+    home.box.ctl("boot", "New", "--wait")
+    expect(!home.box.ctl("home", "New").ok, "somebody asks for it, and Android refuses")
+    home.box.ctl("stop", "New")
+    home.remove("home-breaks")
+    home.boot()
+    expect(home.isSet, "that does not lose it either: \(home.log)")
+}
+
+/// Android was too busy to show it in time. The next start then put it over what the person had chosen.
+func testABusyFirstStartIsNotRepeated() {
+    let home = NewHome()
+    home.box.file("busy")
+    home.boot()
+    expect(home.isSet, "it is chosen, so it is set: \(home.log)")
+    home.remove("busy")
+    home.remove("home-chosen")
+    home.boot()
+    expect(!home.box.exists("home-chosen"), "another one that somebody chose meanwhile stays")
+}
+
+func testADeviceThatRefusesTheHomeIsLeftAlone() {
+    let home = NewHome()
+    home.box.file("role-refused")
+    func tries() -> Int { home.box.read("adb-log").components(separatedBy: "add-role-holder").count - 1 }
+    home.box.file("slow-role")
+    home.box.ctl("boot", "New", "--wait")
+    wait { tries() == 1 }
+    home.box.ctl("stop", "New")
+    wait(20) { home.log.contains("the home screen was not set") }
+    home.remove("slow-role")
+    home.box.file("adb-log", "")
+    // Stopped in the middle, it has refused nothing.
+    for start in 1...3 {
+        home.boot()
+        expect(tries() == start && !home.isSet, "it is tried at start \(start), and Android has to say yes: \(home.log)")
+    }
+    expect(home.log.contains("the home screen was not set: Android kept its own home screen") && home.log.contains("the home screen is not tried again: it failed at 3 starts"), "the log says that this was the last one: \(home.log)")
+    home.remove("role-refused")
+    home.boot()
+    expect(tries() == 3 && !home.isSet, "then it is left alone")
+    home.box.ctl("boot", "New", "--wait")
+    expect(home.box.ctl("home", "New").ok && home.isSet, "until somebody asks")
+    home.box.ctl("stop", "New")
+}
+
+/// A new device in a home of its own.
+private struct NewHome {
+    let box = Sandbox.withHelper()
+    init() {
+        box.file("all-packages", "package:com.google.android.gm\n")
+        box.ctl("create", "New")
+    }
+    var isSet: Bool { box.exists("home-chosen") && box.read("Library/Application Support/Gawport/instances.json").contains("\"hasHome\" : true") }
+    var log: String { String(box.read("Library/Logs/Gawport/gawport_2.log").suffix(600)) }
+    func remove(_ file: String) { try? FileManager.default.removeItem(at: box.home.appendingPathComponent(file)) }
+    /// A whole start, with what comes after Android is up.
+    func boot() {
+        box.ctl("boot", "New", "--wait")
+        wait(30) { box.read("Library/Application Support/Gawport/lifecycle/gawport_2.json").contains("settledAt") }
+        box.ctl("stop", "New")
+    }
+}
+
+/// It may only take the place of Android's own, and only when ours is the chosen one.
+func testTheHomeComesBackOnlyWhenItIsChosen() {
+    func opens(front: String, chosen: String) -> Bool {
+        let guest = "dumpsys() { echo '  topResumedActivity=ActivityRecord{1 u0 \(front) t2}'; }; cmd() { printf 'priority=0\\n\(chosen)\\n'; }; am() { echo opened >&2; }\n"
+        return (try? Shell.run(URL(fileURLWithPath: "/bin/sh"), ["-c", guest + GuestHome.comeBack]))?.err.contains("opened") == true
+    }
+    let google = "com.google.android.apps.nexuslauncher/.NexusLauncherActivity", ours = "\(GuestHome.package)/.Home"
+    expect(opens(front: google, chosen: ours), "ours takes the place of Android's own")
+    expect(!opens(front: google, chosen: google), "not when somebody chose that one")
+    expect(!opens(front: "com.ex.game/.Main", chosen: ours) && !opens(front: ours, chosen: ours), "nor over an app, or itself")
+}
+
+/// The home screen shows one of these as soon as it is on, wherever that was done.
+func testBothListsOfUnneededAppsAreTheSame() {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let source = (try? String(contentsOf: root.appendingPathComponent("tools/gawport-home/AppList.java"), encoding: .utf8)) ?? ""
+    let list = source.components(separatedBy: "UNNEEDED = Arrays.asList(").dropFirst().first?.components(separatedBy: ");").first ?? ""
+    expect(Set(list.split(separator: "\"").map(String.init).filter { $0.hasPrefix("com.") }) == GuestHome.unneeded, "the home screen knows the apps that are off: \(list)")
+}
+
 func testHomeForAnOlderDevice() {
     let box = Sandbox.withHelper(), list = "Library/Application Support/Gawport/instances.json"
     box.file("all-packages", "package:com.google.android.gm\npackage:com.android.camera2\n")
@@ -208,12 +312,14 @@ func testHomeForAnOlderDevice() {
     box.ctl("boot", "One", "--wait")
     let used = box.ctl("home", "One")
     expect(used.ok && box.exists("home-chosen") && box.read(list).contains("\"hasHome\" : true"), "somebody asks for it: \(used.combined)")
+    expect(used.out.contains("Gmail") && used.out.contains("Nothing is deleted"), "and is told which apps are off now: \(used.out)")
     expect(box.read("off-packages") == "package:com.google.android.gm\n" && box.asked("set-wallpaper") == 1 && box.asked("use-wallpaper") == 0, "with the short list, and our wallpaper only where nobody chose one")
 
     let refused = box.ctl("app", "One", "com.android.camera2", "off")
     expect(!refused.ok && refused.combined.contains("com.android.camera2") && !box.read("off-packages").contains("camera"), "an app that others need stays on: \(refused.combined)")
     let opened = box.ctl("launch", "One", "com.google.android.gm")
     expect(opened.ok && box.read("off-packages").isEmpty, "opening an app that is off switches it on: \(opened.combined)")
+    expect(box.ctl("home", "One").ok && box.read("off-packages").isEmpty, "and it stays on when somebody asks for the home screen again")
     box.ctl("app", "One", "com.google.android.gm", "off")
     expect(box.read("off-packages") == "package:com.google.android.gm\n", "and it can be switched off again")
     box.ctl("launch", "One", "com.ex.missing")

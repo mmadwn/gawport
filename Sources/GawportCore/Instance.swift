@@ -30,6 +30,10 @@ public struct Instance: Codable, Identifiable, Sendable {
     public var hasWallpaper: Bool?
     /// The same for our home screen and the short list of apps, which come together.
     public var hasHome: Bool?
+    /// Starts at which Android refused our home screen, as long as it is still to come.
+    var homeRefusals: Int?
+    /// Apps of the short list that somebody switched on in Gawport. They stay on.
+    var keptOn: Set<String>?
     /// Whether the app shows everything that came with Android. Nil until somebody opens or closes it.
     public var showsAllApps: Bool?
 
