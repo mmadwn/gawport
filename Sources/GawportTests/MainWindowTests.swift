@@ -635,7 +635,7 @@ func testTheHomeScreenAsksFirst() async {
     let question = AppModel.Confirmation.useHome(device)
     _ = spoken(VStack { InstanceActions(model: model, instance: device) }, CGSize(width: 400, height: 900), pressing: ["Use Gawport's Home Screen…"])
     expect(model.confirmation?.id == question.id && !model.isBusy(device), "the click only asks: \(model.confirmation?.id ?? "nil")")
-    expect(["Gmail", "Nothing is deleted", "switches it on again"].allSatisfy(question.message.contains) && !question.isDestructive, "it says what happens to the apps: \(question.message)")
+    expect(["Gmail", "Nothing is deleted", "switches it on again", "stay on"].allSatisfy(question.message.contains) && !question.isDestructive, "it says what happens to the apps: \(question.message)")
     model.confirm(question)
     let isTried = await desk.wait { !model.isBusy(device) && (model.problem != nil || model.results[device.id] != nil) }
     expect(isTried, "after a yes it is done")

@@ -32,6 +32,8 @@ struct MainView: View {
         }
         .confirmationDialog(model.confirmation?.title ?? "", isPresented: isConfirming, presenting: model.confirmation) { question in
             Button(question.action, role: question.isDestructive ? .destructive : nil) { model.confirm(question) }
+            // The one that macOS adds has another word for it in Indonesian.
+            Button("Cancel", role: .cancel) {}
         } message: { Text($0.message) }
         .alert(model.problem?.title ?? "", isPresented: hasProblem, presenting: model.problem) { _ in
             Button("OK") {}
@@ -103,7 +105,7 @@ extension AppModel.Confirmation {
             return tr("Android on it may still be running, and ends without saving. Whatever is open on it is lost. Its apps, accounts and snapshots stay.")
         case .deleteSnapshot: return tr("The device itself stays as it is. You cannot undo this.")
         case .uninstall: return tr("What the app has saved on this device is deleted with it. You cannot undo this.")
-        case .useHome: return GuestHome.whatGoesOff
+        case .useHome(let instance): return GuestHome.whatGoesOff(on: instance)
         case .emptyTrash: return tr("Their apps, accounts and saved games cannot be restored after this. Everything else in the Trash stays.")
         }
     }

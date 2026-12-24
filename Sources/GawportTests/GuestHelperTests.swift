@@ -305,6 +305,32 @@ func testBothListsOfUnneededAppsAreTheSame() {
     expect(Set(list.split(separator: "\"").map(String.init).filter { $0.hasPrefix("com.") }) == GuestHome.unneeded, "the home screen knows the apps that are off: \(list)")
 }
 
+/// The question named "Personal Safety" on a device that says "Keselamatan", and apps that were off already.
+func testTheQuestionNamesTheAppsAsTheDeviceDoes() {
+    let device = Instance(id: "77", name: "Asked", avdName: "gawport_77", port: 5690, cores: 4, memoryMB: 2048, width: 720, height: 1600, dpi: 320,
+                          systemImage: "", device: "", createdAt: Date(), lastPid: 0)
+    InstanceStore.shared.add(device)
+    defer { InstanceStore.shared.remove(device.id) }
+    func keep(_ apps: [GuestApp]) {
+        let file = GawportPaths.support.appendingPathComponent("apps/\(device.avdName)/apps.json")
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? (Data(#"{"state":"","apps":"#.utf8) + JSONEncoder().encode(apps) + Data("}".utf8)).write(to: file)
+    }
+    func app(_ package: String, _ name: String, isOff: Bool? = nil, isSystem: Bool = true) -> GuestApp { GuestApp(package: package, name: name, version: "1-1", isSystem: isSystem, isOff: isOff) }
+    var text: String { GuestHome.whatGoesOff(on: device) }
+
+    expect(["Gmail", "YT Music", "Safety"].allSatisfy(text.contains), "a device that never said its names gets the usual ones: \(text)")
+    keep([app("com.ex.game", "Game", isSystem: false)])
+    expect(text.contains("Safety"), "so does one whose helper failed: \(text)")
+    let safety = app("com.google.android.apps.safetyhub", "Keselamatan"), maps = app("com.google.android.apps.maps", "Peta"), clock = app("com.google.android.deskclock", "Jam")
+    keep([safety, maps, clock, app("com.google.android.gm", "Surat", isOff: true)])
+    expect(text.contains("switches off Keselamatan and Peta."), "it names what is on as the device does, and nothing else: \(text)")
+    InstanceStore.shared.update(device.id) { $0.keptOn = [maps.package] }
+    expect(text.contains("switches off Keselamatan."), "nor what stays on: \(text)")
+    keep([clock])
+    expect(text == "All apps stay as they are.", "or says that nothing changes: \(text)")
+}
+
 func testHomeForAnOlderDevice() {
     let box = Sandbox.withHelper(), list = "Library/Application Support/Gawport/instances.json"
     box.file("all-packages", "package:com.google.android.gm\npackage:com.android.camera2\n")

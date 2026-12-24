@@ -17,16 +17,27 @@ public enum GuestHome {
     /// or an alarm. So does Drive, because nothing else opens a PDF file. Google's home screen has to stay too,
     /// because it is what shows the recent apps.
     ///
-    /// `AppList.java` has the same list, and `whatGoesOff` names them.
-    public static let unneeded: Set<String> = [
-        "com.google.android.gm", "com.google.android.youtube", "com.google.android.apps.youtube.music", "com.google.android.apps.maps",
-        "com.google.android.googlequicksearchbox", "com.google.android.calendar",
-        "com.google.android.apps.messaging", "com.google.android.apps.safetyhub", "com.android.stk",
-    ]
+    /// `AppList.java` has the same list.
+    public static let unneeded = Set(usualNames.map(\.package))
 
-    /// Told before somebody sets up a device that they already use, and after `gawport home`.
-    public static var whatGoesOff: String {
-        tr("Gmail, YouTube, YouTube Music, Maps, Google, Calendar, Messages, Personal Safety and SIM Toolkit are switched off, so that they use no memory. Nothing is deleted: a click on one of them under “Came with Android” switches it on again. Apps that you switched on in Gawport stay on.")
+    /// What they are called while the device has not said it.
+    private static var usualNames: [(package: String, name: String)] {
+        [("com.google.android.gm", "Gmail"), ("com.google.android.youtube", "YouTube"), ("com.google.android.apps.youtube.music", "YT Music"),
+         ("com.google.android.apps.maps", "Maps"), ("com.google.android.googlequicksearchbox", "Google"), ("com.google.android.calendar", tr("Calendar")),
+         ("com.google.android.apps.messaging", tr("Messages")), ("com.google.android.apps.safetyhub", tr("Safety")), ("com.android.stk", "SIM Toolkit")]
+    }
+
+    /// Told before somebody sets up a device that they already use, and after `gawport home`. It names the apps
+    /// that are still on, as the grid does.
+    public static func whatGoesOff(on instance: Instance) -> String {
+        let seen = GuestApps.lastSeen(instance), keptOn = InstanceStore.shared.get(instance.id)?.keptOn ?? []
+        // A list that the helper did not make has none of Android's own apps.
+        let names = seen.contains(where: \.isSystem)
+            ? seen.filter { unneeded.contains($0.package) && $0.isOff != true && !keptOn.contains($0.package) }.map(\.name)
+            : usualNames.filter { !keptOn.contains($0.package) }.map(\.name)
+        guard !names.isEmpty else { return tr("All apps stay as they are.") }
+        let list = names.formatted(.list(type: .and).locale(Locale(identifier: Bundle.main.preferredLocalizations.first ?? "en")))
+        return tr("To save memory, Gawport switches off \(list). Nothing is deleted: a click on an app under “Came with Android” switches it on again. Apps that you switched on in Gawport stay on.")
     }
 
     /// Android may refuse for a passing reason, but not at every start.
