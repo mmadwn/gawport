@@ -1,4 +1,5 @@
 import AppKit
+@testable import GawportApp
 import GawportCore
 
 /// What Android would show, drawn here: no picture of Google's or of a game is in this repo.
@@ -55,23 +56,21 @@ extension Samples {
         return picture.cgImage(forProposedRect: nil, context: nil, hints: nil)!
     }
 
-    /// Our own wallpaper with a clock and the sample apps on it.
+    /// Gawport's home screen with the sample apps on it, in the places of `tools/gawport-home`.
     private static func homeScreen(_ size: CGSize) -> NSImage {
-        let wallpaper = NSImage(cgImage: Wallpaper.image(width: Int(size.width), height: Int(size.height)), size: size)
+        let empty = HomeScreen.image(for: size, side: max(size.width, size.height), now: Date(timeIntervalSince1970: 1_798_082_640), locale: Locale(identifier: "en_US"))
         return draw(size) { _ in
-            let unit = min(size.width, size.height) / 720
-            wallpaper.draw(in: CGRect(origin: .zero, size: size), from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: nil)
-            write("10:24", 26 * unit, at: CGPoint(x: 40 * unit, y: 20 * unit))
-            write("Thu, Dec 24", 28 * unit, at: CGPoint(x: 44 * unit, y: 130 * unit), 0.9)
-            let columns = size.width > size.height ? 8 : 4, step = size.width / CGFloat(columns), side = 104 * unit
-            for (i, app) in apps.prefix(8).enumerated() {
-                let x = step * (CGFloat(i % columns) + 0.5), y = size.height - (columns == 8 ? 210 : 430 - 190 * CGFloat(i / 4)) * unit
+            let unit = min(size.width, size.height) / 720, isWide = size.width > size.height
+            empty.draw(in: CGRect(origin: .zero, size: size), from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: nil)
+            let columns = isWide ? 6 : 4, step = (isWide ? 190 : 164) * unit, side = 120 * unit, top = size.height * 0.24 + (isWide ? 100 : 150) * unit
+            for (i, app) in apps.filter({ !$0.isSystem }).enumerated() {
+                let x = size.width / 2 + step * (CGFloat(i % columns) - CGFloat(columns - 1) / 2), y = top + 200 * unit * CGFloat(i / columns)
                 let place = CGRect(x: x - side / 2, y: y, width: side, height: side)
                 NSGraphicsContext.saveGraphicsState()
-                NSBezierPath(ovalIn: place).addClip()
+                NSBezierPath(roundedRect: place, xRadius: 28 * unit, yRadius: 28 * unit).addClip()
                 NSImage(cgImage: iconPicture(app.name), size: place.size).draw(in: place, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
                 NSGraphicsContext.restoreGraphicsState()
-                write(app.name, 22 * unit, at: CGPoint(x: x, y: y + side + 8 * unit), centred: true)
+                write(app.name, 26 * unit, at: CGPoint(x: x, y: y + side + 10 * unit), centred: true)
             }
         }
     }
