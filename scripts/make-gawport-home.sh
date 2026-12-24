@@ -26,5 +26,5 @@ SECRET="$(uuidgen)"
 "$TOOLS/apksigner" sign --ks "$OUT/key" --ks-pass "pass:$SECRET" --v1-signing-enabled false --v4-signing-enabled false --out "$OUT/home.apk" "$OUT/aligned.apk"
 cp "$OUT/home.apk" Resources/gawport-home.apk
 # For check.sh, which has no Android SDK to see whether the two still belong together.
-find "$SOURCE" -type f ! -name .DS_Store | LC_ALL=C sort | xargs shasum -a 256 > Resources/gawport-home.sha256
+{ find "$SOURCE" -type f ! -name .DS_Store | LC_ALL=C sort; echo Resources/gawport-home.apk; } | xargs shasum -a 256 > Resources/gawport-home.sha256
 echo "built Resources/gawport-home.apk ($(stat -f %z Resources/gawport-home.apk) bytes)"

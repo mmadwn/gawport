@@ -18,6 +18,7 @@ import android.graphics.drawable.AdaptiveIconDrawable;
 import android.graphics.drawable.Drawable;
 import java.text.Collator;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -47,6 +48,12 @@ final class AppList {
         {"com.google.android.documentsui", "com.android.documentsui", "com.google.android.apps.nbu.files"}, {"com.android.settings"},
     };
 
+    /** Off on a new device. `GuestHome.unneeded` on the Mac has the same, so one that is on was switched on by somebody. */
+    private static final List<String> UNNEEDED = Arrays.asList(
+        "com.google.android.gm", "com.google.android.youtube", "com.google.android.apps.youtube.music", "com.google.android.apps.maps",
+        "com.google.android.googlequicksearchbox", "com.google.android.calendar",
+        "com.google.android.apps.messaging", "com.google.android.apps.safetyhub", "com.android.stk");
+
     private final PackageManager packages;
     private final int side, density;
     private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -67,9 +74,7 @@ final class AppList {
         for (String[] names : DOCK) {
             for (String name : names) {
                 List<ResolveInfo> entries = query(name);
-                if (entries.isEmpty()) continue;
-                found.add(describe(entries.get(0)));
-                break;
+                if (!entries.isEmpty() && add(entries.get(0), found)) break;
             }
         }
         return found;
@@ -84,15 +89,20 @@ final class AppList {
         for (ResolveInfo entry : query(null)) {
             ApplicationInfo app = entry.activityInfo.applicationInfo;
             if (isSystem(app) && (isInDock(app.packageName) || !isSwitchedOn(app.packageName))) continue;
-            try {
-                found.add(describe(entry));
-            } catch (RuntimeException | OutOfMemoryError gone) {
-                // Uninstalled while the list is read, for example.
-            }
+            add(entry, found);
         }
         Collator collator = Collator.getInstance();
         found.sort((a, b) -> collator.compare(a.label, b.label));
         return found;
+    }
+
+    /** False for one that is uninstalled while the list is read, for example. */
+    private boolean add(ResolveInfo entry, List<App> found) {
+        try {
+            return found.add(describe(entry));
+        } catch (RuntimeException | OutOfMemoryError gone) {
+            return false;
+        }
     }
 
     private static boolean isSystem(ApplicationInfo app) { return (app.flags & ApplicationInfo.FLAG_SYSTEM) != 0; }
@@ -102,7 +112,9 @@ final class AppList {
         return false;
     }
 
+    /** Android's settings leave no trace of that, but an app that is off is not in the list at all. */
     private boolean isSwitchedOn(String name) {
+        if (UNNEEDED.contains(name)) return true;
         try {
             return packages.getApplicationEnabledSetting(name) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
         } catch (IllegalArgumentException gone) {

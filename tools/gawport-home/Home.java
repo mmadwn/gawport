@@ -58,13 +58,6 @@ public final class Home extends Activity {
         load();
     }
 
-    /** The middle of the picture, also when it is wider than the screen. Android begins at its edge. */
-    @Override public void onAttachedToWindow() {
-        super.onAttachedToWindow();
-        // The views inside have no window yet.
-        getSystemService(WallpaperManager.class).setWallpaperOffsets(getWindow().getDecorView().getWindowToken(), 0.5f, 0.5f);
-    }
-
     @Override protected void onDestroy() {
         getSystemService(LauncherApps.class).unregisterCallback(changes);
         getSystemService(WallpaperManager.class).removeOnColorsChangedListener(recolor);
