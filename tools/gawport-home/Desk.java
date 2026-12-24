@@ -150,7 +150,7 @@ final class Desk extends ViewGroup {
         scroll.measure(MeasureSpec.makeMeasureSpec(columns * pitch, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(Math.max(bottom - top, 0), MeasureSpec.EXACTLY));
         place(scroll, (left + right - columns * pitch) / 2, top);
         if (note.getVisibility() != GONE) {
-            measure(note, Math.min(right - left, dp(isLow || isTablet ? 480 : 280)), height);
+            measure(note, Math.min(right - left, dp(isTablet ? 640 : isLow ? 480 : 280)), height);
             place(note, (width - note.getMeasuredWidth()) / 2, bottom - note.getMeasuredHeight() - dp(isLow ? 40 : 24));
         }
     }
