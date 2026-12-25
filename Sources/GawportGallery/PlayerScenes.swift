@@ -57,6 +57,12 @@ private func records(_ seconds: TimeInterval) -> (PlayerWindowController) -> Voi
     { $0.view.chrome.setRecording(since: Date(timeIntervalSinceNow: -seconds)) }
 }
 
+/// Its game came to the front for the first time.
+@MainActor
+private func hasReady(_ game: String) -> (PlayerWindowController) -> Void {
+    { $0.view.say(tr("Controls for \(game) are ready"), button: tr("See Keys")) }
+}
+
 /// Opens the editor, and the settings of one control.
 @MainActor
 private func edits(_ selected: Int? = nil) -> (PlayerWindowController) -> Void {
@@ -121,6 +127,8 @@ private let crowded = Keymap(controls: [
     player("playing", Samples.racing, Samples.game, width: 1000, controls: racingControls),
     player("playing-worst", longWide, Samples.game, width: 620, controls: crowded),
     player("playing-hidden", Samples.racing, Samples.game, width: 1000, controls: hiddenControls),
+    player("ready-controls", Samples.racing, Samples.game, width: 1000, controls: racingControls, then: hasReady("Honor of Kings")),
+    player("ready-controls-smallest", long, Samples.home720, width: PlayerLayout.narrowest, then: hasReady(Samples.longName)),
     player("typing", Samples.racing, Samples.game, width: 1000, controls: racingControls, isOn: false),
     player("full-screen", Samples.racing, Samples.game, width: 1400, controls: racingControls, isFullscreen: true),
     player("full-screen-tablet", Samples.tablet, Samples.homeTablet, width: 1400, isFullscreen: true),

@@ -7,7 +7,7 @@ public enum GuestHome {
     private static let home = "-a android.intent.action.MAIN -c android.intent.category.HOME"
 
     /// `GAWPORT_GUEST_HOME` names the one to use without a bundle.
-    static var program: URL? { GuestHelper.bundled("gawport-home.apk", or: "GAWPORT_GUEST_HOME") }
+    static var program: URL? { GawportPaths.bundled("gawport-home.apk", or: "GAWPORT_GUEST_HOME") }
 
     /// Apps of Android's image that most people never open, and that run, sync and update all the same. A new
     /// device has them switched off, not deleted. Until somebody switches one on, no app answers a mail

@@ -19,7 +19,9 @@ final class KeymapDraft: ObservableObject {
     var onSettings: (() -> Void)?
     private var monitor: Any?
 
-    init(_ keymap: Keymap) { self.keymap = keymap }
+    private let picture: PixelSize?
+
+    init(_ keymap: Keymap, on picture: PixelSize? = nil) { (self.keymap, self.picture) = (keymap, picture) }
 
     func select(_ id: UUID?, opens: Bool = false) {
         guard id != selected || opens != isOpen else { return }
@@ -92,6 +94,13 @@ final class KeymapDraft: ObservableObject {
         keymap.controls = []
     }
 
+    /// Takes the controls of another map, and leaves alone whether keys play and show.
+    func replaceControls(with other: Keymap) {
+        let other = picture.map { other.fitted(to: $0.aspect) } ?? other
+        select(nil)
+        (keymap.controls, keymap.aspect, keymap.isCentered) = (other.controls, other.aspect, other.isCentered)
+    }
+
     /// The editor without a mouse: Tab picks the next control, the arrows move it, Space opens its
     /// settings, Delete removes it and Esc lets go of it. Returns false for any other key.
     func press(_ key: String, isShifted: Bool) -> Bool {
@@ -124,9 +133,7 @@ final class KeymapDraft: ObservableObject {
         panel.allowedContentTypes = [.json]
         guard panel.runModal() == .OK, let file = panel.url else { return }
         do {
-            let controls = try Keymap.read(file).controls
-            select(nil)
-            keymap.controls = controls
+            try replaceControls(with: Keymap.read(file))
         } catch {
             NSAlert(error: GawportFileError(file: file)).runModal()
         }

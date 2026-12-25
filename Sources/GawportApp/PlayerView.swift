@@ -135,8 +135,8 @@ final class PlayerView: NSView {
     // MARK: Notes
 
     /// Says something just above the bar, for a few seconds or until there is more to say.
-    /// Without words it only takes back what it said.
-    func say(_ text: String?, untilNext: Bool = false) {
+    /// Without words it only takes back what it said. A button does something about it, and stays a while longer.
+    func say(_ text: String?, untilNext: Bool = false, button: String? = nil, run: @escaping () -> Void = {}) {
         note?.removeFromSuperview()
         guard let text else { return }
         let label = NSTextField(wrappingLabelWithString: text), cap = NSBox()
@@ -149,15 +149,23 @@ final class PlayerView: NSView {
         // Darker than on a key: there is more to read, and nothing below that has to be seen.
         cap.fillColor = .cap.withAlphaComponent(0.92)
         cap.borderColor = .capRing
-        for (view, parent) in [(label, cap), (cap, self)] {
+        let row = NSStackView(views: [label])
+        row.spacing = 12
+        if let button {
+            row.addArrangedSubview(NoteButton(button) { [weak self] in
+                self?.say(nil)
+                run()
+            })
+        }
+        for (view, parent) in [(row, cap), (cap, self)] {
             view.translatesAutoresizingMaskIntoConstraints = false
             parent.addSubview(view)
         }
         NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: cap.leadingAnchor, constant: 14),
-            label.trailingAnchor.constraint(equalTo: cap.trailingAnchor, constant: -14),
-            label.topAnchor.constraint(equalTo: cap.topAnchor, constant: 6),
-            label.bottomAnchor.constraint(equalTo: cap.bottomAnchor, constant: -6),
+            row.leadingAnchor.constraint(equalTo: cap.leadingAnchor, constant: 14),
+            row.trailingAnchor.constraint(equalTo: cap.trailingAnchor, constant: -14),
+            row.topAnchor.constraint(equalTo: cap.topAnchor, constant: 6),
+            row.bottomAnchor.constraint(equalTo: cap.bottomAnchor, constant: -6),
             cap.centerXAnchor.constraint(equalTo: centerXAnchor),
             cap.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -24),
             cap.widthAnchor.constraint(lessThanOrEqualToConstant: 460),
@@ -168,6 +176,26 @@ final class PlayerView: NSView {
                              userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
         guard !untilNext else { return }
         // Long enough to read it.
-        DispatchQueue.main.asyncAfter(deadline: .now() + max(2.5, Double(text.count) / 15)) { [weak cap] in cap?.removeFromSuperview() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(button == nil ? 2.5 : 8, Double(text.count) / 15)) { [weak cap] in cap?.removeFromSuperview() }
     }
+}
+
+/// The way on from a note. Keys stay with the guest, also after a click.
+private final class NoteButton: NSButton {
+    private var run: () -> Void = {}
+
+    convenience init(_ title: String, run: @escaping () -> Void) {
+        self.init(title: title, target: nil, action: #selector(tapped))
+        (self.run, target) = (run, self)
+        isBordered = false
+        refusesFirstResponder = true
+        // On the dark note in light mode too.
+        attributedTitle = NSAttributedString(string: title, attributes: [
+            .font: NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .semibold), .foregroundColor: NSColor.white,
+            .underlineStyle: NSUnderlineStyle.single.rawValue])
+        setContentCompressionResistancePriority(.required, for: .horizontal)
+        setContentHuggingPriority(.required, for: .horizontal)
+    }
+
+    @objc private func tapped() { run() }
 }

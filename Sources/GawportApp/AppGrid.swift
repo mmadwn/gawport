@@ -142,13 +142,13 @@ struct AppGrid: View {
         .id(app.id)
     }
 
-    enum Action { case open, close, frameRate, copyPackage, switchOff, uninstall }
+    enum Action { case open, close, frameRate, noFrameRate, copyPackage, switchOff, uninstall }
 
     /// What can be done with an app. Android refuses a frame rate for anything that is not a game.
     /// It is offered when nobody knows, which is without the helper or with one that does not say.
     static func actions(for app: GuestApp, isReady: Bool) -> [Action] {
         guard isReady, app.isOff != true else { return [.open, .copyPackage] }
-        return [.open, .close] + (app.isGame == false ? [] : [.frameRate]) + [.copyPackage]
+        return [.open, .close] + (app.isGame != false ? [.frameRate] : app.isSystem ? [] : [.noFrameRate]) + [.copyPackage]
             + (!app.isSystem ? [.uninstall] : GuestHome.unneeded.contains(app.package) ? [.switchOff] : [])
     }
 
@@ -163,6 +163,7 @@ struct AppGrid: View {
                     Text("Match Display").tag(Int?.none)
                     ForEach(Engine.frameRates(at: (try? InstancePreferences.load(instance).refreshRate) ?? 60), id: \.self) { Text(verbatim: "\($0) FPS").tag(Int?.some($0)) }
                 }
+            case .noFrameRate: Text("No frame rate to choose: this app does not call itself a game")
             case .copyPackage:
                 Divider()
                 Button("Copy Package Name") {

@@ -70,6 +70,12 @@ public struct Keymap: Codable, Equatable, Sendable {
     /// Whether the keys lie on the game while they play. They work either way.
     public var showsKeys = true
     public var controls: [Control]
+    /// Width by height of the picture that the positions belong to. Without it they are the same fractions on every one.
+    public var aspect: Double?
+    /// On a wide picture the game keeps its controls around the middle, and not in the corners.
+    public var isCentered = false
+    /// These are the controls that Gawport has for the game, so those of a later Gawport replace them.
+    public private(set) var isGawports = false
 
     public static let standardControls = [
         Control(.stick, keys: ["w", "a", "s", "d"], x: 0.10, y: 0.72, radius: 0.075),
@@ -79,9 +85,28 @@ public struct Keymap: Codable, Equatable, Sendable {
 
     public init(controls: [Control] = standardControls) { self.controls = controls }
 
+    /// The same controls on a picture of another shape. Games keep a button at its distance from the nearest corner,
+    /// or all of them around the middle, and draw them as large as the height allows. On a tablet, which is less wide
+    /// than 16:9, it is the width.
+    /// An upright picture is only on the way to the game.
+    public func fitted(to other: Double) -> Keymap {
+        guard let aspect, other > 1, other != aspect else { return self }
+        var fitted = self
+        fitted.aspect = other
+        let grows = min(other * 9 / 16, 1) / min(aspect * 9 / 16, 1)
+        func move(_ place: Double, by scale: Double) -> Double { min(max(place < 0.5 ? place * scale : 1 - (1 - place) * scale, 0), 1) }
+        for (i, control) in controls.enumerated() {
+            let scale = grows * aspect / other
+            fitted.controls[i].x = isCentered ? min(max(0.5 + (control.x - 0.5) * scale, 0), 1) : move(control.x, by: scale)
+            fitted.controls[i].y = move(control.y, by: grows)
+            fitted.controls[i].radius = control.radius * grows
+        }
+        return fitted
+    }
+
     // MARK: Reading older files
 
-    private enum CodingKeys: String, CodingKey { case isOn, showsKeys, controls }
+    private enum CodingKeys: String, CodingKey { case isOn, showsKeys, controls, aspect, isCentered, isGawports }
     private enum OldKeys: String, CodingKey { case stick, buttons, mouse }
     private struct OldStick: Decodable { var x, y, radius: Double?; var up, down, left, right: String? }
     private struct OldButton: Decodable { var label, key: String?; var x, y, radius: Double? }
@@ -90,6 +115,10 @@ public struct Keymap: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         isOn = try c.decodeIfPresent(Bool.self, forKey: .isOn) ?? true
         showsKeys = try c.decodeIfPresent(Bool.self, forKey: .showsKeys) ?? true
+        // Also from other people's files, and a picture without a width would put controls nowhere.
+        aspect = try c.decodeIfPresent(Double.self, forKey: .aspect).flatMap { (1...4).contains($0) ? $0 : nil }
+        isCentered = try c.decodeIfPresent(Bool.self, forKey: .isCentered) ?? false
+        isGawports = try c.decodeIfPresent(Bool.self, forKey: .isGawports) ?? false
         if let controls = try c.decodeIfPresent([Control].self, forKey: .controls) {
             self.controls = controls
             return
@@ -117,11 +146,32 @@ public struct Keymap: Codable, Equatable, Sendable {
 
     // MARK: Files
 
+    /// The controls that Gawport has for a game: `Resources/controls/<package>.json`.
+    public static func readyMade(for app: String) -> Keymap? {
+        guard let folder = GawportPaths.bundled("controls", or: "GAWPORT_CONTROLS"),
+              var ours = try? read(folder.appendingPathComponent("\(app).json")) else { return nil }
+        ours.isGawports = true
+        for i in ours.controls.indices { ours.controls[i].label = tr(String.LocalizationValue(ours.controls[i].label)) }
+        return ours
+    }
+
+    /// Whether something is kept for this app, if only that Gawport's own controls are in use.
+    public static func isKept(for app: String) -> Bool { FileManager.default.fileExists(atPath: file(app: app).path) }
+
     /// The controls of an app, else the ones this instance had before controls
-    /// were kept per app, else none.
+    /// were kept per app, else Gawport's own, else none.
     public static func load(app: String?, avd: String) -> Keymap {
-        let files = [app.map(file(app:)), GawportPaths.keymapFile(avd)].compactMap { $0 }
-        if let saved = files.lazy.compactMap({ try? read($0) }).first { return saved }
+        let own = app.flatMap { try? read(file(app: $0)) }
+        if let own, !own.isGawports { return own }
+        // One that cannot be read is still somebody's.
+        let ours = app.flatMap { own == nil && isKept(for: $0) ? nil : readyMade(for: $0) }
+        if let own {
+            guard var ours else { return own }
+            (ours.isOn, ours.showsKeys) = (own.isOn, own.showsKeys)
+            return ours
+        }
+        if let older = try? read(GawportPaths.keymapFile(avd)), ours == nil || !older.controls.isEmpty { return older }
+        if let ours { return ours }
         var unset = Keymap(controls: [])
         unset.isOn = false
         return unset
@@ -129,7 +179,10 @@ public struct Keymap: Codable, Equatable, Sendable {
 
     /// Controls belong to the game, so every instance shares them.
     public func save(app: String?, avd: String) throws {
-        try write(to: app.map(Self.file(app:)) ?? GawportPaths.keymapFile(avd))
+        var kept = self
+        let ours = app.flatMap(Self.readyMade)
+        kept.isGawports = ours.map { (aspect.map($0.fitted) ?? $0).controls == controls } ?? false
+        try kept.write(to: app.map(Self.file(app:)) ?? GawportPaths.keymapFile(avd))
     }
 
     private static func file(app: String) -> URL {

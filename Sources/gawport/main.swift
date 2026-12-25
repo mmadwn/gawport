@@ -36,7 +36,7 @@ gawport: Android devices on this Mac, from the command line
   gawport apps <name>             name and package of every app
   gawport launch <name> <package>
   gawport uninstall <name> <package>
-  gawport fps <name> <package> <rate>|auto
+  gawport fps <name> <package> <rate>|auto   only for apps that call themselves games
   gawport home <name>             set Gawport's home screen and switch off the apps that few people need
   gawport app <name> <package> on|off   switch one of Android's own apps on or off
   gawport wallpaper <name>        set Gawport's wallpaper

@@ -337,6 +337,20 @@
 "Import…" = "Impor…";
 "Export…" = "Ekspor…";
 "Remove All Controls" = "Hapus Semua Kontrol";
+"Reset to Gawport's Controls" = "Kembalikan Kontrol Bawaan Gawport";
+"Controls for %@ are ready" = "Kontrol untuk %@ sudah siap";
+"Controls for this game are ready" = "Kontrol untuk game ini sudah siap";
+"See Keys" = "Lihat Tombol";
+/* Names in Resources/controls */
+"Move" = "Gerak";
+"Attack" = "Serang";
+"Dodge" = "Menghindar";
+"Skill 1" = "Skill 1";
+"Skill 2" = "Skill 2";
+"Skill 3" = "Skill 3";
+"Learn Skill 1" = "Tingkatkan Skill 1";
+"Learn Skill 2" = "Tingkatkan Skill 2";
+"Learn Skill 3" = "Tingkatkan Skill 3";
 "Done" = "Selesai";
 "Add a control, then drag it onto the game's own button." = "Tambahkan kontrol, lalu seret ke tombol di dalam game.";
 "Pick a control to change it, or drag it into place." = "Pilih kontrol untuk mengubahnya, atau seret ke tempatnya.";
@@ -450,6 +464,7 @@
 "%@ is not installed." = "%@ belum terpasang.";
 "%@ did not finish within %lld s." = "%@ tidak selesai dalam %lld detik.";
 "%@ is not running." = "%@ tidak sedang berjalan.";
+"No frame rate to choose: this app does not call itself a game" = "Frame rate tidak bisa dipilih: aplikasi ini tidak terdaftar sebagai game";
 "Android only sets the frame rate of games, and %@ does not call itself one." = "Android hanya mengatur frame rate game, dan %@ tidak terdaftar sebagai game.";
 "Android did not accept the command." = "Android menolak perintah itu.";
 "Android did not take the home screen. The one it had is still there." = "Android tidak menerima layar utamanya. Yang lama masih ada.";

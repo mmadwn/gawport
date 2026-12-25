@@ -1,4 +1,5 @@
 import Foundation
+import GawportInput
 
 /// Reads the sources, so a text without a translation fails here instead of
 /// showing up in English in the middle of an Indonesian window.
@@ -20,6 +21,12 @@ func testTranslations() {
                 missing.append("\(file): \(text.replacingOccurrences(of: "\u{1}", with: "…"))")
             }
         }
+    }
+    // The names of ready-made controls are looked up too.
+    let controls = root.appendingPathComponent("Resources/controls")
+    for file in (try? FileManager.default.contentsOfDirectory(atPath: controls.path)) ?? [] {
+        let labels = (try? Keymap.read(controls.appendingPathComponent(file)))?.controls.map(\.label) ?? []
+        for text in labels where used.insert(text).inserted && !known.contains(text) { missing.append("\(file): \(text)") }
     }
     expect(used.count > 200, "the sources were read: \(used.count)")
     expect(missing.isEmpty, "every text has an Indonesian one, missing:\n" + missing.joined(separator: "\n"))
