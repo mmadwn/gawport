@@ -201,6 +201,9 @@
 "Medium Phone" = "Ponsel Sedang";
 "Medium Tablet" = "Tablet Sedang";
 "Storage" = "Penyimpanan";
+"%lld GB (needs %lld GB free, you have %lld GB)" = "%lld GB (perlu ruang kosong %lld GB, hanya ada %lld GB)";
+"The first start of a device with %lld GB of storage needs %lld GB of free space, and this Mac has %lld GB. Free up %lld GB, or create a device with less storage." = "Gawai dengan penyimpanan %lld GB perlu ruang kosong %lld GB saat pertama kali dinyalakan, sedangkan Mac ini hanya punya %lld GB. Kosongkan %lld GB lagi, atau buat gawai dengan penyimpanan lebih kecil.";
+"Android needs %lld GB of free space to start, and this Mac has %lld GB. Free up at least %lld GB first." = "Android perlu ruang kosong %lld GB untuk menyala, sedangkan Mac ini hanya punya %lld GB. Kosongkan dulu setidaknya %lld GB.";
 "Width" = "Lebar";
 "Height" = "Tinggi";
 "Density (DPI)" = "Kerapatan (DPI)";
@@ -545,7 +548,7 @@
 "No internet connection" = "Tidak ada sambungan internet";
 "Gawport gets Android from Google. Connect this Mac to the internet, then try again. While Gawport stays open, the download goes on where it stopped." = "Gawport mengambil Android dari Google. Sambungkan Mac ini ke internet, lalu coba lagi. Selama Gawport tidak ditutup, unduhan dilanjutkan dari bagian terakhir.";
 "Not enough free space" = "Ruang kosong tidak cukup";
-"Android needs about %@ while it is unpacked, and this Mac has %@. Make some room, then try again." = "Android perlu ruang kosong sekitar %@, sedangkan Mac ini hanya punya %@. Hapus beberapa file, lalu coba lagi.";
+"Android needs about %@ of free space, and this Mac has %@. Make some room, then try again." = "Android perlu ruang kosong sekitar %@, sedangkan Mac ini hanya punya %@. Hapus beberapa file, lalu coba lagi.";
 "The download stopped" = "Unduhan terhenti";
 "Download from Google" = "Unduh dari Google";
 "Android %@ with the Play Store" = "Android %@ dengan Play Store";

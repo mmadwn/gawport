@@ -14,7 +14,9 @@ func runInTestHome() {
     tests.arguments = Array(CommandLine.arguments.dropFirst())
     // Also without the way to a real Android SDK, or to somebody's choice of engine.
     tests.environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("ANDROID_") && !$0.key.hasPrefix("GAWPORT_") }
-        .merging(["HOME": home.path, "CFFIXED_USER_HOME": home.path, "GAWPORT_TEST_HOME": home.path]) { $1 }
+        .merging(["HOME": home.path, "CFFIXED_USER_HOME": home.path, "GAWPORT_TEST_HOME": home.path,
+                  // As on a Mac with a lot of room, whatever this one has.
+                  "GAWPORT_FREE_SPACE": String(1 << 40)]) { $1 }
     do {
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: false)
         try tests.run()

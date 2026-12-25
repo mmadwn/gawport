@@ -19,6 +19,11 @@ func runAsStubEngineIfAsked() {
         FileHandle.standardError.write(Data("INFO | starting\ndyld: Library not loaded: @rpath/libfoo.dylib\n".utf8))
         exit(134)
     }
+    // Seen on the real engine, when the room went between our look and its own.
+    if env["GAWPORT_STUB_FULL"] != nil {
+        FileHandle.standardError.write(Data("FATAL        | Not enough space to create userdata partition. Available: 33944.68 MB at /x, need 39321.60 MB.\n".utf8))
+        exit(1)
+    }
     if let home = env["HOME"] {
         try? (env["ANDROID_EMU_VK_SELECT_ICD"] ?? "").write(toFile: home + "/engine-icd", atomically: true, encoding: .utf8)
         try? (env["TMPDIR"] ?? "").write(toFile: home + "/engine-tmpdir", atomically: true, encoding: .utf8)

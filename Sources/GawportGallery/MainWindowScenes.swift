@@ -131,6 +131,7 @@ private let small = CGSize(width: 760, height: 480)
     main("new") { fresh(Samples.tablet, Samples.new) },
     main("failed") { three(Samples.pixel, Samples.failed()) },
     main("failed-approval") { three(Samples.pixel, Samples.failed(.adbUnavailable)) },
+    main("failed-room") { three(Samples.pixel, Samples.withoutRoom(gigabytes: 35)) },
     main("failed-stuck") {
         var state = Samples.failed(.bootTimeout)
         state.isRunning = true

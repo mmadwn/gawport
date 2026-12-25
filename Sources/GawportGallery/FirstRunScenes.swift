@@ -7,6 +7,7 @@ private func firstRun(_ name: String, _ size: CGSize = CGSize(width: 1020, heigh
                       _ setup: @escaping () -> Setup) -> GalleryScene {
     .window("first-run-" + name, size) {
         let _ = Samples.removeSdk()
+        let _ = devices.isEmpty ? Samples.removeDevices() : ()
         MainView().environmentObject({
             let model = AppModel(showing: devices, setup: setup())
             model.firstDevice = first

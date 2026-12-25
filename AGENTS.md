@@ -94,6 +94,9 @@ moment. What a player shows still has to be seen in the running app.
 - **Open apps with `am start`, not with `monkey`:** that one turns a rotated device upright.
 - **Only an engine that says what becomes of its state was closed.** One that is gone without that has failed
   (`engineExited` before Android was up, `died` after), and people are told.
+- **The engine only makes a device's disk with 1.2 times its storage free,** once, at the first start, although the
+  file then grows as it fills. Every start needs 2 GB. It counts the plain free blocks (`f_bavail`), not what macOS
+  could clear away. `Room` is the only place that knows this; `GAWPORT_FREE_SPACE` (bytes) stands in for the disk.
 - **The guest helper uses calls that Android hides**, and a new Android may close them. Whatever it
   does needs a fallback and a line in the instance's log, and must not hold up a boot. Without the
   app bundle, `GAWPORT_GUEST_HELPER=Resources/guest-helper.dex` says where it is. The gate compares
