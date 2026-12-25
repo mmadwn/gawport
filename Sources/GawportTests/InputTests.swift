@@ -60,21 +60,32 @@ func testShippedControls() {
 @MainActor
 func testControlsFitTheShape() {
     var map = Keymap(controls: [.init(.button, keys: ["a"], x: 0.1, y: 0.8), .init(.button, keys: ["b"], x: 0.9, y: 0.8)])
-    let wide = DisplayGeometry(panel: PixelSize(2000, 1000)), narrow = DisplayGeometry(panel: PixelSize(1600, 1000))
+    let wide = DisplayGeometry(panel: PixelSize(2000, 1000)), narrow = DisplayGeometry(panel: PixelSize(1800, 1000))
     func touch(_ geometry: DisplayGeometry, _ key: String) -> Int {
         let guest = Guest(geometry)
         guest.input.keymap = map
         _ = guest.input.trigger(key, down: true)
         return guest.touches.last?.x ?? -1
     }
-    expect(touch(narrow, "a") == 160 && touch(narrow, "b") == 1440, "without a shape they are fractions, as in every older file")
+    expect(touch(narrow, "a") == 180 && touch(narrow, "b") == 1620, "without a shape they are fractions, as in every older file")
     map.aspect = 2
-    expect(touch(wide, "b") == 1800 && touch(narrow, "a") == 200 && touch(narrow, "b") == 1400, "with one they keep their distance: \(touch(narrow, "b"))")
-    let turned = Guest(DisplayGeometry(panel: PixelSize(1000, 1600)))
+    expect(touch(wide, "b") == 1800 && touch(narrow, "a") == 200 && touch(narrow, "b") == 1600, "with one they keep their distance: \(touch(narrow, "b"))")
+    // Where two games have a button, seen on devices of 20:9, 16:9 and 16:10.
+    var seen = Keymap(controls: [.init(.button, keys: ["a"], x: 0.919, y: 0.822)])
+    seen.aspect = 1600.0 / 720
+    func isNear(_ shape: Double, _ x: Double, _ y: Double) -> Bool {
+        let spot = seen.fitted(to: shape).controls[0]
+        return abs(spot.x - x) < 0.005 && abs(spot.y - y) < 0.005
+    }
+    expect(isNear(16.0 / 9, 0.899, 0.822) && isNear(1.6, 0.899, 0.838), "in the corner: \(seen.fitted(to: 1.6).controls[0])")
+    seen.controls = [.init(.button, keys: ["a"], x: 0.829, y: 0.853)]
+    seen.isCentered = true
+    expect(isNear(16.0 / 9, 0.911, 0.853) && isNear(1.6, 0.911, 0.867), "or around the middle: \(seen.fitted(to: 1.6).controls[0])")
+    let turned = Guest(DisplayGeometry(panel: PixelSize(1000, 1800)))
     turned.input.keymap = map
     expect(turned.input.keymap.controls == map.controls, "the upright picture before the game turns it changes nothing")
-    turned.input.geometry = DisplayGeometry(panel: PixelSize(1000, 1600), rotation: 1)
-    expect(turned.input.keymap.controls[1].x == 0.875, "and then they fit: \(turned.input.keymap.controls[1].x)")
+    turned.input.geometry = DisplayGeometry(panel: PixelSize(1000, 1800), rotation: 1)
+    expect(abs(turned.input.keymap.controls[1].x - 1600.0 / 1800) < 1e-9, "and then they fit: \(turned.input.keymap.controls[1].x)")
 }
 
 /// Finding M6: letting go of the mouse outside the picture left the finger down.

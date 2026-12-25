@@ -72,6 +72,8 @@ public struct Keymap: Codable, Equatable, Sendable {
     public var controls: [Control]
     /// Width by height of the picture that the positions belong to. Without it they are the same fractions on every one.
     public var aspect: Double?
+    /// On a wide picture the game keeps its controls around the middle, and not in the corners.
+    public var isCentered = false
     /// These are the controls that Gawport has for the game, so those of a later Gawport replace them.
     public private(set) var isGawports = false
 
@@ -83,22 +85,28 @@ public struct Keymap: Codable, Equatable, Sendable {
 
     public init(controls: [Control] = standardControls) { self.controls = controls }
 
-    /// The same controls on a picture of another shape. Games keep their buttons at a distance from the nearer side,
-    /// measured by the height. An upright picture is only on the way to the game.
+    /// The same controls on a picture of another shape. Games keep a button at its distance from the nearest corner,
+    /// or all of them around the middle, and draw them as large as the height allows. On a tablet, which is less wide
+    /// than 16:9, it is the width.
+    /// An upright picture is only on the way to the game.
     public func fitted(to other: Double) -> Keymap {
         guard let aspect, other > 1, other != aspect else { return self }
         var fitted = self
         fitted.aspect = other
+        let grows = min(other * 9 / 16, 1) / min(aspect * 9 / 16, 1)
+        func move(_ place: Double, by scale: Double) -> Double { min(max(place < 0.5 ? place * scale : 1 - (1 - place) * scale, 0), 1) }
         for (i, control) in controls.enumerated() {
-            let x = control.x < 0.5 ? control.x * aspect / other : 1 - (1 - control.x) * aspect / other
-            fitted.controls[i].x = min(max(x, 0), 1)
+            let scale = grows * aspect / other
+            fitted.controls[i].x = isCentered ? min(max(0.5 + (control.x - 0.5) * scale, 0), 1) : move(control.x, by: scale)
+            fitted.controls[i].y = move(control.y, by: grows)
+            fitted.controls[i].radius = control.radius * grows
         }
         return fitted
     }
 
     // MARK: Reading older files
 
-    private enum CodingKeys: String, CodingKey { case isOn, showsKeys, controls, aspect, isGawports }
+    private enum CodingKeys: String, CodingKey { case isOn, showsKeys, controls, aspect, isCentered, isGawports }
     private enum OldKeys: String, CodingKey { case stick, buttons, mouse }
     private struct OldStick: Decodable { var x, y, radius: Double?; var up, down, left, right: String? }
     private struct OldButton: Decodable { var label, key: String?; var x, y, radius: Double? }
@@ -109,6 +117,7 @@ public struct Keymap: Codable, Equatable, Sendable {
         showsKeys = try c.decodeIfPresent(Bool.self, forKey: .showsKeys) ?? true
         // Also from other people's files, and a picture without a width would put controls nowhere.
         aspect = try c.decodeIfPresent(Double.self, forKey: .aspect).flatMap { (1...4).contains($0) ? $0 : nil }
+        isCentered = try c.decodeIfPresent(Bool.self, forKey: .isCentered) ?? false
         isGawports = try c.decodeIfPresent(Bool.self, forKey: .isGawports) ?? false
         if let controls = try c.decodeIfPresent([Control].self, forKey: .controls) {
             self.controls = controls

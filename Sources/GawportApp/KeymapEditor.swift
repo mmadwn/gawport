@@ -98,7 +98,7 @@ final class KeymapDraft: ObservableObject {
     func replaceControls(with other: Keymap) {
         let other = picture.map { other.fitted(to: $0.aspect) } ?? other
         select(nil)
-        (keymap.controls, keymap.aspect) = (other.controls, other.aspect)
+        (keymap.controls, keymap.aspect, keymap.isCentered) = (other.controls, other.aspect, other.isCentered)
     }
 
     /// The editor without a mouse: Tab picks the next control, the arrows move it, Space opens its
