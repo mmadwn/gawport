@@ -32,7 +32,8 @@ struct PlayerLayout {
         return CGSize(width: content.width, height: abs(exact - room) <= 1 ? exact : room)
     }
 
-    /// The content closest to `wanted` that has the picture's shape and fits into `most`.
+    /// The content closest to `wanted` that has the picture's shape and fits into `most`. Where not even the
+    /// smallest one fits, it is lower than its shape, and the picture has dark sides: the bar has to be seen.
     func content(for wanted: CGSize, lead: Lead, most: CGSize) -> CGSize {
         func width(_ size: CGSize) -> (byWidth: CGFloat, byHeight: CGFloat) {
             (size.width, (size.height - Self.bar) * shape.width / shape.height)
@@ -44,7 +45,8 @@ struct PlayerLayout {
         case .corner: chosen = max(sides.byWidth, sides.byHeight)
         case .room: chosen = min(sides.byWidth, sides.byHeight)
         }
-        return content(width: max(min(chosen, room.byWidth.rounded(.down), room.byHeight.rounded(.down)), smallest))
+        let size = content(width: max(min(chosen, room.byWidth.rounded(.down), room.byHeight.rounded(.down)), smallest))
+        return CGSize(width: size.width, height: min(size.height, most.height.rounded(.down)))
     }
 
     /// The width below which the window does not go.
