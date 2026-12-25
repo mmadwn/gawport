@@ -13,7 +13,7 @@ On first start Gawport downloads Google's Android Emulator and Android itself
 (about 2.4 GB) straight from Google. Meanwhile you name your first device, which
 then starts by itself.
 
-What it needs: a Mac with Apple silicon, macOS 13 or later, and about 12 GB of
+What it needs: a Mac with Apple silicon, macOS 13 or later, and about 16 GB of
 free space. 16 GB of memory is recommended. Gawport was only tested on macOS
 26.5, on an Apple M5 with 16 GB. Older versions of macOS and Macs with 8 GB are
 untested. Intel Macs do not work.
@@ -47,7 +47,7 @@ Saat pertama dibuka, Gawport mengunduh Android Emulator dan Android-nya
 Anda. Gawai itu menyala sendiri begitu unduhan selesai.
 
 Yang diperlukan: Mac dengan Apple silicon, macOS 13 atau lebih baru, dan ruang
-kosong sekitar 12 GB. Disarankan memori 16 GB. Gawport baru diuji di macOS 26.5,
+kosong sekitar 16 GB. Disarankan memori 16 GB. Gawport baru diuji di macOS 26.5,
 di Apple M5 dengan memori 16 GB. macOS yang lebih lama dan Mac dengan memori
 8 GB belum diuji. Mac Intel tidak didukung.
 

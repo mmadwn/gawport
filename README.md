@@ -19,7 +19,7 @@ one machine (Apple M5, 16 GB, macOS 26.5.2).
 
 ## Install
 
-You need a Mac with Apple silicon, macOS 13 or later, and about 12 GB of free
+You need a Mac with Apple silicon, macOS 13 or later, and about 16 GB of free
 space. 16 GB of memory is recommended. Intel Macs do not work.
 
 Gawport was only tested on macOS 26.5, on an Apple M5 with 16 GB. Older versions
