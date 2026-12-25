@@ -68,6 +68,8 @@ alone. If you already have an SDK, it uses what is there.
 - **The phone around the screen:** location, battery, airplane mode, proxy,
   shake, the Mac's camera and microphone, and root for adb on devices without the
   Play Store.
+- **New versions:** from version 0.4.0, a line in the main window says when there is a newer
+  Gawport and what has changed. You download and install it yourself.
 - English and Indonesian, light and dark. Everything that is not interactive is also
   in `gawport`.
 
@@ -89,8 +91,12 @@ and say which Gawport, macOS and Mac you have.
 
 ## Privacy
 
-Gawport itself sends nothing: no usage data, no crash reports, no account.
+Gawport itself sends nothing about you: no usage data, no crash reports, no account.
 
+- **New versions:** from version 0.4.0, Gawport asks GitHub once a day which version is the
+  newest. The question is the same from every Mac and does not say which version you have. GitHub
+  sees your network address, as every website does. To switch it off, open Settings (⌘,) and turn
+  off Check for new versions. Up to 0.3.0, Gawport does not ask.
 - **Downloads** come from Google, once you accept its terms. Setup and Settings
   ask Google's server what there is.
 - **The emulator** is Google's program. It asks Google for newer versions, and it
