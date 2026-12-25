@@ -5,20 +5,21 @@ import SwiftUI
 import GawportGRPC
 import GawportInput
 
-/// A real player window, without an engine behind it. It is never shown.
+/// A real player window, without an engine behind it. It is never shown, and does not depend on the screen
+/// of the Mac: those that run CI have a low one.
 @MainActor
 private final class Player {
     let controller: PlayerWindowController, window: NSWindow, view: PlayerView, surface: PlayerSurface, chrome: PlayerChrome
     private(set) var touches = 0
     private(set) var isClosed = false
 
-    init(_ id: Int) {
+    init(_ id: Int, desktop: NSRect = NSRect(x: 0, y: 80, width: 1512, height: 869)) {
         NSApplication.shared.setActivationPolicy(.prohibited)
         // What an earlier test made in its editor.
         try? FileManager.default.removeItem(at: GawportPaths.keymapFile("gawport_\(id)"))
         controller = PlayerWindowController(instance: Instance(
             id: String(id), name: "Player \(id)", avdName: "gawport_\(id)", port: 5670 + 2 * id, cores: 2, memoryMB: 2048,
-            width: 720, height: 1600, dpi: 320, systemImage: "", device: "", createdAt: Date(), lastPid: 0))
+            width: 720, height: 1600, dpi: 320, systemImage: "", device: "", createdAt: Date(), lastPid: 0), desktop: desktop)
         window = controller.window!
         view = window.contentView as! PlayerView
         (surface, chrome) = (view.surface, view.chrome)
@@ -31,6 +32,18 @@ private final class Player {
         let shape = surface.geometry.upright
         window.setContentSize(PlayerLayout(shape: CGSize(width: shape.width, height: shape.height)).content(width: width))
         view.layoutSubtreeIfNeeded()
+    }
+
+    /// Drags an edge or a corner the way macOS reports it.
+    func drag(_ dx: CGFloat, _ dy: CGFloat, check: () -> Void) {
+        let start = window.frame
+        controller.windowWillStartLiveResize(Notification(name: NSWindow.willStartLiveResizeNotification))
+        for part in [0.3, 0.7, 1] {
+            let wanted = NSSize(width: start.width + (dx * part).rounded(), height: start.height + (dy * part).rounded())
+            window.setFrame(NSRect(origin: start.origin, size: controller.windowWillResize(window, to: wanted)), display: false)
+            check()
+        }
+        controller.windowDidEndLiveResize(Notification(name: NSWindow.didEndLiveResizeNotification))
     }
 
     /// What a key on the keyboard does in this window.
@@ -365,6 +378,8 @@ func testPlayerLayout() {
         let whole = layout.content(for: screen, lead: .room, most: screen), endless = drag(9000, 0, .width)
         expect(whole.width <= screen.width && whole.height <= screen.height, "\(shape) fits on the screen: \(whole)")
         expect(layout.content(for: endless, lead: .width, most: screen) == whole, "and cannot be dragged past it")
+        let low = CGSize(width: 1024, height: 513), lowest = layout.content(for: endless, lead: .width, most: low)
+        expect(lowest.width <= low.width && lowest.height <= low.height && lowest.width >= PlayerLayout.narrowest, "\(shape) fits on a low one: \(lowest)")
         let least = layout.content(for: .zero, lead: .corner, most: screen)
         expect(least == layout.least && least.width >= PlayerLayout.narrowest && layout.picture(in: least).height >= PlayerLayout.lowest, "nor made too small: \(least)")
     }
@@ -389,23 +404,14 @@ func testWindowKeepsTheShape() async {
                "the bar is under the picture \(what): \(bar)")
     }
     check("at first")
-    /// Drags an edge or a corner the way macOS reports it.
-    func drag(_ dx: CGFloat, _ dy: CGFloat) {
-        let start = window.frame
-        delegate.windowWillStartLiveResize(Notification(name: NSWindow.willStartLiveResizeNotification))
-        for part in [0.3, 0.7, 1] {
-            let wanted = NSSize(width: start.width + (dx * part).rounded(), height: start.height + (dy * part).rounded())
-            window.setFrame(NSRect(origin: start.origin, size: delegate.windowWillResize(window, to: wanted)), display: false)
-            check("while dragged by \(dx), \(dy)")
-        }
-        delegate.windowDidEndLiveResize(Notification(name: NSWindow.didEndLiveResizeNotification))
-    }
+    func drag(_ dx: CGFloat, _ dy: CGFloat) { player.drag(dx, dy) { check("while dragged by \(dx), \(dy)") } }
     player.resize(330)
     let old = window.frame.size
     drag(-31, 0)
-    expect(window.frame.width == old.width - 31, "the side follows the pointer")
+    let narrower = window.frame.size
+    expect(narrower.width == old.width - 31, "the side follows the pointer: \(old), then \(narrower)")
     drag(0, 57)
-    expect(window.frame.height != old.height, "so does the lower edge")
+    expect(abs(window.frame.height - narrower.height - 57) <= 2, "so does the lower edge: \(narrower), then \(window.frame.size)")
     drag(23, 40)
     drag(-500, -900)
     let least = window.contentRect(forFrameRect: window.frame).size
@@ -414,11 +420,42 @@ func testWindowKeepsTheShape() async {
     expect(player.surface.bounds.width > player.surface.bounds.height, "it turns with the device")
     check("in landscape")
     window.setContentSize(NSSize(width: 600, height: 700))
-    await pause(0.6)
+    await wait { window.contentRect(forFrameRect: window.frame).height != 700 }
     check("after macOS gave it another size")
     let content = window.contentRect(forFrameRect: window.frame).size
     expect(content.width <= 600 && content.width > 598, "and it stays in the room it was given: \(content)")
     player.controller.close()
+}
+
+/// With large text on a small Mac, the smallest window was higher than the screen, and the bar was not on it.
+@MainActor
+func testWindowFitsALowScreen() async {
+    for height in [705, 677, 605, 545] as [CGFloat] {
+        let desktop = NSRect(x: 0, y: 70, width: 1024, height: height), player = Player(1, desktop: desktop), window = player.window
+        func check(_ what: String) {
+            player.view.layoutSubtreeIfNeeded()
+            let size = window.frame.size, bar = player.chrome.frame, whole = player.surface.geometry.upright
+            expect(size.width <= desktop.width && size.height <= height, "the window fits on a screen \(height) high \(what): \(size)")
+            expect(size.width >= PlayerLayout.narrowest && bar.minY == 0 && abs(bar.height - PlayerLayout.bar) <= 1, "with all of its bar: \(bar) in \(size)")
+            let picture = FrameRenderer.picture(whole, in: player.surface.bounds.size)
+            expect(player.surface.bounds.insetBy(dx: -0.01, dy: -0.01).contains(picture) && picture.height > 400 || whole.width > whole.height, "and all of the picture: \(picture)")
+        }
+        check("at first")
+        expect(desktop.contains(window.frame), "and lies on it: \(window.frame)")
+        expect(window.contentMinSize.height <= window.contentRect(forFrameRect: desktop).height, "macOS may make it that low: \(window.contentMinSize)")
+        for (dx, dy) in [(200, 0), (0, 300), (-300, -400), (90, 90)] as [(CGFloat, CGFloat)] { player.drag(dx, dy) { check("dragged by \(dx), \(dy)") } }
+        for turn in [1, 0] {
+            player.controller.handle(.rotation(turn))
+            check("turned to \(turn)")
+            expect(desktop.contains(window.frame), "and stays on it: \(window.frame)")
+        }
+        expect(desktop.contains(player.controller.windowWillUseStandardFrame(window, defaultFrame: desktop)), "zoomed too")
+        // Its shape is not the picture's, and that is no reason to change it.
+        let before = window.frame
+        await pause(0.5)
+        expect(window.frame == before, "and it rests: \(before), then \(window.frame)")
+        player.controller.close()
+    }
 }
 
 /// In full screen the picture has the screen, and the bar comes when the pointer is near.

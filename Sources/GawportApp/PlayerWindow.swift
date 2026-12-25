@@ -52,9 +52,11 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     private var drag: (start: NSSize, isWider: Bool, isHigher: Bool)?
     /// Until it goes to full screen, and again once it is all the way back.
     private var isOnDesktop = true
+    /// What a window may cover of the screen, in place of the real one. Tests try small ones.
+    private let desktop: NSRect?
 
-    init(instance: Instance) {
-        self.instance = instance
+    init(instance: Instance, desktop: NSRect? = nil) {
+        (self.instance, self.desktop) = (instance, desktop)
         let panel = PixelSize(instance.width, instance.height)
         view = PlayerView(surface: PlayerSurface(geometry: DisplayGeometry(panel: panel), keymap: Keymap.load(app: nil, avd: instance.avdName)),
                           chrome: PlayerChrome())
@@ -74,6 +76,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         window.delegate = self
         shapeWindow()
         window.center()
+        window.setFrame(place(window.frame.size), display: false)
 
         (surface.cover.rootView.name, surface.cover.rootView.panel) = (instance.name, instance.panel)
         surface.onToggleFullscreen = { [weak self] in self?.toggleFullscreen() }
@@ -258,10 +261,14 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         return PlayerLayout(shape: CGSize(width: picture.width, height: picture.height))
     }
 
-    /// The largest content that a window can have on its screen.
+    /// What a window may cover of its screen.
+    private var screen: NSRect {
+        desktop ?? (window?.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+    }
+
+    /// The largest content that a window can have there.
     private var room: CGSize {
         guard let window else { return .zero }
-        let screen = (window.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
         return window.contentRect(forFrameRect: screen).size
     }
 
@@ -271,14 +278,19 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         let shape = layout.shape, old = surface.bounds.size, room = room
         let longSide = old.width > 0 ? max(old.width, old.height) : room.height * 0.85
         let size = layout.content(for: layout.content(width: shape.width * longSide / max(shape.width, shape.height)), lead: .width, most: room)
-        window.contentMinSize = layout.least
+        limitSize()
         window.setFrame(place(window.frameRect(forContentRect: NSRect(origin: .zero, size: size)).size), display: true)
     }
+
+    /// macOS does not make the window smaller than this, not even for a screen that is lower.
+    private func limitSize() { window?.contentMinSize = layout.content(for: .zero, lead: .room, most: room) }
+
+    func windowDidChangeScreen(_ notification: Notification) { limitSize() }
 
     /// Around the same middle, and on the screen.
     private func place(_ size: NSSize) -> NSRect {
         guard let window else { return .zero }
-        let old = window.frame, screen = (window.screen ?? NSScreen.main)?.visibleFrame ?? old
+        let old = window.frame, screen = screen
         return NSRect(x: max(min(old.midX - size.width / 2, screen.maxX - size.width), screen.minX),
                       y: max(min(old.midY - size.height / 2, screen.maxY - size.height), screen.minY), width: size.width, height: size.height)
     }
