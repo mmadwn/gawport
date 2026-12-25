@@ -126,6 +126,10 @@ moment. What a player shows still has to be seen in the running app.
   Controls that people made are never replaced: a kept file follows ours only while it says `isGawports`, and
   `Keymap.save` alone decides that. Labels are looked up in `id.lproj`. Without the app bundle,
   `GAWPORT_CONTROLS=Resources/controls` says where they are.
+- **`"usesAngle": true` in a game's file draws it with ANGLE,** for a game that the image's own OpenGL breaks; without
+  controls of ours it has `"controls": []`. `OtherGraphics` writes that into the lists of Android's developer options,
+  once per device and before the game is there, because it may come from the Play Store. Never for a whole device:
+  while anything draws with Vulkan the engine saves no state.
 
 State on disk: `~/Library/Application Support/Gawport/` (`instances.json`, keymaps, `apps/` with the
 names and icons of each instance's apps, `pictures/` with its last screen), logs in `~/Library/Logs/Gawport/`.

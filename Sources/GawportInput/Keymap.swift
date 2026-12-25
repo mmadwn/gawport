@@ -149,7 +149,9 @@ public struct Keymap: Codable, Equatable, Sendable {
     /// The controls that Gawport has for a game: `Resources/controls/<package>.json`.
     public static func readyMade(for app: String) -> Keymap? {
         guard let folder = GawportPaths.bundled("controls", or: "GAWPORT_CONTROLS"),
-              var ours = try? read(folder.appendingPathComponent("\(app).json")) else { return nil }
+              var ours = try? read(folder.appendingPathComponent("\(app).json")),
+              // Some files only say how the game is drawn.
+              !ours.controls.isEmpty else { return nil }
         ours.isGawports = true
         for i in ours.controls.indices { ours.controls[i].label = tr(String.LocalizationValue(ours.controls[i].label)) }
         return ours

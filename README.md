@@ -61,6 +61,9 @@ alone. If you already have an SDK, it uses what is there.
   themselves. Controls are kept per game and can be shared as files. From version 0.4.0,
   Honor of Kings and Otherworld Legends come with their controls in place, and what you
   change stays yours. Record macros, or mirror your input to the other devices.
+- **Alternative graphics:** for a game that crashes or draws wrongly, in the menu of its
+  icon, from version 0.4.0. PUBG Mobile needs it to start, and has it from the beginning.
+  Quit such a game before you stop the device, and the device starts quickly again.
 - **Type and copy** like on the Mac: the keyboard types while a text field has
   focus, and the clipboard goes both ways.
 - **Files and apps:** install APK, APKS, APKM and XAPK by dropping them, share a

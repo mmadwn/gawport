@@ -14,6 +14,8 @@ public enum AppPackage {
 
     public static func install(_ file: URL, on instance: Instance) throws {
         let adb = try Actions.adb(for: instance)
+        // For a device that has been running since before this Gawport.
+        OtherGraphics.giveOnce(to: instance)
         guard file.pathExtension.lowercased() != "apk" else { return try check(adb.install(apk: file)) }
 
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("gawport-app-\(UUID().uuidString)")

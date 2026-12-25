@@ -154,6 +154,9 @@ final class Sandbox: @unchecked Sendable {
             for sent; do :; done; eval "$sent" ;;
           *"cmd game"*notes*) echo "Package com.example.notes is not of game type"; exit 255 ;;
           *install*bad.apk*) echo "Failure [INSTALL_PARSE_FAILED_NOT_APK]"; exit 1 ;;
+          *"settings "*global*)
+            settings() { case "$1" in get) cat "$HOME/setting-$3" 2>/dev/null || echo null ;; put) echo "$4" > "$HOME/setting-$3" ;; delete) rm -f "$HOME/setting-$3" ;; esac; }
+            for sent; do :; done; eval "$sent" ;;
           *"emu kill"*) [ -e "$HOME/stuck" ] && exec sleep 60; [ ! -e "$HOME/deaf" ] && kill "$(cat "$HOME/engine-pid")" && rm -f "$HOME/engine-pid" ;;
         esac
         """)

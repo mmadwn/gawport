@@ -522,6 +522,8 @@ public enum Engine {
         runBootMonitor(instance, engine: engine)
         let now = LifecycleStore.shared.snapshot(instance.avdName)
         guard now.phase == .ready, now.engine == engine else { return }
+        // First of all: somebody may open a game as soon as the device shows.
+        OtherGraphics.giveOnce(to: instance)
         let isNew = InstanceStore.shared.get(instance.id)?.isNew == true
         // Before the wallpaper: on a busy Mac people may see the device before both are there.
         if InstanceStore.shared.get(instance.id)?.hasHome == true { GuestHome.keepCurrent(on: instance.id) } else { GuestHome.giveOnce(to: instance.id) }
