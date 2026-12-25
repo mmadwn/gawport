@@ -52,14 +52,15 @@ alone. If you already have an SDK, it uses what is there.
   not on it: back, home and recents, screenshots, recording, rotation, and whether
   your keys type or play. In full screen it comes when the pointer is near.
 - **Play:** landscape games turn the window, games run at up to 120 FPS, and the
-  stream carries every pixel the window shows. Performance profiles, a frame
-  rate per game, a choice of graphics driver, and a mode that slows down the
-  devices behind the one you play.
+  stream carries every pixel the window shows. Performance profiles, a frame rate
+  for each app that tells Android it is a game, a choice of graphics driver, and a
+  mode that slows down the devices behind the one you play.
 - **Game controls:** put buttons, sticks, aimed skills and a camera lock on top of a
   game and bind them to keys, mouse buttons or a gamepad. They show as small key caps
   that leave the game's own buttons visible, and can be hidden. Buttons can tap by
-  themselves. Controls are kept per game and can be shared as files. Record
-  macros, or mirror your input to the other devices.
+  themselves. Controls are kept per game and can be shared as files. From version 0.4.0,
+  Honor of Kings and Otherworld Legends come with their controls in place, and what you
+  change stays yours. Record macros, or mirror your input to the other devices.
 - **Type and copy** like on the Mac: the keyboard types while a text field has
   focus, and the clipboard goes both ways.
 - **Files and apps:** install APK, APKS, APKM and XAPK by dropping them, share a

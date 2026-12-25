@@ -119,9 +119,10 @@ moment. What a player shows still has to be seen in the running app.
 - **Don't hand-edit `Sources/GawportGRPC/Generated/`.** Regenerate from `emulator_controller.proto` with
   protoc plugins that match the pinned grpc-swift / swift-protobuf versions.
 - Public repo: no personal paths, emails, hosts, or credentials.
-
 - **A game's ready-made controls are the file `Resources/controls/<package>.json`,** and adding one is adding a
-  file, once it was played with in the window. `aspect` is the shape it was measured on; without it, positions are plain fractions.
+  file, once it was played with in the window. `aspect` is the shape it was measured on, and
+  `isCentered` says that the game keeps its controls around the middle of a wide screen: compare 20:9, 16:9 and
+  16:10. Without `aspect`, positions are plain fractions.
   Controls that people made are never replaced: a kept file follows ours only while it says `isGawports`, and
   `Keymap.save` alone decides that. Labels are looked up in `id.lproj`. Without the app bundle,
   `GAWPORT_CONTROLS=Resources/controls` says where they are.
