@@ -25,8 +25,9 @@ logs every 2 s; the median of 40 s.
   the other one; `ANDROID_EMU_VK_ICD` is overwritten by the emulator.
 - The minimum is 37.2.12: earlier versions can crash, or stop sending frames,
   when they stream through shared memory on Apple silicon.
-- After a Vulkan game ran, the emulator skips the quick boot save and deletes
+- While a Vulkan app is open, the emulator skips the quick boot save and deletes
   the old one, so the next boot is a cold one with the latest data on disk.
+  Closed before the stop, it costs nothing (37.3.10, 2026-12-26).
 
 ## 120 FPS (2026-12-23)
 

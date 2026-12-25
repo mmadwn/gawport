@@ -49,6 +49,9 @@ func runAsStubEngineIfAsked() {
     } else if env["GAWPORT_STUB_UNSAVED"] == nil {
         signal(SIGTERM) { _ in
             if let slowStop, access(slowStop, F_OK) == 0 { return }
+            // Seen on the real engine: an open Vulkan app, and it still says how long that took.
+            let refusal = "WARNING      | Not saving state: current state does not support snapshotting. Reason: UNSUPPORTED_VK_APP\n"
+            if getenv("GAWPORT_STUB_REFUSES") != nil { _ = refusal.withCString { write(STDOUT_FILENO, $0, strlen($0)) } }
             let line = "INFO         | Saving snapshot 'default_boot' took 5 ms\n"
             _ = line.withCString { write(STDOUT_FILENO, $0, strlen($0)) }
             _exit(0)
