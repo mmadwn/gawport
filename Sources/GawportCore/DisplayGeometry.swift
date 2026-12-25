@@ -10,6 +10,7 @@ public struct PixelSize: Equatable, Sendable, CustomStringConvertible {
     }
 
     public var description: String { "\(width)×\(height)" }
+    public var aspect: Double { Double(width) / Double(height) }
     var turned: PixelSize { PixelSize(height, width) }
 }
 

@@ -35,6 +35,48 @@ private final class Guest {
     }
 }
 
+/// The files in Resources/controls, as they ship.
+@MainActor
+func testShippedControls() {
+    let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Resources/controls")
+    let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+    expect(files.count >= 2, "there are some: \(files.count)")
+    for file in files {
+        let name = file.lastPathComponent
+        guard file.pathExtension == "json", let map = try? Keymap.read(file) else { expect(false, "\(name) is read"); continue }
+        let keys = map.controls.flatMap(\.keys)
+        expect(Set(keys).count == keys.count, "\(name): every key does one thing")
+        // Without a camera, a left click touches what is under the pointer and never plays.
+        expect(!keys.contains("mouse.left") || map.controls.contains { $0.kind == .aim }, "\(name): the left button reaches its control")
+        expect(map.aspect != nil && map.controls.allSatisfy { !$0.keys.isEmpty && !$0.label.isEmpty }, "\(name): it says where it was measured, and every control has a key and a name")
+        for shape in [16.0 / 9, 16.0 / 10, 2.4] {
+            let spots = map.fitted(to: shape).controls
+            expect(spots.allSatisfy { $0.x > 0 && $0.x < 1 }, "\(name): every control is on a picture of \(shape)")
+        }
+    }
+}
+
+/// Games keep a button at its distance from the corner, so on another shape it is another fraction.
+@MainActor
+func testControlsFitTheShape() {
+    var map = Keymap(controls: [.init(.button, keys: ["a"], x: 0.1, y: 0.8), .init(.button, keys: ["b"], x: 0.9, y: 0.8)])
+    let wide = DisplayGeometry(panel: PixelSize(2000, 1000)), narrow = DisplayGeometry(panel: PixelSize(1600, 1000))
+    func touch(_ geometry: DisplayGeometry, _ key: String) -> Int {
+        let guest = Guest(geometry)
+        guest.input.keymap = map
+        _ = guest.input.trigger(key, down: true)
+        return guest.touches.last?.x ?? -1
+    }
+    expect(touch(narrow, "a") == 160 && touch(narrow, "b") == 1440, "without a shape they are fractions, as in every older file")
+    map.aspect = 2
+    expect(touch(wide, "b") == 1800 && touch(narrow, "a") == 200 && touch(narrow, "b") == 1400, "with one they keep their distance: \(touch(narrow, "b"))")
+    let turned = Guest(DisplayGeometry(panel: PixelSize(1000, 1600)))
+    turned.input.keymap = map
+    expect(turned.input.keymap.controls == map.controls, "the upright picture before the game turns it changes nothing")
+    turned.input.geometry = DisplayGeometry(panel: PixelSize(1000, 1600), rotation: 1)
+    expect(turned.input.keymap.controls[1].x == 0.875, "and then they fit: \(turned.input.keymap.controls[1].x)")
+}
+
 /// Finding M6: letting go of the mouse outside the picture left the finger down.
 @MainActor
 func testPointer() {

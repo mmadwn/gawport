@@ -1,0 +1,14 @@
+{
+  "aspect": 2.2222,
+  "controls": [
+    {"kind": "stick", "label": "Move", "keys": ["w", "a", "s", "d"], "x": 0.193, "y": 0.789, "radius": 0.15},
+    {"kind": "button", "label": "Attack", "keys": ["space"], "x": 0.829, "y": 0.853, "radius": 0.08},
+    {"kind": "skill", "label": "Skill 1", "keys": ["q"], "x": 0.692, "y": 0.873, "radius": 0.15},
+    {"kind": "skill", "label": "Skill 2", "keys": ["e"], "x": 0.741, "y": 0.69, "radius": 0.15},
+    {"kind": "skill", "label": "Skill 3", "keys": ["r"], "x": 0.826, "y": 0.583, "radius": 0.15},
+    {"kind": "button", "label": "Learn Skill 1", "keys": ["1"], "x": 0.65, "y": 0.77, "radius": 0.045},
+    {"kind": "button", "label": "Learn Skill 2", "keys": ["2"], "x": 0.699, "y": 0.59, "radius": 0.045},
+    {"kind": "button", "label": "Learn Skill 3", "keys": ["3"], "x": 0.783, "y": 0.482, "radius": 0.045},
+    {"kind": "button", "label": "Shop", "keys": ["b"], "x": 0.134, "y": 0.395, "radius": 0.045}
+  ]
+}

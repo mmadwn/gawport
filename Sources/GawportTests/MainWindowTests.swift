@@ -57,6 +57,8 @@ func testAppActions() {
     let game = app("Game", "com.ex.game", isGame: true), notes = app("Notes", "com.ex.notes"), clock = app("Clock", "com.android.clock", isSystem: true)
     expect(AppGrid.actions(for: game, isReady: true) == [.open, .close, .frameRate, .copyPackage, .uninstall], "a game has them all")
     expect(!AppGrid.actions(for: notes, isReady: true).contains(.frameRate), "Android sets the frame rate of games only")
+    expect(AppGrid.actions(for: notes, isReady: true) == [.open, .close, .noFrameRate, .copyPackage, .uninstall], "and the menu says so")
+    expect(!AppGrid.actions(for: clock, isReady: true).contains(.noFrameRate), "but not on each of Android's own apps")
     let unknown = app("Unknown", "com.ex.unknown", isGame: nil)
     expect(AppGrid.actions(for: unknown, isReady: true).contains(.frameRate), "but it is offered for all while nobody knows which are games")
     expect(!AppGrid.actions(for: clock, isReady: true).contains(.uninstall), "what came with Android cannot be uninstalled")
@@ -495,7 +497,7 @@ func testFilesDroppedOnTheDevicesWindow() async {
     var touches = 0, told: [String] = []
     model.tell = { problem, _ in told.append("\(problem.title): \(problem.message)") }
     /// What is said above the bar.
-    var note: String? { view.subviews.compactMap { ($0 as? NSBox)?.contentView?.subviews.first as? NSTextField ?? $0.subviews.compactMap { $0 as? NSTextField }.first }.first?.stringValue }
+    var note: String? { view.subviews.compactMap { ($0 as? NSBox)?.subviews.flatMap { [$0] + $0.subviews }.lazy.compactMap { ($0 as? NSStackView)?.views.first as? NSTextField }.first }.first?.stringValue }
     view.surface.input.onTouch = { _, _, _, _ in touches += 1 }
     var isLit: Bool { view.subviews.contains { $0 is PassiveHost<DropHint> && !$0.isHidden && $0.frame == view.surface.frame } }
     _ = await desk.wait { model.port(of: device) == .filling(0.6) }

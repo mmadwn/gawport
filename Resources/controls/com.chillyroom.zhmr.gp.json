@@ -1,0 +1,10 @@
+{
+  "aspect": 2.2222,
+  "controls": [
+    {"kind": "stick", "label": "Move", "keys": ["w", "a", "s", "d"], "x": 0.124, "y": 0.721, "radius": 0.13},
+    {"kind": "button", "label": "Attack", "keys": ["space"], "x": 0.919, "y": 0.82, "radius": 0.08},
+    {"kind": "button", "label": "Dodge", "keys": ["shift"], "x": 0.811, "y": 0.855, "radius": 0.06},
+    {"kind": "button", "label": "Skill 1", "keys": ["q"], "x": 0.828, "y": 0.65, "radius": 0.08},
+    {"kind": "button", "label": "Skill 2", "keys": ["e"], "x": 0.937, "y": 0.567, "radius": 0.08}
+  ]
+}

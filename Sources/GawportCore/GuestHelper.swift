@@ -5,15 +5,7 @@ import Foundation
 /// away, so every use needs an answer to its failure.
 enum GuestHelper {
     /// `GAWPORT_GUEST_HELPER` names the one to use without a bundle.
-    static var program: URL? { bundled("guest-helper.dex", or: "GAWPORT_GUEST_HELPER") }
-
-    /// Something of ours for the guest. In the app bundle it is next to the folder of the programs.
-    static func bundled(_ name: String, or variable: String) -> URL? {
-        let file = ProcessInfo.processInfo.environment[variable].map { URL(fileURLWithPath: $0) }
-            ?? Bundle.main.executableURL?.resolvingSymlinksInPath().deletingLastPathComponent()
-                .deletingLastPathComponent().appendingPathComponent("Resources/\(name)")
-        return file.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
-    }
+    static var program: URL? { GawportPaths.bundled("guest-helper.dex", or: "GAWPORT_GUEST_HELPER") }
 
     /// Returns what the job prints, byte for byte.
     static func call(_ job: String, input: URL? = nil, on adb: Adb) throws -> Data {

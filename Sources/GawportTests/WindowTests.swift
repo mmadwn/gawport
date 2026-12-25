@@ -553,6 +553,101 @@ func testKeysPlayOrType() {
     controller.close()
 }
 
+/// A folder of ready-made controls in place of the ones that ship, with one game that has some.
+private func ship(_ x: Double, for game: String) {
+    let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("controls")
+    var map = Keymap(controls: [.init(.button, label: "Attack", keys: ["k"], x: x, y: 0.5)])
+    map.aspect = 2
+    do { try map.write(to: folder.appendingPathComponent("\(game).json")) } catch { expect(false, "\(error)") }
+    setenv("GAWPORT_CONTROLS", folder.path, 1)
+}
+
+@MainActor
+private func texts(in view: NSView) -> [String] {
+    ((view as? NSTextField).map { [$0.stringValue] } ?? []) + ((view as? NSButton).map { [$0.title] } ?? []) + view.subviews.flatMap(texts)
+}
+
+@MainActor
+func testReadyControls() {
+    defer { unsetenv("GAWPORT_CONTROLS") }
+    let game = "com.ex.ready", notice = "Controls for this game are ready"
+    ship(0.8, for: game)
+    func open(_ package: String) -> Player {
+        let player = Player(1)
+        player.controller.handle(.rotation(1))
+        player.controller.handle(.app(package))
+        return player
+    }
+    var player = open("com.ex.other")
+    expect(!player.surface.keysPlay && !texts(in: player.view).contains(notice), "a game without ready-made controls stays as it was")
+    expect(!player.controller.fileMenu().items.contains { $0.title.hasPrefix("Reset") }, "and has nothing to reset to")
+    player.controller.close()
+
+    player = open(game)
+    expect(player.surface.keysPlay && !player.surface.caps.isHidden && player.surface.input.keymap.controls.map(\.keys) == [["k"]], "they play at once")
+    expect(texts(in: player.view).contains(notice), "and it is said")
+    func button(in view: NSView) -> NSButton? { (view as? NSButton).flatMap { $0.title == "See Keys" ? $0 : nil } ?? view.subviews.lazy.compactMap(button).first }
+    button(in: player.view)?.performClick(nil)
+    expect(player.surface.isEditingControls && !texts(in: player.view).contains(notice), "the button shows the keys")
+    player.controller.toggleControlsEditor()
+    player.click(play: false)
+    player.controller.close()
+
+    ship(0.7, for: game)
+    player = open(game)
+    expect(!texts(in: player.view).contains(notice), "it is said once")
+    let fitted = 1 - 0.3 * 2 / player.surface.geometry.upright.aspect
+    expect(player.surface.input.keymap.controls[0].x == fitted, "better ones of a later Gawport arrive: \(player.surface.input.keymap.controls[0].x)")
+    expect(!player.showsPlay, "and keys go where they went before")
+
+    // One changed key makes them the person's own.
+    player.controller.toggleControlsEditor()
+    player.surface.draft?.keymap.controls[0].keys = ["l"]
+    player.controller.toggleControlsEditor()
+    ship(0.6, for: game)
+    player.controller.close()
+    player = open(game)
+    expect(player.surface.input.keymap.controls[0].keys == ["l"] && player.surface.input.keymap.controls[0].x == fitted, "changed ones stay as they are")
+
+    func choose(_ title: String) {
+        player.controller.toggleControlsEditor()
+        guard let item = player.controller.fileMenu().items.first(where: { $0.title == title }), let action = item.action else { return expect(false, "the menu has \(title)") }
+        NSApp.sendAction(action, to: item.target, from: item)
+        player.controller.toggleControlsEditor()
+    }
+    choose("Remove All Controls")
+    player.controller.close()
+    player = open(game)
+    expect(player.surface.input.keymap.controls.isEmpty && !texts(in: player.view).contains(notice), "an emptied map stays empty")
+    choose("Reset to Gawport's Controls")
+    expect(player.surface.input.keymap.controls.map(\.keys) == [["k"]] && player.showsPlay, "a reset brings Gawport's back")
+    ship(0.9, for: game)
+    player.controller.close()
+    player = open(game)
+    expect(player.surface.input.keymap.controls[0].x > 0.88, "and later ones reach it again: \(player.surface.input.keymap.controls[0].x)")
+    player.controller.close()
+
+    // What cannot be read, perhaps from a newer Gawport, is not replaced.
+    let file = GawportPaths.keymaps.appendingPathComponent("apps/com.ex.broken.json")
+    ship(0.5, for: "com.ex.broken")
+    try? Data(#"{"controls":[{"kind":"teleport"}]}"#.utf8).write(to: file)
+    player = open("com.ex.broken")
+    expect(player.surface.input.keymap.controls.isEmpty && (try? String(contentsOf: file, encoding: .utf8))?.contains("teleport") == true, "a file that cannot be read is left alone")
+    player.controller.close()
+}
+
+/// Controls from before they were kept per app are somebody's too.
+@MainActor
+func testOlderControlsComeFirst() {
+    defer { unsetenv("GAWPORT_CONTROLS") }
+    ship(0.8, for: "com.ex.older")
+    let player = Player(1), file = GawportPaths.keymapFile("gawport_1")
+    try? Keymap(controls: [.init(.button, keys: ["o"], x: 0.2, y: 0.2)]).write(to: file)
+    player.controller.handle(.app("com.ex.older"))
+    expect(player.surface.input.keymap.controls.map(\.keys) == [["o"]] && !Keymap.isKept(for: "com.ex.older"), "they stay")
+    player.controller.close()
+}
+
 /// A strip as high as the title bar stayed bright, and every control lay that much lower than it was drawn.
 @MainActor
 func testEditorCoversThePicture() {

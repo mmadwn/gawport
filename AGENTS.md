@@ -120,6 +120,12 @@ moment. What a player shows still has to be seen in the running app.
   protoc plugins that match the pinned grpc-swift / swift-protobuf versions.
 - Public repo: no personal paths, emails, hosts, or credentials.
 
+- **A game's ready-made controls are the file `Resources/controls/<package>.json`,** and adding one is adding a
+  file, once it was played with in the window. `aspect` is the shape it was measured on; without it, positions are plain fractions.
+  Controls that people made are never replaced: a kept file follows ours only while it says `isGawports`, and
+  `Keymap.save` alone decides that. Labels are looked up in `id.lproj`. Without the app bundle,
+  `GAWPORT_CONTROLS=Resources/controls` says where they are.
+
 State on disk: `~/Library/Application Support/Gawport/` (`instances.json`, keymaps, `apps/` with the
 names and icons of each instance's apps, `pictures/` with its last screen), logs in `~/Library/Logs/Gawport/`.
 

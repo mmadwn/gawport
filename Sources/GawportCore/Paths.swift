@@ -31,6 +31,15 @@ public enum GawportPaths {
     public static var keymaps: URL { support.appendingPathComponent("keymaps") }
     public static var avdRoot: URL { FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".android/avd") }
 
+    /// Something of ours that ships with Gawport. In the app bundle it is next to the folder of the programs.
+    /// `variable` names the one to use without a bundle.
+    public static func bundled(_ name: String, or variable: String) -> URL? {
+        let file = ProcessInfo.processInfo.environment[variable].map { URL(fileURLWithPath: $0) }
+            ?? Bundle.main.executableURL?.resolvingSymlinksInPath().deletingLastPathComponent()
+                .deletingLastPathComponent().appendingPathComponent("Resources/\(name)")
+        return file.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
+    }
+
     /// The engine resolves its own files from $HOME.
     static var engineHome: URL {
         ProcessInfo.processInfo.environment["HOME"].map { URL(fileURLWithPath: $0) }

@@ -224,8 +224,20 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         app = package
         surface.input.keymap = Keymap.load(app: package, avd: instance.avdName)
         showKeys()
+        tellOfReadyControls(for: package)
         let instance = instance
         guestQueue.async { Engine.matchFrameRate(instance, of: package) }
+    }
+
+    /// Once per game: what is kept then says that they are Gawport's, and that this was said.
+    private func tellOfReadyControls(for package: String) {
+        guard surface.input.keymap.isGawports, !Keymap.isKept(for: package) else { return }
+        try? surface.input.keymap.save(app: package, avd: instance.avdName)
+        let name = GuestApps.lastSeen(instance).first { $0.package == package }?.name
+        view.say(name.map { tr("Controls for \($0) are ready") } ?? tr("Controls for this game are ready"), button: tr("See Keys")) { [weak self] in
+            guard let self, !surface.isEditingControls else { return }
+            toggleControlsEditor()
+        }
     }
 
     /// Reads the display itself, for the state at connect and as a safety net
@@ -463,11 +475,14 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         return menu
     }
 
-    private func fileMenu() -> NSMenu {
+    func fileMenu() -> NSMenu {
         let menu = NSMenu()
         menu.add(tr("Import…")) { [weak self] in self?.surface.draft?.importFile() }
         menu.add(tr("Export…")) { [weak self] in self?.surface.draft?.exportFile() }
         menu.addItem(.separator())
+        if let ours = app.flatMap(Keymap.readyMade) {
+            menu.add(tr("Reset to Gawport's Controls")) { [weak self] in self?.surface.draft?.replaceControls(with: ours) }
+        }
         menu.add(tr("Remove All Controls")) { [weak self] in self?.surface.draft?.removeAll() }
         return menu
     }

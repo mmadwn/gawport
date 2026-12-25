@@ -25,6 +25,7 @@ final class PlayerSurface: NSView {
             renderer.geometry = geometry
             input.releaseAll()
             input.geometry = geometry
+            showCaps()
             placeOverlays()
         }
     }
@@ -252,7 +253,7 @@ final class PlayerSurface: NSView {
 
     func editControls() {
         input.releaseAll()
-        let draft = KeymapDraft(input.keymap), view = EditorView(rootView: KeymapEditor(draft: draft))
+        let draft = KeymapDraft(input.keymap, on: geometry.upright), view = EditorView(rootView: KeymapEditor(draft: draft))
         // In a turn of its own. SwiftUI tells of a click or a new place while it is still at work, and settings
         // that open then have sliders without a knob.
         draft.onSettings = { [weak self] in DispatchQueue.main.async { self?.showSettings() } }

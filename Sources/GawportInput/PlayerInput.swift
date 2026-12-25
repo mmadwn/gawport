@@ -31,8 +31,14 @@ public final class PlayerInput {
         return { timer.invalidate() }
     }
 
-    public var geometry: DisplayGeometry
-    public var keymap: Keymap { didSet { if keymap != oldValue { releaseAll() } } }
+    public var geometry: DisplayGeometry { didSet { keymap = keymap.fitted(to: geometry.upright.aspect) } }
+    /// Always fits the picture.
+    public var keymap: Keymap {
+        didSet {
+            keymap = keymap.fitted(to: geometry.upright.aspect)
+            if keymap != oldValue { releaseAll() }
+        }
+    }
     /// A text field has focus, so keys type even where the keymap uses them.
     public var isTyping = false { didSet { if isTyping != oldValue { releaseAll() } } }
     public private(set) var isAiming = false { didSet { if isAiming != oldValue { onAimChange?(isAiming) } } }
@@ -57,7 +63,7 @@ public final class PlayerInput {
 
     public init(geometry: DisplayGeometry, keymap: Keymap = Keymap()) {
         self.geometry = geometry
-        self.keymap = keymap
+        self.keymap = keymap.fitted(to: geometry.upright.aspect)
     }
 
     // MARK: Output
