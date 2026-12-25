@@ -55,9 +55,9 @@ func testAppFilter() {
 @MainActor
 func testAppActions() {
     let game = app("Game", "com.ex.game", isGame: true), notes = app("Notes", "com.ex.notes"), clock = app("Clock", "com.android.clock", isSystem: true)
-    expect(AppGrid.actions(for: game, isReady: true) == [.open, .close, .frameRate, .copyPackage, .uninstall], "a game has them all")
+    expect(AppGrid.actions(for: game, isReady: true) == [.open, .close, .frameRate, .graphics, .copyPackage, .uninstall], "a game has them all")
     expect(!AppGrid.actions(for: notes, isReady: true).contains(.frameRate), "Android sets the frame rate of games only")
-    expect(AppGrid.actions(for: notes, isReady: true) == [.open, .close, .noFrameRate, .copyPackage, .uninstall], "and the menu says so")
+    expect(AppGrid.actions(for: notes, isReady: true) == [.open, .close, .noFrameRate, .graphics, .copyPackage, .uninstall], "and the menu says so")
     expect(!AppGrid.actions(for: clock, isReady: true).contains(.noFrameRate), "but not on each of Android's own apps")
     let unknown = app("Unknown", "com.ex.unknown", isGame: nil)
     expect(AppGrid.actions(for: unknown, isReady: true).contains(.frameRate), "but it is offered for all while nobody knows which are games")

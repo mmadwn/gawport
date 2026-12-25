@@ -142,13 +142,14 @@ struct AppGrid: View {
         .id(app.id)
     }
 
-    enum Action { case open, close, frameRate, noFrameRate, copyPackage, switchOff, uninstall }
+    enum Action { case open, close, frameRate, noFrameRate, graphics, copyPackage, switchOff, uninstall }
 
     /// What can be done with an app. Android refuses a frame rate for anything that is not a game.
     /// It is offered when nobody knows, which is without the helper or with one that does not say.
     static func actions(for app: GuestApp, isReady: Bool) -> [Action] {
         guard isReady, app.isOff != true else { return [.open, .copyPackage] }
-        return [.open, .close] + (app.isGame != false ? [.frameRate] : app.isSystem ? [] : [.noFrameRate]) + [.copyPackage]
+        return [.open, .close] + (app.isGame != false ? [.frameRate] : app.isSystem ? [] : [.noFrameRate])
+            + (app.isSystem ? [] : [.graphics]) + [.copyPackage]
             + (!app.isSystem ? [.uninstall] : GuestHome.unneeded.contains(app.package) ? [.switchOff] : [])
     }
 
@@ -164,6 +165,10 @@ struct AppGrid: View {
                     ForEach(Engine.frameRates(at: (try? InstancePreferences.load(instance).refreshRate) ?? 60), id: \.self) { Text(verbatim: "\($0) FPS").tag(Int?.some($0)) }
                 }
             case .noFrameRate: Text("No frame rate to choose: this app does not call itself a game")
+            case .graphics:
+                Toggle("Alternative Graphics", isOn: Binding { model.usesOtherGraphics(app, on: instance) } set: { model.setOtherGraphics($0, for: app, on: instance) })
+                    .help("For a game that crashes or draws wrongly")
+                if model.usesOtherGraphics(app, on: instance) { Text("Quit it before you stop the device, and the device starts quickly again") }
             case .copyPackage:
                 Divider()
                 Button("Copy Package Name") {

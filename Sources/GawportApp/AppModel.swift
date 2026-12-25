@@ -123,6 +123,8 @@ final class AppModel: ObservableObject {
     private enum Wish { case home, app(GuestApp) }
     private var wishes: [String: Wish] = [:]
     /// Instances whose apps were read since they came up, and those being read.
+    /// The apps on each device that Android draws the other way.
+    private var otherGraphics: [String: Set<String>] = [:]
     private var listed = Set<String>(), listing = Set<String>()
     /// Instances that were told to give way.
     private var slowed = Set<String>()
@@ -340,7 +342,9 @@ final class AppModel: ObservableObject {
         guard listing.insert(instance.id).inserted else { return }
         Task {
             let found = try? await offMain { try GuestApps.list(instance) }
+            let drawn = try? await offMain { try OtherGraphics.apps(on: instance) }
             listing.remove(instance.id)
+            if let drawn { otherGraphics[instance.id] = drawn }
             guard let found else { return }
             objectWillChange.send()
             listed.insert(instance.id)
@@ -619,6 +623,16 @@ final class AppModel: ObservableObject {
     func setFrameRate(_ rate: Int?, of package: String, on instance: Instance) {
         objectWillChange.send()
         run("Could not set the frame rate") { try Actions.setFrameRate(rate, of: package, on: instance) }
+    }
+
+    func usesOtherGraphics(_ app: GuestApp, on instance: Instance) -> Bool { otherGraphics[instance.id]?.contains(app.package) == true }
+
+    /// Android looks at it when the app starts, so one that is open keeps what it has.
+    func setOtherGraphics(_ isOn: Bool, for app: GuestApp, on instance: Instance) {
+        perform("Changing the graphics of \(app.name)", on: instance, failure: "Could not change the graphics of \(app.name)") {
+            try OtherGraphics.set(isOn, for: app.package, on: instance)
+            return tr("Open \(app.name) again to see the change")
+        }
     }
 
     func closeApp(_ app: GuestApp, on instance: Instance) {

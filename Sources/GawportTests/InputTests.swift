@@ -44,6 +44,8 @@ func testShippedControls() {
     for file in files {
         let name = file.lastPathComponent
         guard file.pathExtension == "json", let map = try? Keymap.read(file) else { expect(false, "\(name) is read"); continue }
+        // This one only says how its game is drawn.
+        if map.controls.isEmpty { expect((try? String(contentsOf: file, encoding: .utf8))?.contains("usesAngle") == true, "\(name): it says something"); continue }
         let keys = map.controls.flatMap(\.keys)
         expect(Set(keys).count == keys.count, "\(name): every key does one thing")
         // Without a camera, a left click touches what is under the pointer and never plays.

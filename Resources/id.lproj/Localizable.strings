@@ -578,3 +578,9 @@
 "%@ arrived damaged. Try again." = "%@ rusak saat diunduh. Coba lagi.";
 "%@ could not be unpacked: %@" = "%@ tidak bisa diekstrak: %@";
 "Stop all devices first, then update." = "Matikan semua gawai dulu, lalu perbarui.";
+"Alternative Graphics" = "Grafis Alternatif";
+"For a game that crashes or draws wrongly" = "Untuk game yang tertutup sendiri atau gambarnya rusak";
+"Quit it before you stop the device, and the device starts quickly again" = "Tutup dulu aplikasinya sebelum mematikan gawai, supaya gawai tetap cepat menyala";
+"Changing the graphics of %@" = "Mengubah grafis %@";
+"Could not change the graphics of %@" = "Grafis %@ tidak bisa diubah";
+"Open %@ again to see the change" = "Buka ulang %@ untuk melihat hasilnya";

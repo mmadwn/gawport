@@ -402,3 +402,40 @@ func testWallpaperPicture() {
         expect(contrast(0.5 - length * 0.6, 0.24) > 7 && contrast(0.5 + length * 0.6, 0.24) > 7, "and whole")
     }
 }
+
+/// PUBG Mobile ends at its start with the image's own OpenGL, so it has to find the other one there.
+func testAGameGetsTheGraphicsThatItNeeds() {
+    let box = Sandbox(), packages = "setting-angle_gl_driver_selection_pkgs", values = "setting-angle_gl_driver_selection_values"
+    func list(_ file: String) -> String { box.read(file).trimmingCharacters(in: .whitespacesAndNewlines) }
+    box.addInstance(1, name: "One")
+    box.file("controls/com.ex.needs.json", #"{"usesAngle": true, "controls": []}"#)
+    box.file("controls/com.ex.chosen.json", #"{"usesAngle": true, "controls": []}"#)
+    box.file("controls/com.ex.plain.json", #"{"aspect": 2, "controls": []}"#)
+    box.env = ["GAWPORT_CONTROLS": box.home.appendingPathComponent("controls").path]
+    box.file(packages, "com.ex.chosen,com.ex.mine")
+    box.file(values, "native,angle")
+    func start() {
+        try? FileManager.default.removeItem(at: box.home.appendingPathComponent("engine-args"))
+        box.ctl("boot", "One")
+        wait { box.ctl("status", "One").out.contains("phase:   ready") }
+        wait(5) { list(packages).contains("needs") }
+        box.ctl("stop", "One")
+    }
+    start()
+    expect(list(packages) == "com.ex.chosen,com.ex.mine,com.ex.needs" && list(values) == "native,angle,angle",
+           "it is there before the game is, and what somebody chose stays: \(list(packages)) \(list(values))")
+    box.ctl("boot", "One", "--wait")
+    box.ctl("graphics", "One", "com.ex.needs", "off")
+    box.ctl("stop", "One")
+    box.ctl("boot", "One", "--wait")
+    usleep(1_500_000)
+    expect(list(packages) == "com.ex.chosen,com.ex.mine" && list(values) == "native,angle", "switched off, it is not given again: \(list(packages))")
+    box.ctl("graphics", "One", "com.ex.chosen", "on")
+    expect(list(packages) == "com.ex.mine,com.ex.chosen" && list(values) == "angle,angle", "an app is in the lists once")
+    box.ctl("graphics", "One", "com.ex.chosen", "off")
+    box.ctl("graphics", "One", "com.ex.mine", "off")
+    expect(!box.exists(packages) && !box.exists(values), "nothing is left behind")
+    expect(!box.ctl("graphics", "One", "a'; reboot", "on").ok, "only a package is one")
+    box.ctl("stop", "One")
+    expect(OtherGraphics.pair(["a", "b"], ["angle"]).isEmpty, "Android ignores lists of unequal length")
+}

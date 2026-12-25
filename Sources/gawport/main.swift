@@ -37,6 +37,8 @@ gawport: Android devices on this Mac, from the command line
   gawport launch <name> <package>
   gawport uninstall <name> <package>
   gawport fps <name> <package> <rate>|auto   only for apps that call themselves games
+  gawport graphics <name> <package> on|off
+      draw an app with ANGLE, for a game that crashes or draws wrongly; from the next time it is opened
   gawport home <name>             set Gawport's home screen and switch off the apps that few people need
   gawport app <name> <package> on|off   switch one of Android's own apps on or off
   gawport wallpaper <name>        set Gawport's wallpaper
@@ -281,6 +283,12 @@ func run(_ command: String, _ args: inout Arguments) async throws {
         try GuestHome.use(on: instance)
         print("\(instance.name) has Gawport's home screen")
         print(whatGoesOff)
+
+    case "graphics":
+        let instance = try args.instance(), package = try args.word("package"), isOn = try args.isOn()
+        try args.finish()
+        try OtherGraphics.set(isOn, for: package, on: instance)
+        print("\(package): \(isOn ? "on" : "off")")
 
     case "app":
         let instance = try args.instance(), package = try args.word("package"), isOn = try args.isOn()
