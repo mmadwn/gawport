@@ -57,6 +57,7 @@ gawport: Android devices on this Mac, from the command line
   gawport macros
   gawport play <name> <macro> [--times N | --loop] [--speed X]
   gawport engine [<path>|auto]    show or choose the Android Emulator that devices run on
+  gawport version                 the version of Gawport
 """
 
 /// The command line after the command: positional words, `--flag`s and
@@ -209,6 +210,10 @@ func run(_ command: String, _ args: inout Arguments) async throws {
         try args.finish()
         let i = try Engine.create(name: name, hardware: hardware, driver: driver, systemImage: image, storageGB: storage)
         print("created \(i.id) \(i.name) (\(i.avdName)), port \(i.port)")
+
+    case "version":
+        try args.finish()
+        print(AppVersion.installed?.description ?? "a local build, without a version")
 
     case "presets":
         try args.finish()

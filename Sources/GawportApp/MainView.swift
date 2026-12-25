@@ -3,6 +3,7 @@ import SwiftUI
 
 struct MainView: View {
     @EnvironmentObject private var model: AppModel
+    @State private var columns = NavigationSplitViewVisibility.automatic
 
     var body: some View {
         Group {
@@ -38,10 +39,11 @@ struct MainView: View {
         .alert(model.problem?.title ?? "", isPresented: hasProblem, presenting: model.problem) { _ in
             Button("OK") {}
         } message: { Text($0.message) }
+        .background(UpdateAnswer(updates: model.updates))
     }
 
     private var devices: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             Sidebar().navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 340)
         } detail: {
             Group {
@@ -55,6 +57,8 @@ struct MainView: View {
             .background(.stage)
             .toolbarBackground(.hidden, for: .windowToolbar)
         }
+        // The notice is at the foot of the sidebar.
+        .onReceive(model.updates.$isOpen) { if $0 { columns = .all } }
     }
 
     private var isConfirming: Binding<Bool> {
@@ -143,6 +147,7 @@ private struct Sidebar: View {
             devices
             // Below the list and not on it, where rows would show around it.
             footer
+            UpdateRow(updates: model.updates)
         }
         .toolbar {
             Button { model.sheet = .create } label: { Label("New Device", systemImage: "plus") }

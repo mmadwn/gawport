@@ -492,6 +492,25 @@
 "“%@” is gone. Put it back, or switch the shared folder off and on." = "“%@” hilang. Kembalikan, atau matikan lalu nyalakan lagi folder bersama.";
 "Could not read the shared folder on the device: %@" = "Folder bersama di gawai tidak bisa dibaca: %@";
 
+/* A newer Gawport */
+"Check for Updates…" = "Periksa Pembaruan…";
+"Updates" = "Pembaruan";
+"Check for new versions" = "Periksa versi baru";
+"Once a day, Gawport asks GitHub for the newest version. It sends nothing about you." = "Sekali sehari, Gawport menanyakan versi terbaru ke GitHub. Tidak ada data tentang Anda yang dikirim.";
+"Gawport %@ is available" = "Gawport %@ tersedia";
+"You have version %@." = "Anda memakai versi %@.";
+"What is new" = "Yang baru";
+"What is fixed" = "Yang diperbaiki";
+"All Changes" = "Semua Perubahan";
+"Skip This Version" = "Lewati Versi Ini";
+"When the download is done, quit Gawport, open the disk image and drag the new Gawport into Applications. When you open it, macOS may ask you once more to allow it." = "Setelah unduhan selesai, keluar dari Gawport, buka disk image-nya, lalu seret Gawport yang baru ke Applications. Saat dibuka, macOS mungkin meminta izin sekali lagi.";
+"You have the newest version" = "Anda sudah memakai versi terbaru";
+"Could not check for updates" = "Tidak bisa memeriksa pembaruan";
+"Open Release Page" = "Buka Halaman Rilis";
+"GitHub did not answer. Check your internet connection, then try again." = "GitHub tidak menjawab. Periksa sambungan internet Anda, lalu coba lagi.";
+"GitHub takes no more questions from your network for now. Try again in an hour, or look at the release page." = "GitHub sedang membatasi permintaan dari jaringan Anda. Coba satu jam lagi, atau lihat halaman rilis.";
+"Gawport could not read GitHub's answer. The release page shows the newest version." = "Gawport tidak bisa membaca jawaban GitHub. Versi terbaru ada di halaman rilis.";
+
 /* Setup */
 "Android on this Mac" = "Android di Mac ini";
 "Gawport runs Android phones and tablets in windows, each with its own apps, games and accounts." = "Gawport menjalankan ponsel dan tablet Android di dalam jendela. Masing-masing punya aplikasi, game, dan akun sendiri.";

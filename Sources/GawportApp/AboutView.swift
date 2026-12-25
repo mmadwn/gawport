@@ -7,18 +7,16 @@ import SwiftUI
 struct AboutView: View {
     @State private var showsLicenses = false
 
-    private var version: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?" }
-
     var body: some View {
         VStack(spacing: 0) {
             Image(nsImage: Bundle.main.image(forResource: "Gawport") ?? NSApp.applicationIconImage)
                 .resizable().frame(width: 128, height: 128).accessibilityHidden(true)
             Text(verbatim: "Gawport").font(.deviceName).accessibilityAddTraits(.isHeader).padding(.top, 8)
-            Text("Version \(version)").foregroundStyle(.quiet).monospacedDigit().textSelection(.enabled).padding(.top, 4)
+            Text("Version \(AppVersion.installed?.description ?? "?")").foregroundStyle(.quiet).monospacedDigit().textSelection(.enabled).padding(.top, 4)
             Text("Android devices in windows of their own. The name joins “gawai”, Indonesian for a device, and “port”.").padding(.top, 20)
             HStack(spacing: 16) {
                 link(tr("Website"), "https://mmadwn.github.io/gawport/")
-                link(tr("Source Code"), "https://github.com/mmadwn/gawport")
+                link(tr("Source Code"), Release.repository)
                 Button("Licenses") { showsLicenses = true }.textLink()
             }
             .padding(.top, 12)

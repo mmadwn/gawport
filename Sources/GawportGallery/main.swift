@@ -8,7 +8,7 @@ import AppKit
 // throwaway bundle, which is where texts are looked up, in a throwaway home. GALLERY_STRONG=1 shows
 // the brand's colours as they are with Increase Contrast.
 
-let scenes = brandScenes + firstRunScenes + mainWindowScenes + formScenes + toolScenes + playerScenes
+let scenes = brandScenes + firstRunScenes + mainWindowScenes + formScenes + toolScenes + updateScenes + playerScenes
 let looks = ["light", "dark"], languages = ["en", "id"]
 let environment = ProcessInfo.processInfo.environment
 

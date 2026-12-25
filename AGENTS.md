@@ -81,6 +81,11 @@ moment. What a player shows still has to be seen in the running app.
   "36.1" is "Android 16", and the window that shows it is "the device's window". That holds for the app,
   the CLI's texts, the README and the site. The commands of the CLI and the code keep their names. The
   engine is "Android Emulator"; ports, packages and file names stay in details and in the CLI.
+- **Gawport itself makes one request, `Updates.request`,** and it says nothing about the person or the Mac.
+  README, site and `OPENING.txt` promise that, so a second one needs them changed first. What comes back is
+  foreign: text only, and every address is made from the parsed version. Gawport never downloads or replaces
+  itself. A release therefore needs the tag `v1.2.3`, the file `Gawport.dmg`, and notes that begin with a
+  paragraph and have their points under “What is new” and “What is fixed”.
 - **Every text people see goes through `tr` or a SwiftUI literal** and has an entry in
   `Resources/id.lproj`; `testTranslations` fails otherwise.
 - **Everything in the bar of a device's window is in the menu Controls too.** Keys pressed in that window

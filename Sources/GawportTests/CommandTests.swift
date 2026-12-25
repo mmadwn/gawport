@@ -17,6 +17,7 @@ func testBadArguments() {
            "and an image that is not there")
     let typo = box.ctl("config", "One", "--memory", "3072")
     expect(typo.status == 1 && typo.combined.contains("--memory"), "an unknown option is refused: \(typo.combined)")
+    expect(box.ctl("version").ok && box.ctl("version", "now").status == 1, "version takes no words")
     expect(box.ctl("list").out.contains("2048MB"), "nothing changed along the way")
     expect(box.ctl("config", "One", "--ram", "3072").ok && box.ctl("list").out.contains("3072MB"), "a good value applies")
 }
