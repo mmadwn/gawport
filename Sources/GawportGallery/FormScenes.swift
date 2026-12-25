@@ -17,6 +17,9 @@ private func form(_ name: String, disk: @escaping () -> Void = {}, _ view: @esca
 @MainActor let formScenes = [
     form("create") { InstanceForm(instance: nil) },
     form("create-advanced") { InstanceForm(instance: nil, showsAdvanced: true) },
+    form("create-less-room", disk: { Samples.setFree(gigabytes: 35) }) { InstanceForm(instance: nil) },
+    form("create-little-room", disk: { Samples.setFree(gigabytes: 15) }) { InstanceForm(instance: nil) },
+    form("create-no-room", disk: { Samples.setFree(gigabytes: 7) }) { InstanceForm(instance: nil) },
     form("create-many-androids", disk: { Samples.fillSdk(images: ["android-37.2/google_apis_playstore", "android-37.0/google_apis_playstore", "android-36.1/google_apis"]) }) {
         InstanceForm(instance: nil)
     },

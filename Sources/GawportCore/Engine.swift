@@ -49,6 +49,7 @@ public enum Engine {
         guard let image = SystemImage(id: systemImage), Sdk.root(with: image) != nil else {
             throw GawportError.failed(tr("The Android image \(systemImage) is not installed."))
         }
+        try Room.toCreate(storageGB: storageGB).check()
         try GawportPaths.ensure()
 
         // A name that has files on disk is taken, listed or not: they may be
@@ -152,6 +153,11 @@ public enum Engine {
                             snapshot: String? = nil, monitored: Bool = true) throws -> Int32 {
         let engine = try EngineBinary.usable()
         guard EngineProcess.pid(of: instance) == nil else { throw GawportError.alreadyRunning }
+        let room = Room.toStart(instance.avdDir)
+        guard room.isEnough else {
+            LifecycleStore.shared.fail(instance.avdName, LaunchFailure(room))
+            throw GawportError.failed(room.words)
+        }
 
         // The emulator registers with the adb server at launch; without a live
         // server it comes up unreachable (no console port, no adb device).
@@ -537,7 +543,7 @@ public enum Engine {
             guard pidAlive(engine) else {
                 // Another watcher saw it up already, so its start has not failed.
                 if LifecycleStore.shared.snapshot(avd).milestones.bootCompletedAt != nil { return }
-                return LifecycleStore.shared.fail(avd, .engineExited, lastWords(instance), by: engine)
+                return LifecycleStore.shared.fail(avd, whyItQuit(instance), by: engine)
             }
             if !grpcSeen, portIsOpen(instance.grpcPort) {
                 grpcSeen = true
@@ -581,6 +587,13 @@ public enum Engine {
         settings put secure stylus_handwriting_enabled 0
         """, timeout: Adb.probeTimeout)
         if hasHome { _ = try? adb.shell(GuestHome.comeBack, timeout: Adb.probeTimeout) }
+    }
+
+    /// Room can go between our look and the engine's, as when several devices start at once.
+    private static func whyItQuit(_ instance: Instance) -> LaunchFailure {
+        let log = log(of: instance)
+        let isFull = ["Not enough space to create userdata partition", "does not have enough disk space to run avd"].contains { log.contains($0) }
+        return isFull ? LaunchFailure(Room.toStart(instance.avdDir, isRefused: true)) : LaunchFailure(kind: .engineExited, message: lastWords(instance))
     }
 
     /// Why the engine died, in its own words: the last errors in its log, or

@@ -14,6 +14,8 @@ struct InstanceForm: View {
     @State private var image = Engine.playImage
     @State private var images: [SystemImage] = []
     @State private var storage = 16
+    /// The room that each size would need.
+    @State private var rooms: [Int: Room] = [:]
     @State private var showsAdvanced: Bool
     @State private var customScreen = false
     @State private var customPower = false
@@ -74,8 +76,15 @@ struct InstanceForm: View {
                     }
                     if instance == nil {
                         Picker("Storage", selection: $storage) {
-                            ForEach(Engine.storageSizes, id: \.self) { Text(verbatim: "\($0) GB").tag($0) }
+                            ForEach(Engine.storageSizes, id: \.self) { size in
+                                // The chosen one has too little only if all have, and then the note says it.
+                                Text(verbatim: Self.title(ofStorage: size, size == storage ? nil : rooms[size])).tag(size).selectable(fits(size))
+                            }
                         }
+                        // Before macOS 14 an item of a picker cannot be switched off.
+                        .onChange(of: storage) { if !fits($0) { storage = Room.usualStorage } }
+                        // Somebody may have made room meanwhile.
+                        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in lookForRoom() }
                     }
                     Picker("Performance", selection: profile) {
                         ForEach(PerformanceProfile.allCases, id: \.self) { Text($0.title).tag(PerformanceProfile?.some($0)) }
@@ -89,6 +98,7 @@ struct InstanceForm: View {
                 } footer: {
                     if let profile = profile.wrappedValue { FormNote(profile.explanation) }
                 }
+                if let short { Label(short.words, systemImage: "exclamationmark.triangle.fill").foregroundStyle(hasRoom ? .quiet : .alarm) }
                 Section {
                     MoreRows(title: tr("Advanced"), isOpen: $showsAdvanced)
                     if showsAdvanced {
@@ -112,7 +122,7 @@ struct InstanceForm: View {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(instance == nil ? tr("Create and Start") : tr("Save Changes"), action: save)
-                    .primaryAction().keyboardShortcut(.defaultAction).disabled(isWorking)
+                    .primaryAction().keyboardShortcut(.defaultAction).disabled(isWorking || !hasRoom)
             }
             .padding(16)
         }
@@ -128,8 +138,25 @@ struct InstanceForm: View {
                 name = Self.freeName(among: model.instances)
                 images = SystemImage.installed
                 image = images.first?.id ?? Engine.playImage
+                storage = Room.usualStorage
+                lookForRoom()
             }
         }
+    }
+
+    private func fits(_ storageGB: Int) -> Bool { rooms[storageGB]?.isEnough ?? true }
+    private var hasRoom: Bool { fits(Engine.storageSizes[0]) }
+    /// Nothing fits, or only less than a device usually gets.
+    private var short: Room? { [Engine.storageSizes[0], 16].first { !fits($0) }.flatMap { rooms[$0] } }
+
+    static func title(ofStorage size: Int, _ room: Room?) -> String {
+        guard let room, !room.isEnough else { return "\(size) GB" }
+        return tr("\(size) GB (needs \(room.neededGB) GB free, you have \(room.freeGB) GB)")
+    }
+
+    private func lookForRoom() {
+        rooms = Dictionary(uniqueKeysWithValues: Engine.storageSizes.map { ($0, Room.toCreate(storageGB: $0)) })
+        if !fits(storage) { storage = Room.usualStorage }
     }
 
     /// What the form is about, and the shape that is chosen in it.

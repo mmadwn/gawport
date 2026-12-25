@@ -36,6 +36,7 @@ extension LaunchFailure {
     var reason: String {
         switch kind {
         case .portInUse: return LaunchFailure.portInUse
+        case .noRoom: return room?.words ?? title
         case .engineExited: return tr("Android quit while it was starting. Try again first. If that does not help, start it fresh: apps and accounts stay.")
         case .died: return tr("Android ended by itself. What was open and not saved is lost, and apps and accounts stay. Start it again, or look at the log for the reason.")
         case .bootTimeout: return tr("Android was not ready after 4 minutes. Try again first. If that does not help, start it fresh: apps and accounts stay.")

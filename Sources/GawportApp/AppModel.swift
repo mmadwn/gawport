@@ -189,7 +189,7 @@ final class AppModel: ObservableObject {
         Task {
             do {
                 try await create(name: device.chosenName, hardware: device.shape.hardware, driver: .automatic,
-                                 image: SystemImage.installed.first?.id ?? Engine.playImage, storageGB: 16)
+                                 image: SystemImage.installed.first?.id ?? Engine.playImage, storageGB: Room.usualStorage)
             } catch { problem = Problem("Could not create \(device.chosenName)", error) }
         }
     }

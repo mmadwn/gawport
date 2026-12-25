@@ -11,9 +11,7 @@ extension Engine {
     /// changes, so it is quick and takes no space at first.
     public static func clone(_ instance: Instance, named name: String) throws -> Instance {
         try requireStopped(instance)
-        return try adopt(name: name, like: instance) { folder in
-            try copy(instance.avdDir, to: folder)
-        }
+        return try adopt(name: name, like: instance, from: instance.avdDir)
     }
 
     /// Writes a stopped instance into one file.
@@ -48,7 +46,7 @@ extension Engine {
             try refuseOutsideReferences(in: avd)
             let taken = Set(InstanceStore.shared.all.map(\.name))
             let free = taken.contains(original.name) ? (2...).lazy.map { "\(original.name) \($0)" }.first { !taken.contains($0) } : nil
-            return try adopt(name: name ?? free ?? original.name, like: original) { folder in try copy(avd, to: folder) }
+            return try adopt(name: name ?? free ?? original.name, like: original, from: avd)
         }
     }
 
@@ -92,12 +90,13 @@ extension Engine {
         }
     }
 
-    /// Lists a new instance around AVD files that `fill` puts in place.
-    private static func adopt(name: String, like original: Instance, _ fill: (URL) throws -> Void) throws -> Instance {
+    /// Lists a new instance around a copy of these AVD files.
+    private static func adopt(name: String, like original: Instance, from avd: URL) throws -> Instance {
         let name = try validName(name)
         guard let image = SystemImage(id: original.systemImage), Sdk.root(with: image) != nil else {
             throw SystemImage.isMissing(original.systemImage)
         }
+        try Room.toCreate(storageGB: Room.storage(ofUnstarted: avd)).check()
         let listed = InstanceStore.shared.all
         let id = String((avdIDsOnDisk().union(listed.compactMap { Int($0.id) }).max() ?? 0) + 1)
         var copy = original
@@ -105,7 +104,7 @@ extension Engine {
         (copy.createdAt, copy.lastPid, copy.sharesFolder, copy.forwardsNotifications) = (Date(), 0, nil, nil)
         copy.port = allocatePort(excluding: Set(listed.map(\.port)))
         do {
-            try fill(copy.avdDir)
+            try self.copy(avd, to: copy.avdDir)
             var config = try ConfigFile(url: copy.configFile)
             // A backup may come from someone else; it must not point the engine
             // at files outside its own folder.

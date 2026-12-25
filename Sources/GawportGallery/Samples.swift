@@ -93,6 +93,11 @@ enum Samples {
             """)), picture: shot(picture))
     }
 
+    static func withoutRoom(gigabytes: Int) -> AppModel.Live {
+        setFree(gigabytes: gigabytes)
+        return .init(life: life(.failed, failure: LaunchFailure(.toCreate(storageGB: 32))))
+    }
+
     private static func shot(_ picture: NSImage?) -> ScreenPicture? { picture?.tiffRepresentation.flatMap(ScreenPicture.init) }
 
     // MARK: Disk
@@ -112,7 +117,11 @@ enum Samples {
             keep(apps, of: device)
         }
         OfflineGoogle.answers = true
+        setFree(gigabytes: 500)
     }
+
+    /// The room on the disk, which must not be that of the Mac that takes the pictures.
+    static func setFree(gigabytes: Int) { setenv("GAWPORT_FREE_SPACE", String(gigabytes * 1_000_000_000), 1) }
 
     static func fillSdk(engine: String = "37.3.10", images: [String] = ["android-36.1/google_apis_playstore"]) {
         put("sdk/emulator/emulator", "", isProgram: true)
@@ -121,6 +130,7 @@ enum Samples {
         for image in images { put("sdk/system-images/\(image)/arm64-v8a/system.img", "") }
     }
 
+    static func removeDevices() { try? FileManager.default.removeItem(at: GawportPaths.avdRoot) }
     static func removeSdk() { try? FileManager.default.removeItem(at: GawportPaths.support.appendingPathComponent("sdk")) }
 
     /// The hardware form reads what the engine would read.
@@ -130,6 +140,8 @@ enum Samples {
                                   dpi: device.dpi, refreshRate: refreshRate))?.write(to: &config)
         try? FileManager.default.createDirectory(at: device.avdDir, withIntermediateDirectories: true)
         try? config.lines.joined(separator: "\n").write(to: device.configFile, atomically: true, encoding: .utf8)
+        // It was up before.
+        try? Data().write(to: device.avdDir.appendingPathComponent("userdata-qemu.img"))
     }
 
     private static func put(_ path: String, _ text: String, isProgram: Bool = false) {

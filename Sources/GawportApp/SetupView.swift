@@ -44,6 +44,8 @@ final class Setup: ObservableObject {
     var bytes: Int64 { packages.map(\.bytes).reduce(0, +) }
     /// What is not here yet, which is less after a download that was cancelled.
     var left: [SdkPackage] { packages.filter { !finished.contains($0.id) } }
+    /// Android comes for the first time, and the first device starts right after it.
+    var makesDevice: Bool { InstanceStore.shared.all.isEmpty && left.contains { SystemImage(id: $0.id) != nil } }
     /// How far everything is. A package counts as its bytes; the last quarter of that is unpacking it.
     var progress: Double {
         guard phase != .done else { return 1 }
@@ -82,7 +84,7 @@ final class Setup: ObservableObject {
     func install() {
         let left = left
         // Said before the download, not after most of it.
-        if let short = SdkInstaller.shortage(for: left) { return phase = .failed(.full(needed: short.needed, free: short.free)) }
+        if let short = SdkInstaller.shortage(for: left, andDevice: makesDevice) { return phase = .failed(.full(needed: short.needed, free: short.free)) }
         guard let first = left.first else { return phase = .done }
         // At once, so that a second click does not start a second download.
         report(first, .downloading(0))
@@ -167,7 +169,7 @@ struct Agreement: View {
             }
             Button("Download") { setup.install() }.primaryAction().controlSize(.large).keyboardShortcut(.defaultAction).disabled(!setup.isAccepted)
             HStack(spacing: 6) {
-                let space = roughSize(SdkInstaller.space(for: setup.left))
+                let space = roughSize(SdkInstaller.space(for: setup.left, andDevice: setup.makesDevice))
                 Text(setup.arrived == 0 ? tr("\(size(setup.bytes)) to download, about \(space) of free space needed")
                      : tr("\(size(setup.bytes - setup.arrived)) left to download, about \(space) of free space needed"))
                     .foregroundStyle(.quiet).monospacedDigit()
@@ -292,7 +294,7 @@ extension Setup.Failure {
     var message: String {
         switch self {
         case .offline: return tr("Gawport gets Android from Google. Connect this Mac to the internet, then try again. While Gawport stays open, the download goes on where it stopped.")
-        case .full(let needed, let free): return tr("Android needs about \(roughSize(needed)) while it is unpacked, and this Mac has \(size(free)). Make some room, then try again.")
+        case .full(let needed, let free): return tr("Android needs about \(roughSize(needed)) of free space, and this Mac has \(size(free)). Make some room, then try again.")
         case .other(let reason): return reason
         }
     }

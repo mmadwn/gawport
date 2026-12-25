@@ -256,12 +256,14 @@ func run(_ command: String, _ args: inout Arguments) async throws {
         let snapshot = try args.option("--snapshot")
         try args.finish()
         let pid = try Engine.boot(instance, headless: !windowed, cold: cold, snapshot: snapshot, monitored: false)
-        print("started \(instance.name): pid \(pid), \(instance.serial)")
         try spawnMonitor(of: instance, engine: pid)
-        guard wait else { return }
+        let started = "started \(instance.name): pid \(pid), \(instance.serial)"
+        guard wait else { return print(started) }
+        // Said at once, it stood next to the reason why the start had failed.
         Engine.runBootMonitor(instance, engine: pid)
         let life = LifecycleStore.shared.snapshot(instance.avdName)
         guard life.phase == .ready else { throw GawportError.failed(life.statusLine()) }
+        print(started)
         print("ready")
 
     case "monitor":

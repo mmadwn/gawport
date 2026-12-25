@@ -39,6 +39,7 @@ public struct LaunchFailure: Codable, Sendable, Equatable {
     public enum Kind: String, Codable, Sendable {
         case spawn
         case portInUse
+        case noRoom
         case engineExited
         /// It was up, and nobody stopped it.
         case died
@@ -57,6 +58,8 @@ public struct LaunchFailure: Codable, Sendable, Equatable {
     public var message: String
     public var occurredAt: Date
     public var recovery: [Recovery]
+    /// With `noRoom`: its words are for the language of whoever reads them.
+    public private(set) var room: Room?
 
     public init(kind: Kind, message: String, occurredAt: Date = Date()) {
         self.kind = kind
@@ -67,11 +70,18 @@ public struct LaunchFailure: Codable, Sendable, Equatable {
             recovery = [.retry, .openLog]
         case .engineExited, .bootTimeout:
             recovery = [.retry, .coldBoot, .openLog]
+        case .noRoom:
+            recovery = [.retry]
         case .adbUnavailable:
             recovery = [.openLog]
         case .died, .unknown:
             recovery = [.retry, .openLog]
         }
+    }
+
+    init(_ room: Room) {
+        self.init(kind: .noRoom, message: room.words)
+        self.room = room
     }
 
     public static var portInUse: String {
@@ -82,6 +92,7 @@ public struct LaunchFailure: Codable, Sendable, Equatable {
         switch kind {
         case .spawn: return tr("Android Emulator did not start")
         case .portInUse: return tr("The connection is in use")
+        case .noRoom: return tr("Not enough free space")
         case .engineExited: return tr("Android quit while it was starting")
         case .died: return tr("Ended unexpectedly")
         case .bootTimeout: return tr("The start took too long")
@@ -293,11 +304,15 @@ public final class LifecycleStore: @unchecked Sendable {
     }
 
     public func fail(_ avd: String, _ kind: LaunchFailure.Kind = .unknown, _ message: String, by engine: Int32? = nil) {
+        fail(avd, LaunchFailure(kind: kind, message: message), by: engine)
+    }
+
+    func fail(_ avd: String, _ failure: LaunchFailure, by engine: Int32? = nil) {
         mutate(avd, by: engine) { snap in
             // An engine that ends because somebody stops it has not failed.
             if engine != nil, [.stopping, .stopped].contains(snap.phase) { return }
             snap.phase = .failed
-            snap.failure = LaunchFailure(kind: kind, message: message)
+            snap.failure = failure
         }
     }
 

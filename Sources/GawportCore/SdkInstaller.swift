@@ -134,11 +134,16 @@ public enum SdkInstaller {
     }
 
     /// An archive and what comes out of it lie side by side for a moment.
-    public static func space(for packages: [SdkPackage]) -> Int64 { packages.map(\.bytes).reduce(0, +) * 4 }
+    /// On a new Mac the first device then has to start on what is left; unpacked, they are not twice their size.
+    public static func space(for packages: [SdkPackage], andDevice: Bool = false) -> Int64 {
+        let bytes = packages.map(\.bytes).reduce(0, +)
+        return andDevice ? max(bytes * 4, bytes * 2 + Room.toCreate(storageGB: Engine.storageSizes[0]).needed) : bytes * 4
+    }
 
     /// The space these need when this Mac has less, and what it has.
-    public static func shortage(for packages: [SdkPackage]) -> (needed: Int64, free: Int64)? {
-        let home = FileManager.default.homeDirectoryForCurrentUser, needed = space(for: packages)
+    public static func shortage(for packages: [SdkPackage], andDevice: Bool = false) -> (needed: Int64, free: Int64)? {
+        let home = FileManager.default.homeDirectoryForCurrentUser, needed = space(for: packages, andDevice: andDevice)
+        if andDevice { return Room.free > needed ? nil : (needed, Room.free) }
         let space = try? home.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
         let free = free(space?.volumeAvailableCapacityForImportantUsage, space?.volumeAvailableCapacity)
         return free > needed ? nil : (needed, free)
