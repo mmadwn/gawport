@@ -9,8 +9,11 @@ public struct AppVersion: Comparable, CustomStringConvertible, Sendable {
         parts = text.split(separator: ".").compactMap { Int($0) }
     }
 
-    /// The one in the bundle. A program that was only compiled has none.
-    public static let installed = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String).flatMap(AppVersion.init)
+    /// The one in the bundle, also for `gawport` behind a link. A program that was only compiled has none.
+    public static let installed: AppVersion? = {
+        let app = Bundle.main.executableURL.map { $0.resolvingSymlinksInPath().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent() }
+        return [Bundle.main, app.flatMap(Bundle.init(url:))].lazy.compactMap { $0?.infoDictionary?["CFBundleShortVersionString"] as? String }.compactMap(AppVersion.init).first
+    }()
 
     public var description: String { parts.map(String.init).joined(separator: ".") }
     public static func < (a: AppVersion, b: AppVersion) -> Bool { a.parts.lexicographicallyPrecedes(b.parts) }

@@ -51,6 +51,8 @@ private func json(_ tag: String, _ body: String = "Words.", draft: Bool = false,
 }
 
 private func release(_ tag: String, _ body: String = "Words.") -> Release? { Release(.init(tag_name: tag, body: body, draft: false, prerelease: false)) }
+private let pixel = Instance(id: "1", name: "Pixel", avdName: "gawport_1", port: 5572, cores: 4, memoryMB: 4096, width: 720, height: 1600, dpi: 320,
+                             systemImage: "", device: "", createdAt: Date(), lastPid: 0)
 private func forget() { try? FileManager.default.removeItem(at: Updates.file) }
 
 func testVersions() {
@@ -244,9 +246,7 @@ func testTheNotice() async {
 func testVoiceOverOnTheUpdate() {
     let notes = release("v0.5.0", "Words.\n\n**What is new**\n- One.\n\n**What is fixed**\n- Two.")!
     let updates = UpdateNotice(installed: AppVersion("0.4.0"), release: notes)
-    let device = Instance(id: "1", name: "Pixel", avdName: "gawport_1", port: 5572, cores: 4, memoryMB: 4096, width: 720, height: 1600, dpi: 320,
-                          systemImage: "", device: "", createdAt: Date(), lastPid: 0)
-    let row = spoken(MainView().environmentObject(AppModel(showing: [device], updates: updates)), pressing: ["Gawport 0.5.0 is available"], then: { _ in })
+    let row = spoken(MainView().environmentObject(AppModel(showing: [pixel], updates: updates)), pressing: ["Gawport 0.5.0 is available"], then: { _ in })
     expect(row.contains("Button: Gawport 0.5.0 is available") && updates.isOpen, "the line is a button that opens the notes: \(row)")
     let words = spoken(UpdateDetails(updates: updates, release: notes), CGSize(width: 400, height: 400))
     expect(["Heading: Gawport 0.5.0 is available", "Heading: What is new", "Heading: What is fixed", "Button: Download", "Button: All Changes", "Button: Skip This Version"].allSatisfy(words.contains)
@@ -256,7 +256,8 @@ func testVoiceOverOnTheUpdate() {
 /// The words about what to do next were gone as soon as the browser came to the front.
 @MainActor
 func testTheNoticeStaysBehindTheBrowser() async {
-    let updates = UpdateNotice(installed: AppVersion("0.4.0"), release: release("v0.5.0"), open: { _ in })
+    var opened: [URL] = []
+    let updates = UpdateNotice(installed: AppVersion("0.4.0"), release: release("v0.5.0"), open: { opened.append($0) })
     let window = NSWindow(contentViewController: NSHostingController(rootView: UpdateRow(updates: updates).frame(width: 260)))
     window.isReleasedWhenClosed = false
     // A popover only exists on a screen, so this one is behind the desktop.
@@ -267,7 +268,11 @@ func testTheNoticeStaysBehindTheBrowser() async {
     for _ in 0..<200 where window.childWindows?.isEmpty != false { try? await Task.sleep(for: .milliseconds(50)) }
     let popover = window.childWindows?.first, before = popover?.frame.height ?? 0
     expect(popover != nil, "the notes open")
-    updates.download()
+    if let popover {
+        popover.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: popover.windowNumber, context: nil,
+                                           characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!)
+    }
+    expect(opened.map(\.lastPathComponent) == ["Gawport.dmg"], "Return is Download: \(opened)")
     NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
     try? await Task.sleep(for: .milliseconds(500))
     expect(updates.isOpen && popover?.isVisible == true && popover?.frame.height ?? 0 > before, "and stay, with room for what to do next")

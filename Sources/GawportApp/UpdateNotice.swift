@@ -245,7 +245,12 @@ private struct StayingPopover<Content: View>: NSViewRepresentable {
         /// The sidebar, or the window, may only be on its way to the screen.
         func show(from view: NSView) {
             guard isOpen.wrappedValue, !popover.isShown else { return }
-            if view.window?.isVisible == true, !view.visibleRect.isEmpty { return popover.show(relativeTo: view.bounds, of: view, preferredEdge: .maxX) }
+            if view.window?.isVisible == true, !view.visibleRect.isEmpty {
+                popover.show(relativeTo: view.bounds, of: view, preferredEdge: .maxX)
+                // The keyboard goes along.
+                host.view.window?.makeKey()
+                return
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self, weak view] in view.map { self?.show(from: $0) } }
         }
 
