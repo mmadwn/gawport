@@ -6,6 +6,8 @@ public struct GawportSettings: Codable, Equatable, Sendable {
     public var enginePath: String?
     /// Instances that are not being played give way to the one that is.
     public var slowsBackground = false
+    /// Asks GitHub for a newer Gawport, once a day.
+    public var checksForUpdates = true
     /// Frame rates chosen per app. Others follow the instance's display.
     public var frameRates: [String: Int] = [:]
 
@@ -18,6 +20,7 @@ public struct GawportSettings: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         enginePath = try c.decodeIfPresent(String.self, forKey: .enginePath)
         slowsBackground = try c.decodeIfPresent(Bool.self, forKey: .slowsBackground) ?? false
+        checksForUpdates = try c.decodeIfPresent(Bool.self, forKey: .checksForUpdates) ?? true
         frameRates = try c.decodeIfPresent([String: Int].self, forKey: .frameRates) ?? [:]
     }
 
