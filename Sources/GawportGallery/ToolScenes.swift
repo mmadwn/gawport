@@ -4,8 +4,8 @@ import AppKit
 
 /// Settings, the log and About.
 @MainActor let toolScenes = [
-    GalleryScene.window("settings", CGSize(width: 520, height: 640)) { SettingsView() },
-    .window("settings-worst", CGSize(width: 520, height: 800)) {
+    GalleryScene.window("settings", CGSize(width: 520, height: 760)) { SettingsView() },
+    .window("settings-worst", CGSize(width: 520, height: 920)) {
         let _ = Samples.fillSdk(engine: "36.1.9", images: ["android-34/google_apis", "android-35/google_apis_playstore", "android-36.1/google_apis",
                                                           "android-36.1/google_apis_playstore", "android-37.0/google_apis_playstore"])
         SettingsView()

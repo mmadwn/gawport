@@ -58,7 +58,10 @@ private struct GawportCommands: Commands {
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
-        CommandGroup(replacing: .appInfo) { Button("About Gawport") { openWindow(id: "about") } }
+        CommandGroup(replacing: .appInfo) {
+            Button("About Gawport") { openWindow(id: "about") }
+            CheckForUpdates(model: model, updates: model.updates)
+        }
         CommandGroup(replacing: .newItem) {
             Button("New Device…") { model.sheet = .create }.keyboardShortcut("n").disabled(model.needsSetup)
             Button("Restore from Backup…") { model.chooseBackupToRestore() }.disabled(model.isRestoring || model.needsSetup)
@@ -95,9 +98,8 @@ private struct GawportCommands: Commands {
         CommandGroup(replacing: .help) {
             Button("Report a Problem…") { NSWorkspace.shared.open(Support.newIssue) }
             Button("Copy System Details") {
-                let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
                 NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(Support.systemDetails(version: version), forType: .string)
+                NSPasteboard.general.setString(Support.systemDetails(version: AppVersion.installed?.description ?? "?"), forType: .string)
             }
         }
     }

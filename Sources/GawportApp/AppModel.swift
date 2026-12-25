@@ -101,6 +101,7 @@ final class AppModel: ObservableObject {
 
     let list: InstanceListModel
     let setup: Setup
+    let updates: UpdateNotice
     @Published private(set) var live: [String: Live] = [:]
     /// The apps of each instance, also the ones that a stopped one had.
     @Published private(set) var apps: [String: [GuestApp]] = [:]
@@ -146,6 +147,7 @@ final class AppModel: ObservableObject {
 
     init(setup: Setup? = nil) {
         list = InstanceListModel()
+        updates = UpdateNotice()
         self.setup = setup ?? Setup()
         list.onChange = { [weak self] in self?.objectWillChange.send() }
         reload()
@@ -162,8 +164,10 @@ final class AppModel: ObservableObject {
 
     /// Shows what it is given and never looks at an engine, for pictures of the views.
     init(showing instances: [Instance], live: [String: Live] = [:], operations: [String: Operation] = [:],
-         results: [String: String] = [:], deleted: Engine.TrashRecord? = nil, isRestoring: Bool = false, setup: Setup? = nil) {
+         results: [String: String] = [:], deleted: Engine.TrashRecord? = nil, isRestoring: Bool = false, setup: Setup? = nil,
+         updates: UpdateNotice? = nil) {
         list = InstanceListModel { instances }
+        self.updates = updates ?? UpdateNotice()
         self.setup = setup ?? Setup()
         (self.live, self.operations, self.results) = (live, operations, results)
         (self.deleted, self.isRestoring, needsSetup) = (deleted, isRestoring, setup != nil)
@@ -241,6 +245,7 @@ final class AppModel: ObservableObject {
         noticeStops()
         // Whoever asks for a look during another one gets the next turn, and it is still the first.
         guard !probing else { return }
+        updates.look(isCalm: !needsSetup && operations.isEmpty && !live.values.contains(where: \.isStarting))
         let instances = instances, selected = selection, turn = ticks, before = changes, isSeen = isSeen
         ticks += 1
         probing = true

@@ -36,6 +36,13 @@ struct SettingsView: View {
             } footer: {
                 FormNote(tr("Only the device in front runs at full speed, and the others share what the Mac has left. Leave this off if a game has to stay fast in the background."))
             }
+            Section {
+                Toggle("Check for new versions", isOn: $settings.checksForUpdates)
+            } header: {
+                SettingsTitle(tr("Updates"))
+            } footer: {
+                FormNote(tr("Once a day, Gawport asks GitHub for the newest version. It sends nothing about you."))
+            }
             ImagesSection()
             Section {
                 Picker("Version", selection: $settings.enginePath) {
