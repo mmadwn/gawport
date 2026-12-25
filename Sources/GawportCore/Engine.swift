@@ -355,8 +355,8 @@ public enum Engine {
         let own = [stoppedEarly, neverAnswered].map { GuestHelper.mark + $0 }
         let log = log.split(separator: "\n").filter { !$0.hasPrefix(GuestHelper.mark) || own.contains(String($0)) }.joined(separator: "\n")
         if log.contains(neverAnswered) { return .lost }
-        // The engine says how long a save took once it is complete.
-        if let saved = log.range(of: "Saving snapshot 'default_boot' took") {
+        // The engine says how long a save took once it is complete, and also after it has refused to save.
+        if !refusals.contains(where: log.contains), let saved = log.range(of: "Saving snapshot 'default_boot' took") {
             // Whoever asks an engine to quit, it first says how long it waits for itself, and then it saves. When
             // Android goes off, it saves first. An engine that says nothing of the kind was asked.
             let asked = log.range(of: "Wait for emulator (pid")
@@ -365,6 +365,11 @@ public enum Engine {
         let isBrief = log.contains("Not saving state: emulator ran for just") || log.contains(stoppedEarly)
         return androidRan(log) && !isBrief ? .lost : .untouched
     }
+
+    /// How the engine says that it has saved nothing. An open Vulkan app is the usual reason, a full disk another.
+    /// It deletes the state of an earlier stop then, but nothing promises that. A named snapshot that found no room
+    /// costs a quick start too, which is better than to go back in time.
+    private static let refusals = ["Not saving state", "Failed to save snapshot 'default_boot'", "Unable to save snapshot"]
 
     /// An engine that is closed says what becomes of its state. One that crashed or was killed says nothing.
     static func endedInOrder(_ log: String) -> Bool {

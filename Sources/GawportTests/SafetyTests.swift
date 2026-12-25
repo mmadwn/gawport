@@ -247,6 +247,21 @@ func testStopAfterTheSave() {
     expect(one.hasState, "a complete state is kept, whoever asked for it")
 }
 
+/// With a Vulkan app open the engine saves nothing, and still says how long the save took. Nobody was told why the next
+/// start was slow, and only the engine saw to it that an older state was not loaded. Here it does not.
+func testAnOlderStateIsNotLoaded() {
+    let one = Saved()
+    expect(one.resumes(), "a state that was saved is used")
+    one.box.ctl("stop", "One")
+    one.box.env = ["GAWPORT_STUB_REFUSES": "1"]
+    _ = one.resumes()
+    one.box.ctl("stop", "One")
+    expect(!one.hasState && one.hasNamed, "an older one goes when the engine refuses to save, and only that")
+    one.box.env = [:]
+    expect(!one.resumes() && one.saysWhy, "the next start is fresh, and says why")
+    one.box.ctl("stop", "One")
+}
+
 /// The engine can also end without a stop: a logout, a crash, a power cut. What
 /// counts then is its log, here in lines of Android Emulator 37.3.10.
 func testStateOfADeadRun() {
@@ -266,6 +281,9 @@ func testStateOfADeadRun() {
     let runs: [(String, String?, Bool)] = [
         ("died after loading", loaded, false), ("died after a cold boot", cold + "INFO         | Boot completed in 29414 ms", false),
         ("died while saving", saving, false), ("saved to the end", saving + "INFO         | Saving snapshot 'default_boot' took 1829 ms", true),
+        ("refused to save with a Vulkan app open", loaded + refused, false), ("refused after a cold boot", cold + "INFO         | Boot completed in 29414 ms\n" + refused, false),
+        ("found no room for it", loaded + "ERROR        | Unable to save snapshot: Not enough disk space. Please free up some space and try again.\nINFO         | Saving snapshot 'default_boot' took 3 ms", false),
+        ("refused before Android was up", cold + "WARNING      | Not saving state: emulator hasn't finished booting.\nINFO         | Saving snapshot 'default_boot' took 1 ms", true),
         ("failed before the guest ran", "INFO         | Android emulator version 37.3.10.0\ndyld: Library not loaded: @rpath/libfoo.dylib", true),
         ("was stopped while starting", cold + "WARNING      | Not saving state: emulator hasn't finished booting.", true),
         ("was stopped after a moment", loaded + "WARNING      | Not saving state: emulator ran for just 700 ms (<1500 ms)", true),
@@ -282,6 +300,8 @@ func testStateOfADeadRun() {
 }
 
 /// Lines of Android Emulator 37.3.10 on its way out.
+private let refused = "WARNING      | Not saving state: current state does not support snapshotting. Reason: UNSUPPORTED_VK_APP\n"
+    + "INFO         | Deleting snapshot default_boot\nINFO         | Saving snapshot 'default_boot' took 1710 ms\n"
 private let asked = "INFO         | Wait for emulator (pid 48066) 120 seconds to shutdown gracefully before kill;you can set environment variable "
     + "ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL(in seconds) to change the default value (20 seconds)\n\n"
 private let saved = "INFO         | Saving with gfxstream=1\nINFO         | Saving snapshot 'default_boot' took 9907 ms\n"

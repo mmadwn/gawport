@@ -64,7 +64,8 @@ moment. What a player shows still has to be seen in the running app.
 - **A run has only saved when its log says `Saving snapshot 'default_boot' took`.** If Android ran and that
   line is missing, the state is dropped and the next boot is a cold one. So it is when `Wait for emulator`
   comes after that line and not before it: Android was switched off from inside, and nothing wakes it.
-  `Engine.stateLeft` decides, from the log alone.
+  The engine writes the line also when it refused to save, as with a Vulkan app open: `Engine.refusals` has its
+  words for that. `Engine.stateLeft` decides, from the log alone.
 - **Trust a PID only through `EngineProcess`.** Stored PIDs outlive a restart of the Mac.
 - **adb and engine calls block.** Run them through `offMain { }`, never on the main actor or in a
   plain `Task`.
