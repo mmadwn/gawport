@@ -96,7 +96,7 @@ extension Engine {
         guard let image = SystemImage(id: original.systemImage), Sdk.root(with: image) != nil else {
             throw SystemImage.isMissing(original.systemImage)
         }
-        try Room.toCreate(storageGB: Room.storage(ofUnstarted: avd)).check()
+        try Room.toCreate(storageGB: Room.storage(ofUnstarted: avd), image: original.systemImage).check()
         let listed = InstanceStore.shared.all
         let id = String((avdIDsOnDisk().union(listed.compactMap { Int($0.id) }).max() ?? 0) + 1)
         var copy = original

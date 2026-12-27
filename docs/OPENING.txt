@@ -13,10 +13,11 @@ On first start Gawport downloads Google's Android Emulator and Android itself
 (about 2.4 GB) straight from Google. Meanwhile you name your first device, which
 then starts by itself.
 
-What it needs: a Mac with Apple silicon, macOS 13 or later, and about 25 GB of
-free space. 16 GB of memory is recommended. Gawport was only tested on macOS
-26.5, on an Apple M5 with 16 GB. Older versions of macOS and Macs with 8 GB are
-untested. Intel Macs do not work.
+What it needs: a Mac with Apple silicon and macOS 13 or later. From version
+0.5.0 it needs 13 GB of free space, for one phone and its saved state; with 30 GB
+there is room for a few big games. 16 GB of memory is recommended. Gawport was
+only tested on macOS 26.5, on an Apple M5 with 16 GB. Older versions of macOS and
+Macs with 8 GB are untested. Intel Macs do not work.
 
 What leaves your Mac: Gawport itself sends nothing about you. From version 0.4.0
 it asks GitHub once a day which version is the newest; you can switch that off in
@@ -46,10 +47,11 @@ Saat pertama dibuka, Gawport mengunduh Android Emulator dan Android-nya
 (sekitar 2,4 GB) langsung dari Google. Sambil menunggu, beri nama gawai pertama
 Anda. Gawai itu menyala sendiri begitu unduhan selesai.
 
-Yang diperlukan: Mac dengan Apple silicon, macOS 13 atau lebih baru, dan ruang
-kosong sekitar 25 GB. Disarankan memori 16 GB. Gawport baru diuji di macOS 26.5,
-di Apple M5 dengan memori 16 GB. macOS yang lebih lama dan Mac dengan memori
-8 GB belum diuji. Mac Intel tidak didukung.
+Yang diperlukan: Mac dengan Apple silicon dan macOS 13 atau lebih baru. Mulai
+versi 0.5.0, ruang kosong yang diperlukan 13 GB, cukup untuk satu ponsel dan sesi
+terakhirnya; dengan 30 GB ada tempat untuk beberapa game besar. Disarankan memori
+16 GB. Gawport baru diuji di macOS 26.5, di Apple M5 dengan memori 16 GB. macOS
+yang lebih lama dan Mac dengan memori 8 GB belum diuji. Mac Intel tidak didukung.
 
 Yang keluar dari Mac Anda: Gawport sendiri tidak mengirim data tentang Anda.
 Mulai versi 0.4.0, Gawport menanyakan versi terbaru ke GitHub sekali sehari, dan

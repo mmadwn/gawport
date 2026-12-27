@@ -98,7 +98,11 @@ struct InstanceForm: View {
                 } footer: {
                     if let profile = profile.wrappedValue { FormNote(profile.explanation) }
                 }
-                if let short { Label(short.words, systemImage: "exclamationmark.triangle.fill").foregroundStyle(hasRoom ? .quiet : .alarm) }
+                if let short {
+                    Label(short.words, systemImage: "exclamationmark.triangle.fill").foregroundStyle(hasRoom ? .quiet : .alarm)
+                } else if let words = instance == nil ? rooms[storage]?.limit(of: storage) : nil {
+                    FormNote(words)
+                }
                 Section {
                     MoreRows(title: tr("Advanced"), isOpen: $showsAdvanced)
                     if showsAdvanced {

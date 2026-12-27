@@ -137,7 +137,10 @@ public enum SdkInstaller {
     /// On a new Mac the first device then has to start on what is left; unpacked, they are not twice their size.
     public static func space(for packages: [SdkPackage], andDevice: Bool = false) -> Int64 {
         let bytes = packages.map(\.bytes).reduce(0, +)
-        return andDevice ? max(bytes * 4, bytes * 2 + Room.toCreate(storageGB: Engine.storageSizes[0]).needed) : bytes * 4
+        guard andDevice else { return bytes * 4 }
+        // The engine that comes with them is the one that Gawport makes the disks for.
+        let isOurs = packages.contains { $0.id == "emulator" } || EngineBinary.current?.isTested == true
+        return max(bytes * 4, bytes * 2 + Room.forFirstDevice(isOurs: isOurs))
     }
 
     /// The space these need when this Mac has less, and what it has.

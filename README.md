@@ -19,8 +19,11 @@ one machine (Apple M5, 16 GB, macOS 26.5.2).
 
 ## Install
 
-You need a Mac with Apple silicon, macOS 13 or later, and about 25 GB of free
-space. 16 GB of memory is recommended. Intel Macs do not work.
+You need a Mac with Apple silicon and macOS 13 or later. 16 GB of memory is
+recommended. Intel Macs do not work.
+
+Version 0.4.0 needs about 25 GB of free space. From version 0.5.0 it is 13 GB, for
+one phone and its saved state; with 30 GB there is room for a few big games.
 
 Gawport was only tested on macOS 26.5, on an Apple M5 with 16 GB. Older versions
 of macOS and Macs with 8 GB are untested.

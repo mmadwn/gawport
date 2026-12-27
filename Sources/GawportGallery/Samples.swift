@@ -133,7 +133,8 @@ enum Samples {
         put("sdk/emulator/emulator", "", isProgram: true)
         put("sdk/emulator/source.properties", "Pkg.Revision=\(engine)\n")
         put("sdk/platform-tools/adb", "#!/bin/sh\nexit 1\n", isProgram: true)
-        for image in images { put("sdk/system-images/\(image)/arm64-v8a/system.img", "") }
+        for tool in ["bin64/mkfs.ext4", "qemu-img"] { put("sdk/emulator/\(tool)", "", isProgram: true) }
+        for image in images { for file in ["system.img", "data/empty_data_disk"] { put("sdk/system-images/\(image)/arm64-v8a/\(file)", "") } }
     }
 
     static func removeDevices() { try? FileManager.default.removeItem(at: GawportPaths.avdRoot) }
