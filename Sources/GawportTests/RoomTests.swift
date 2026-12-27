@@ -163,3 +163,53 @@ func testLowSpaceInTheWindows() async {
     expect(isGone && !isOnStage(), "with the space back, the words go")
     await desk.leave(model)
 }
+
+func testTheDiskIsAboutToBeFull() {
+    let run = Date(timeIntervalSince1970: 1)
+    var space = LowSpace()
+    func words(_ free: Int64) -> String { space.look(run: run, free: free); return space.words ?? "" }
+    expect(words(20_000_000_000).isEmpty && !space.isCritical, "with enough there is nothing to say")
+    expect(words(9_000_000_000).contains("9 GB of free space") && !space.isCritical, "with little it is told quietly")
+    expect(words(12_000_000_000).isEmpty && words(2_900_000_000).contains("less than 3 GB") && space.isCritical, "nearly none is told, also when little was told before")
+    expect(words(3_900_000_000).contains("less than 4 GB") && space.isCritical, "it does not flicker around the limit")
+    expect(words(4_000_000_000).contains("about 9 GB more") && !space.isCritical, "with a little more it is quiet again")
+    space.look(run: nil, free: 1)
+    expect(space.words == nil && !space.isCritical, "a device that is off writes nothing")
+}
+
+/// The engine saved into the last 170 MB of the disk, and then the device did not start again.
+@MainActor
+func testAStopWithoutRoomForTheState() async {
+    defer { setenv("GAWPORT_FREE_SPACE", String(1 << 40), 1) }
+    let desk = Desk()
+    desk.box.addInstance(1, name: "One")
+    desk.box.file(".android/avd/gawport_1.avd/userdata-qemu.img")
+    let state = desk.box.file(".android/avd/gawport_1.avd/snapshots/default_boot/ram.bin")
+    let model = desk.open()
+    guard let device = model.instances.first else { return expect(false, "the device is listed") }
+    // Its memory of 2 GB, and the 2 GB that every start needs. The state of the stop before makes way.
+    let needed = Room.toSave(device).needed
+    expect(needed <= 4 << 30 && needed > 4 << 30 - 1 << 20, "what it needs: \(needed)")
+    try? Data(count: 50 << 20).write(to: state)
+    expect(needed - Room.toSave(device).needed > 40 << 20, "less with an older state to replace")
+
+    model.start(device)
+    _ = await desk.wait(60) { model.state(of: device).isReady }
+    setenv("GAWPORT_FREE_SPACE", "2500000000", 1)
+    let isAlarmed = await desk.wait { model.state(of: device).space.isCritical }
+    expect(isAlarmed && spoken(InstanceDetail(instance: device, state: model.state(of: device)).environmentObject(model)).contains { $0.contains("less than 3 GB of free space left") }, "the main window says that the disk is about to be full")
+    model.stop(device)
+    guard case .stopUnsaved(_, let room)? = model.confirmation else { return expect(false, "it asks before it stops without the state") }
+    expect(EngineProcess.pid(of: device) != nil && room.unsaved.contains("2 GB of free space") && room.unsaved.contains("needs 5 GB"), "nothing has happened yet: \(room.unsaved)")
+    model.confirmation = nil
+    model.confirm(.stopUnsaved(device, room))
+    let isOff = await desk.wait(60) { !model.isBusy(device) && !model.state(of: device).isRunning }
+    expect(isOff && !desk.box.exists(".android/avd/gawport_1.avd/snapshots/default_boot"), "then it stops, and no state is left that would go back in time")
+
+    let start = desk.box.ctl("boot", "One", "--wait")
+    expect(start.ok, "it starts again: \(start.combined)")
+    desk.box.env["GAWPORT_FREE_SPACE"] = "2500000000"
+    let stop = desk.box.ctl("stop", "One")
+    expect(stop.ok && stop.combined.contains("needs 5 GB") && stop.out.contains("discarding state"), "`gawport` says it and goes on: \(stop.combined)")
+    await desk.leave(model)
+}

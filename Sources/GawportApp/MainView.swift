@@ -75,6 +75,7 @@ extension AppModel.Confirmation {
         switch self {
         case .delete(let instance): return tr("Delete \(instance.name)?")
         case .forceStop(let instance): return tr("Force \(instance.name) to stop?")
+        case .stopUnsaved(let instance, _): return tr("Stop \(instance.name) without saving its state?")
         case .startAgain(let instance, _): return tr("Start \(instance.name) again?")
         case .deleteSnapshot(_, let name): return tr("Delete snapshot \(name)?")
         case .uninstall(let instance, let app): return tr("Uninstall \(app.name) from \(instance.name)?")
@@ -91,6 +92,7 @@ extension AppModel.Confirmation {
         switch self {
         case .delete: return tr("Move to Trash")
         case .forceStop: return tr("Force Stop")
+        case .stopUnsaved: return tr("Stop Without Saving")
         case .startAgain(_, let isFresh): return isFresh ? tr("Start Fresh") : tr("Start Again")
         case .deleteSnapshot: return tr("Delete Snapshot")
         case .uninstall: return tr("Uninstall")
@@ -105,6 +107,7 @@ extension AppModel.Confirmation {
             return tr("Its apps, accounts and saved games go to the Trash with it. You can undo this for one minute.")
         case .forceStop:
             return tr("Whatever is open on it and not saved is lost. Its apps, accounts and snapshots stay.")
+        case .stopUnsaved(_, let room): return room.unsaved
         case .startAgain:
             return tr("Android on it may still be running, and ends without saving. Whatever is open on it is lost. Its apps, accounts and snapshots stay.")
         case .deleteSnapshot: return tr("The device itself stays as it is. You cannot undo this.")

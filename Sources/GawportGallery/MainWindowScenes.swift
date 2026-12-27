@@ -82,6 +82,13 @@ private let small = CGSize(width: 760, height: 480)
         DispatchQueue.main.async { model.confirmation = .useHome(Samples.pixel) }
         return window
     }, isOnScreen: true),
+    GalleryScene(name: "main-question-unsaved", make: {
+        Samples.setFree(gigabytes: 4)
+        let model = three(Samples.pixel, Samples.running(Samples.pixel, Samples.home720))
+        let window = main("question") { model }.make()
+        DispatchQueue.main.async { model.stop(Samples.pixel) }
+        return window
+    }, isOnScreen: true),
     main("stopped-phone", then: { $0.pick(segment: 1) }) { three(Samples.pixel, Samples.stopped()) },
     main("starting-clicked") { three(Samples.pixel, Samples.stopped(), operations: ["1": .init(title: tr("Starting"), kind: .start)]) },
     main("starting") { three(Samples.pixel, Samples.starting()) },
@@ -97,6 +104,7 @@ private let small = CGSize(width: 760, height: 480)
     },
     main("running-low-space") { three(Samples.pixel, Samples.lowOnSpace(Samples.running(Samples.pixel, Samples.home720))) },
     main("running-low-space-small", small) { three(Samples.racing, Samples.lowOnSpace(Samples.running(Samples.racing, Samples.game))) },
+    main("running-no-space") { three(Samples.pixel, Samples.lowOnSpace(Samples.running(Samples.pixel, Samples.home720), free: 2_100_000_000)) },
     main("starting-first") { fresh(Samples.pixel, .init(isRunning: true, life: Samples.life(.booting, spawned: 75, adbReady: nil, usual: nil))) },
     main("stopping") {
         three(Samples.pixel, Samples.running(Samples.pixel, Samples.home720), operations: [

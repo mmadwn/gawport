@@ -111,6 +111,9 @@ private let crowded = Keymap(controls: [
     player("drop-smallest", long, Samples.home720, width: PlayerLayout.narrowest) { $0.view.dropHint.isHidden = false },
     player("drop-full-screen", Samples.racing, Samples.game, width: 1400, isFullscreen: true) { $0.view.dropHint.isHidden = false },
     player("drop-installing", Samples.pixel, Samples.home720, width: 392) { $0.view.say(tr("Installing \(tr("\(3) apps"))"), untilNext: true) },
+    player("no-space", Samples.pixel, Samples.home720, width: 392) {
+        $0.view.say(Samples.lowOnSpace(Samples.new, free: 2_100_000_000).space.words, button: tr("Stop Device"))
+    },
     player("low-space", Samples.pixel, Samples.home720, width: 392) { $0.view.say(Samples.lowOnSpace(Samples.new).space.words) },
     player("streaming-landscape", Samples.racing, Samples.game, width: 1000),
     player("waiting", Samples.pixel, nil, then: finds(Samples.starting())),
