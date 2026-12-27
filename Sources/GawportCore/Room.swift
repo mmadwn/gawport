@@ -10,8 +10,6 @@ public struct Room: Codable, Equatable, Sendable {
     /// Every start needs this much, also of a device that has its disk. A first start writes about as much.
     private static let least: Int64 = 2 << 30
 
-    private init(needed: Int64, free: Int64) { (self.needed, self.free, storageGB) = (needed, free, nil) }
-
     private init(storageGB: Int?, others: Int = 0, isRefused: Bool = false) {
         // Its disk only grows as it fills, but the engine wants a fifth more than all of it once.
         func space(_ storageGB: Int) -> Int64 { Int64((Double(storageGB << 30) * 1.2).rounded(.up)) + Int64(others) * Self.least }
@@ -68,6 +66,8 @@ public struct Room: Codable, Equatable, Sendable {
 }
 
 extension Room {
+    private init(needed: Int64, free: Int64) { (self.needed, self.free, storageGB) = (needed, free, nil) }
+
     /// What it takes to save the state of a device: all of its memory, and what the next start needs. The state of the
     /// stop before makes way for it. The engine would save into the last free bytes, and then the device does not start.
     public static func toSave(_ instance: Instance) -> Room {
