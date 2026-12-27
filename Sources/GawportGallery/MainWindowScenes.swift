@@ -97,6 +97,7 @@ private let small = CGSize(width: 760, height: 480)
     },
     main("running-low-space") { three(Samples.pixel, Samples.lowOnSpace(Samples.running(Samples.pixel, Samples.home720))) },
     main("running-low-space-small", small) { three(Samples.racing, Samples.lowOnSpace(Samples.running(Samples.racing, Samples.game))) },
+    main("running-no-space") { three(Samples.pixel, Samples.lowOnSpace(Samples.running(Samples.pixel, Samples.home720), free: 2_100_000_000)) },
     main("starting-first") { fresh(Samples.pixel, .init(isRunning: true, life: Samples.life(.booting, spawned: 75, adbReady: nil, usual: nil))) },
     main("stopping") {
         three(Samples.pixel, Samples.running(Samples.pixel, Samples.home720), operations: [

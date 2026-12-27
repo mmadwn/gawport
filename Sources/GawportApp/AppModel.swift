@@ -86,12 +86,13 @@ final class AppModel: ObservableObject {
     }
 
     enum Confirmation: Identifiable {
-        case delete(Instance), forceStop(Instance), startAgain(Instance, isFresh: Bool), deleteSnapshot(Instance, String), uninstall(Instance, GuestApp), useHome(Instance), emptyTrash
+        case delete(Instance), forceStop(Instance), stopUnsaved(Instance, Room), startAgain(Instance, isFresh: Bool), deleteSnapshot(Instance, String), uninstall(Instance, GuestApp), useHome(Instance), emptyTrash
 
         var id: String {
             switch self {
             case .delete(let i): return "delete\(i.id)"
             case .forceStop(let i): return "force\(i.id)"
+            case .stopUnsaved(let i, _): return "unsaved\(i.id)"
             case .startAgain(let i, let isFresh): return "again\(i.id)\(isFresh)"
             case .deleteSnapshot(let i, let name): return "snapshot\(i.id)\(name)"
             case .uninstall(let i, let app): return "app\(i.id)\(app.id)"
@@ -128,8 +129,8 @@ final class AppModel: ObservableObject {
     /// The apps on each device that Android draws the other way.
     private var otherGraphics: [String: Set<String>] = [:]
     private var listed = Set<String>(), listing = Set<String>()
-    /// The starts whose windows have said that the disk is nearly full.
-    private var warned: [String: Date] = [:]
+    /// The starts whose windows have said that the disk is nearly full, and those where it was about to be.
+    private var warned: [String: Date] = [:], alarmed: [String: Date] = [:]
     /// Instances that were told to give way.
     private var slowed = Set<String>()
     private let relay = NotificationRelay()
@@ -296,9 +297,18 @@ final class AppModel: ObservableObject {
     /// Whoever plays does not see the main window.
     private func warnInWindows() {
         for (id, player) in players {
-            guard let state = live[id], state.isReady, let words = state.space.words, warned[id] != state.space.told else { continue }
-            warned[id] = state.space.told
-            player.view.say(words)
+            guard let state = live[id], state.isReady, let words = state.space.words else { continue }
+            let run = state.space.told
+            if state.space.isCritical {
+                guard alarmed[id] != run else { continue }
+                (alarmed[id], warned[id]) = (run, run)
+                player.view.say(words, button: tr("Stop Device")) { [weak self, weak player] in
+                    if let player { self?.stop(player.instance, in: player.window) }
+                }
+            } else if warned[id] != run {
+                warned[id] = run
+                player.view.say(words)
+            }
         }
     }
 
@@ -453,7 +463,7 @@ final class AppModel: ObservableObject {
     /// Ends an instance without saving, also when it is already on its way to a stop.
     func forceStop(_ instance: Instance) {
         if operations[instance.id]?.kind == .stop { return cancel(instance) }
-        if state(of: instance).isRunning { stop(instance, discard: true) }
+        if state(of: instance).isRunning { end(instance, discard: true) }
     }
 
     /// The main window asks with a dialog of its own. Another window needs one that lies on it.
@@ -471,6 +481,7 @@ final class AppModel: ObservableObject {
         switch question {
         case .delete(let instance): delete(instance)
         case .forceStop(let instance): forceStop(instance)
+        case .stopUnsaved(let instance, _): end(instance, discard: true)
         case .startAgain(let instance, let isFresh): start(instance, cold: isFresh)
         case .deleteSnapshot(let instance, let name): deleteSnapshot(name, of: instance)
         case .uninstall(let instance, let app): uninstall(app, from: instance)
@@ -483,7 +494,7 @@ final class AppModel: ObservableObject {
     func actions(for instance: Instance, in window: NSWindow? = nil) -> DeviceActions {
         DeviceActions(open: window == nil ? { [weak self] in self?.openPlayer(instance) } : nil,
                       start: { [weak self, weak window] in self?.startAgain(instance, isFresh: $0, in: window) },
-                      stop: { [weak self] in self?.stop(instance) }, showLog: { [weak self] in self?.showLog(instance) })
+                      stop: { [weak self, weak window] in self?.stop(instance, in: window) }, showLog: { [weak self] in self?.showLog(instance) })
     }
 
     /// Starts an instance and opens its window once Android is up.
@@ -525,7 +536,14 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func stop(_ instance: Instance, discard: Bool = false) {
+    /// Asks first when there is no room for the state: the next start would be a slow one, or none at all.
+    func stop(_ instance: Instance, in window: NSWindow? = nil) {
+        let room = Room.toSave(instance)
+        guard isBusy(instance) || !state(of: instance).isReady || room.isEnough else { return ask(.stopUnsaved(instance, room), in: window) }
+        end(instance, discard: false)
+    }
+
+    private func end(_ instance: Instance, discard: Bool) {
         let cancel = CancelFlag(), picture = live[instance.id]?.picture
         wishes[instance.id] = nil
         guard !isBusy(instance) else { return }

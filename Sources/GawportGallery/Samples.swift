@@ -98,9 +98,9 @@ enum Samples {
         return .init(life: life(.failed, failure: LaunchFailure(.toCreate(storageGB: 32))))
     }
 
-    static func lowOnSpace(_ state: AppModel.Live) -> AppModel.Live {
+    static func lowOnSpace(_ state: AppModel.Live, free: Int64 = 8_400_000_000) -> AppModel.Live {
         var state = state
-        state.space.look(run: Date(), free: 8_400_000_000)
+        state.space.look(run: Date(), free: free)
         return state
     }
 

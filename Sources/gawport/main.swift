@@ -308,7 +308,10 @@ func run(_ command: String, _ args: inout Arguments) async throws {
     case "stop":
         let instance = try args.instance()
         try args.finish()
-        Engine.stop(instance) { print($0) }
+        // Nobody waits for an answer in a script, so this says it and goes on.
+        let room = Room.toSave(instance), isLost = instance.isRunning && !room.isEnough
+        if isLost { FileHandle.standardError.write(Data("\(room.unsaved)\n".utf8)) }
+        Engine.stop(instance, progress: { print($0) }, discardState: isLost)
         print("stopped \(instance.name)")
 
     case "delete":
