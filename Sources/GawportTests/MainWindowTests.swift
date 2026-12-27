@@ -301,7 +301,7 @@ func testCapsStayInThePicture() {
 
 /// Everything the app does with a device, in the home of the tests. The windows are made and never shown.
 @MainActor
-private final class Desk {
+final class Desk {
     let box = Sandbox(home: FileManager.default.homeDirectoryForCurrentUser)
 
     init() {
