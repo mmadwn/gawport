@@ -36,7 +36,7 @@ public enum Engine {
     public static let storageSizes = [8, 16, 32, 64, 128]
 
     /// Creates an AVD: a text file that names it and one that describes it. The
-    /// engine makes the disks on first boot, and they only grow as they fill.
+    /// first boot makes the disks, and they only grow as they fill.
     public static func create(name: String, hardware: InstancePreferences = .standard, driver: GraphicsDriver = .automatic,
                               systemImage: String = playImage, storageGB: Int = 16,
                               macOS: Int = GraphicsDriver.thisMacOS) throws -> Instance {
@@ -49,7 +49,7 @@ public enum Engine {
         guard let image = SystemImage(id: systemImage), Sdk.root(with: image) != nil else {
             throw GawportError.failed(tr("The Android image \(systemImage) is not installed."))
         }
-        try Room.toCreate(storageGB: storageGB).check()
+        try Room.toCreate(storageGB: storageGB, image: systemImage).check()
         try GawportPaths.ensure()
 
         // A name that has files on disk is taken, listed or not: they may be
@@ -153,7 +153,7 @@ public enum Engine {
                             snapshot: String? = nil, monitored: Bool = true) throws -> Int32 {
         let engine = try EngineBinary.usable()
         guard EngineProcess.pid(of: instance) == nil else { throw GawportError.alreadyRunning }
-        let room = Room.toStart(instance.avdDir)
+        let room = Room.toStart(instance)
         guard room.isEnough else {
             LifecycleStore.shared.fail(instance.avdName, LaunchFailure(room))
             throw GawportError.failed(room.words)
@@ -234,12 +234,14 @@ public enum Engine {
             note(message, in: instance)
             throw GawportError.failed(LaunchFailure.portInUse)
         }
+        let hasMadeDisk = DataDisk.make(for: instance, by: engine, lastLog: Self.log(of: instance))
         // One log per run, so a failure is explained by its own output.
         let log = instance.logFile
         let previous = log.deletingPathExtension().appendingPathExtension("previous.log")
         try? FileManager.default.removeItem(at: previous)
         try? FileManager.default.moveItem(at: log, to: previous)
         LifecycleStore.shared.begin(instance.avdName, lostState: left == .lost && args.contains("-no-snapshot-load"))
+        if hasMadeDisk { DataDisk.note(in: instance) }
         let pid: Int32
         do {
             pid = try spawnDetached(executable: engine.url, arguments: args,
@@ -600,7 +602,7 @@ public enum Engine {
     private static func whyItQuit(_ instance: Instance) -> LaunchFailure {
         let log = log(of: instance)
         let isFull = ["Not enough space to create userdata partition", "does not have enough disk space to run avd"].contains { log.contains($0) }
-        return isFull ? LaunchFailure(Room.toStart(instance.avdDir, isRefused: true)) : LaunchFailure(kind: .engineExited, message: lastWords(instance))
+        return isFull ? LaunchFailure(Room.toStart(instance, isRefused: true)) : LaunchFailure(kind: .engineExited, message: lastWords(instance))
     }
 
     /// Why the engine died, in its own words: the last errors in its log, or

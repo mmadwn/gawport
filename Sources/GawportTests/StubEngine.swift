@@ -237,5 +237,8 @@ final class Sandbox: @unchecked Sendable {
         return url
     }
 
+    /// The engine's tool that packs a disk, without the packing.
+    func packsDisks() { chmod(file("sdk/emulator/qemu-img", "#!/bin/sh\necho packed > \"$7\"\n").path, 0o755) }
+
     func exists(_ path: String) -> Bool { fm.fileExists(atPath: home.appendingPathComponent(path).path) }
 }

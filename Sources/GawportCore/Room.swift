@@ -10,9 +10,13 @@ public struct Room: Codable, Equatable, Sendable {
     /// Every start needs this much, also of a device that has its disk. A first start writes about as much.
     private static let least: Int64 = 2 << 30
 
-    private init(storageGB: Int?, others: Int = 0, isRefused: Bool = false) {
-        // Its disk only grows as it fills, but the engine wants a fifth more than all of it once.
-        func space(_ storageGB: Int) -> Int64 { Int64((Double(storageGB << 30) * 1.2).rounded(.up)) + Int64(others) * Self.least }
+    /// `isOurs`: Gawport makes the disk, see `DataDisk`.
+    private init(storageGB: Int?, isOurs: Bool, others: Int = 0, isRefused: Bool = false) {
+        // Its disk only grows as it fills, but to make it the engine wants a fifth more than all of it once. One of ours
+        // takes what Android writes: 1.4 GB, and a 64th of the storage for the lists of its file system.
+        func space(_ storageGB: Int) -> Int64 {
+            (isOurs ? 2 * Self.least + Int64(storageGB << 30) / 64 : Int64((Double(storageGB << 30) * 1.2).rounded(.up))) + Int64(others) * Self.least
+        }
         let smallest = Engine.storageSizes[0], free = Self.free
         needed = storageGB.map(space) ?? Self.least
         self.free = isRefused ? min(free, needed - 1) : free
@@ -20,19 +24,32 @@ public struct Room: Codable, Equatable, Sendable {
     }
 
     /// For a device that is yet to be made. Others that have not been up yet will take their part before it.
-    public static func toCreate(storageGB: Int?) -> Room {
-        Room(storageGB: storageGB, others: InstanceStore.shared.all.filter {
+    public static func toCreate(storageGB: Int?, image: String = Engine.playImage) -> Room {
+        toCreate(storageGB: storageGB, isOurs: DataDisk.canMake(for: image))
+    }
+
+    static func toCreate(storageGB: Int?, isOurs: Bool) -> Room {
+        Room(storageGB: storageGB, isOurs: isOurs, others: InstanceStore.shared.all.filter {
             storage(ofUnstarted: $0.avdDir) != nil || $0.isNew && [.spawning, .booting].contains(LifecycleStore.shared.snapshot($0.avdName).phase)
         }.count)
     }
 
     /// `isRefused`: the engine has said that it is too little, and there may be more again by now.
-    static func toStart(_ avd: URL, isRefused: Bool = false) -> Room { Room(storageGB: storage(ofUnstarted: avd), isRefused: isRefused) }
+    /// It does not say that about a disk of ours.
+    static func toStart(_ instance: Instance, isRefused: Bool = false) -> Room {
+        Room(storageGB: storage(ofUnstarted: instance.avdDir), isOurs: !isRefused && DataDisk.canMake(for: instance.systemImage), isRefused: isRefused)
+    }
 
-    /// Nil once the engine has made the disk. Without a size it makes one of 6 GB.
+    /// Nil once it has its disk. Without a size it makes one of 6 GB.
     static func storage(ofUnstarted avd: URL) -> Int? {
-        guard !FileManager.default.fileExists(atPath: avd.appendingPathComponent("userdata-qemu.img").path) else { return nil }
+        guard !FileManager.default.fileExists(atPath: DataDisk.file(avd).path) else { return nil }
         return (try? ConfigFile(url: avd.appendingPathComponent("config.ini")))?["disk.dataPartition.size"].flatMap { Int($0.dropLast()) } ?? 6
+    }
+
+    /// What has to be left for the first device of a new Mac: 1.4 GB that its first start writes, 4.3 GB for its saved
+    /// state, and the 2.1 GB without which it does not start again.
+    static func forFirstDevice(isOurs: Bool) -> Int64 {
+        isOurs ? 8_000_000_000 : toCreate(storageGB: Engine.storageSizes[0], isOurs: false).needed
     }
 
     /// What a new device gets unless somebody chooses: 16 GB, or less if only that starts.
@@ -60,6 +77,12 @@ public struct Room: Codable, Equatable, Sendable {
             return tr("Android needs \(neededGB) GB of free space to start, and this Mac has \(freeGB) GB. Free up at least \(missing) GB first.")
         }
         return tr("The first start of a device with \(storageGB) GB of storage needs \(neededGB) GB of free space, and this Mac has \(freeGB) GB. Free up \(missing) GB, or create a device with less storage.")
+    }
+
+    /// The storage of a device is a promise that this Mac cannot always keep. Nil when it can.
+    public func limit(of storageGB: Int) -> String? {
+        Int64(storageGB) << 30 <= free ? nil
+            : tr("A device only takes the space that it uses. This Mac has \(freeGB) GB free, so it cannot fill its \(storageGB) GB until there is more.")
     }
 
     func check() throws { if !isEnough { throw GawportError.failed(words) } }

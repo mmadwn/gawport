@@ -47,6 +47,68 @@ func testACopyThatCannotStartIsNotMade() {
     expect(box.ctl("clone", "New", "Copy").ok, "one that has its disk needs no more than any start")
 }
 
+/// With 20 GB free the engine did not make a disk for 16 GB of storage, which then took 1 GB.
+func testGawportMakesTheDisk() {
+    let box = Sandbox(), tool = "sdk/emulator/bin64/mkfs.ext4", keepsEmpty = "sdk/system-images/android-36.1/google_apis_playstore/arm64-v8a/data/empty_data_disk"
+    func hasDisk(_ id: Int) -> Bool { box.exists(".android/avd/gawport_\(id).avd/userdata-qemu.img") }
+    func program(_ body: String) { chmod(box.file(tool, "#!/bin/sh\n\(body)\n").path, 0o755) }
+    program(#"echo "$*" >> "$HOME/mkfs-log"; for f; do :; done; stat -f "%z bytes, %b blocks" "$f" >> "$HOME/mkfs-log""#)
+    box.packsDisks()
+    box.file(keepsEmpty)
+    box.env["GAWPORT_FREE_SPACE"] = "4000000000"
+    let refused = box.ctl("create", "Small", "--storage", "8")
+    expect(!refused.ok && refused.combined.contains("Android needs 5 GB of free space to start, and this Mac has 4 GB. Free up at least 1 GB first."),
+           "it needs what a first start writes: \(refused.combined)")
+    box.env["GAWPORT_FREE_SPACE"] = "6400000000"
+    expect(box.ctl("create", "Big", "--storage", "128").combined.contains("128 GB of storage needs 7 GB of free space"), "which is a little more for a big disk")
+    box.env["GAWPORT_FREE_SPACE"] = "6500000000"
+    expect(box.ctl("create", "Big", "--storage", "128").ok && !hasDisk(1), "with that it is made")
+    let start = box.ctl("boot", "Big")
+    expect(start.ok && hasDisk(1), "and has its disk before the engine looks: \(start.combined)")
+    let asked = (try? String(contentsOf: box.home.appendingPathComponent("mkfs-log"), encoding: .utf8)) ?? ""
+    expect(asked.contains("uninit_bg") && asked.contains("137438953472 bytes, 0 blocks"), "of the whole size, with a file system, and without taking that space: \(asked)")
+    expect(!["plain", "packed"].contains { box.exists(".android/avd/gawport_1.avd/userdata-qemu.img.\($0)") }, "nothing else is left of it")
+    box.ctl("stop", "Big")
+    box.ctl("boot", "Big")
+    box.ctl("stop", "Big")
+    expect((try? String(contentsOf: box.home.appendingPathComponent("mkfs-log"), encoding: .utf8)) == asked, "only once")
+
+    // Whatever is not as we know it goes the old way.
+    program("exit 1")
+    box.ctl("create", "Broken", "--storage", "8")
+    expect(box.ctl("boot", "Broken").ok && !hasDisk(2), "without our disk the engine still makes its own")
+    box.ctl("stop", "Broken")
+    box.env["GAWPORT_STUB_FULL"] = "1"
+    let full = box.ctl("boot", "Broken", "--wait")
+    expect(full.combined.contains("needs 11 GB of free space"), "and if it refuses, what is said is what it wants: \(full.combined)")
+    box.env["GAWPORT_STUB_FULL"] = nil
+    box.setEngineVersion("37.4.1")
+    expect(!box.ctl("create", "Later").ok, "a later engine makes its own")
+    box.setEngineVersion("37.3.10")
+    try? FileManager.default.removeItem(at: box.home.appendingPathComponent(keepsEmpty))
+    expect(!box.ctl("create", "Older").ok, "and so it is with an image that brings a disk along")
+}
+
+/// An engine that quits before it has laid its own file over our disk did not take it.
+func testTheEngineGetsToMakeItsOwnDisk() {
+    let box = Sandbox(), disk = ".android/avd/gawport_1.avd/userdata-qemu.img"
+    chmod(box.file("sdk/emulator/bin64/mkfs.ext4", "#!/bin/sh\n").path, 0o755)
+    box.packsDisks()
+    box.file("sdk/system-images/android-36.1/google_apis_playstore/arm64-v8a/data/empty_data_disk")
+    box.ctl("create", "One")
+    box.env["GAWPORT_STUB_CRASH"] = "1"
+    expect(!box.ctl("boot", "One", "--wait").ok && box.exists(disk), "the first start fails, with our disk")
+    box.env["GAWPORT_STUB_CRASH"] = nil
+    expect(box.ctl("boot", "One", "--wait").ok && !box.exists(disk), "the next one leaves the disk to the engine")
+    box.ctl("stop", "One")
+
+    box.env["GAWPORT_STUB_CRASH"] = "1"
+    box.ctl("boot", "One", "--wait")
+    box.file(disk + ".qcow2")
+    box.ctl("boot", "One", "--wait")
+    expect(box.exists(disk), "one that the engine has laid its file over is never touched")
+}
+
 /// The CLI said "failed" and then "started".
 func testAFailedStartSaysOnlyThat() {
     let box = Sandbox()
@@ -90,6 +152,16 @@ func testTheFormOffersWhatStarts() {
     expect(none.contains("needs 11 GB of free space to start, and this Mac has 7 GB. Free up at least 4 GB first."), "without any it says how much to free: \(none)")
     setenv("GAWPORT_FREE_SPACE", "15000000000", 1)
     expect(Room.usualStorage == 8, "the first device of a new Mac gets what starts too")
+
+    // Where Gawport makes the disk, every size starts. What this Mac cannot keep is said.
+    let box = Sandbox()
+    for tool in ["bin64/mkfs.ext4", "qemu-img"] { chmod(box.file("sdk/emulator/\(tool)").path, 0o755) }
+    box.file("sdk/system-images/android-36.1/google_apis_playstore/arm64-v8a/data/empty_data_disk")
+    setenv("ANDROID_SDK_ROOT", box.sdk.path, 1)
+    defer { unsetenv("ANDROID_SDK_ROOT") }
+    let ours = form(15), roomy = form(18)
+    expect(ours.contains("16 GB") && ours.contains("This Mac has 15 GB free, so it cannot fill its 16 GB"), "15 GB are enough for a device with 16: \(ours)")
+    expect(!roomy.contains("cannot fill"), "with room for all of it there is nothing to say: \(roomy)")
 }
 
 /// The download left no room for the device that starts after it.
@@ -102,6 +174,12 @@ func testTheDownloadLeavesRoomForTheFirstDevice() {
     setup.install()
     guard case .failed(.full(let needed, let free)) = setup.phase else { setup.cancel(); return expect(false, "it is said before the download: \(setup.phase)") }
     expect(needed == 4_800_000_000 + Room.toCreate(storageGB: 8).needed && free == 12_000_000_000, "with room for both: \(needed)")
+
+    // With the engine that Gawport makes the disks for, nothing has to be free that is never used.
+    let whole = Setup(showing: .ready, packages: [image, SdkPackage(id: "emulator", title: "", version: "1", bytes: 0, url: URL(fileURLWithPath: "/"), sha1: "", licenseID: "")])
+    whole.install()
+    guard case .failed(.full(let less, _)) = whole.phase else { whole.cancel(); return expect(false, "it is said here too: \(whole.phase)") }
+    expect(less == 4_800_000_000 + 8_000_000_000, "the first start, its saved state and the next start: \(less)")
 }
 
 func testLowSpaceIsToldOnce() {

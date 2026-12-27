@@ -96,7 +96,12 @@ moment. What a player shows still has to be seen in the running app.
 - **Only an engine that says what becomes of its state was closed.** One that is gone without that has failed
   (`engineExited` before Android was up, `died` after), and people are told.
 - **The engine only makes a device's disk with 1.2 times its storage free,** once, at the first start, although the
-  file then grows as it fills. Every start needs 2 GB. It counts the plain free blocks (`f_bavail`), not what macOS
+  file then grows as it fills. So `DataDisk` makes it, the same as the engine's: `mkfs.ext4` and `qemu-img` of the
+  engine, and qcow2, because a plain file takes all of its size once it comes back from a backup. Only for
+  `EngineBinary.testedVersion` and images with `data/empty_data_disk` (Android 35 and later); all else goes the old
+  way. With a new tested engine, compare a disk of its own with one of ours (`tune2fs -l`, `df /data`, a first start
+  on a disk image of 12 GB). README, site and `OPENING.txt` promise 13 GB: 3.9 GB for engine and Android, 8 GB in
+  `Room.forFirstDevice`, 1 GB to spare. Every start needs 2 GB. It counts the plain free blocks (`f_bavail`), not what macOS
   could clear away. `Room` is the only place that knows this; `GAWPORT_FREE_SPACE` (bytes) stands in for the disk.
   `LowSpace` tells below 10 GB, once for each start, and holds nothing up.
 - **The guest helper uses calls that Android hides**, and a new Android may close them. Whatever it

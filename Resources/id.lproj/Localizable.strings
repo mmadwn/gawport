@@ -204,6 +204,7 @@
 "%lld GB (needs %lld GB free, you have %lld GB)" = "%lld GB (perlu ruang kosong %lld GB, hanya ada %lld GB)";
 "The first start of a device with %lld GB of storage needs %lld GB of free space, and this Mac has %lld GB. Free up %lld GB, or create a device with less storage." = "Gawai dengan penyimpanan %lld GB perlu ruang kosong %lld GB saat pertama kali dinyalakan, sedangkan Mac ini hanya punya %lld GB. Kosongkan %lld GB lagi, atau buat gawai dengan penyimpanan lebih kecil.";
 "This Mac has %lld GB of free space, and a running device may need about 9 GB more. If the space runs out, the device may end unexpectedly or lose its last state. Free up at least %lld GB." = "Mac ini punya ruang kosong %lld GB, sedangkan gawai yang menyala bisa perlu sekitar 9 GB lagi. Kalau ruangnya habis, gawai bisa mati sendiri atau sesi terakhirnya hilang. Kosongkan setidaknya %lld GB.";
+"A device only takes the space that it uses. This Mac has %lld GB free, so it cannot fill its %lld GB until there is more." = "Gawai hanya memakan ruang yang benar-benar dipakai. Mac ini punya ruang kosong %lld GB, jadi penyimpanan %lld GB-nya belum bisa terisi penuh sebelum ruangnya ditambah.";
 "Android needs %lld GB of free space to start, and this Mac has %lld GB. Free up at least %lld GB first." = "Android perlu ruang kosong %lld GB untuk menyala, sedangkan Mac ini hanya punya %lld GB. Kosongkan dulu setidaknya %lld GB.";
 "Width" = "Lebar";
 "Height" = "Tinggi";
