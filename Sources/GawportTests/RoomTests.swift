@@ -103,3 +103,63 @@ func testTheDownloadLeavesRoomForTheFirstDevice() {
     guard case .failed(.full(let needed, let free)) = setup.phase else { setup.cancel(); return expect(false, "it is said before the download: \(setup.phase)") }
     expect(needed == 4_800_000_000 + Room.toCreate(storageGB: 8).needed && free == 12_000_000_000, "with room for both: \(needed)")
 }
+
+func testLowSpaceIsToldOnce() {
+    let first = Date(timeIntervalSince1970: 1), second = Date(timeIntervalSince1970: 2)
+    var space = LowSpace()
+    func words(_ free: Int64, _ run: Date?) -> String? { space.look(run: run, free: free); return space.words }
+    expect(words(5_000_000_000, nil) == nil, "nothing is said while the device is off")
+    expect(words(10_000_000_000, first) == nil, "10 GB are enough")
+    let told = words(9_999_999_999, first) ?? "-"
+    expect(told.hasPrefix("This Mac has 9 GB of free space") && told.hasSuffix("Free up at least 3 GB."), "one byte less is not: \(told)")
+    expect(words(3_000_000_000, first)?.contains("at least 9 GB") == true, "the numbers follow the disk")
+    expect(words(11_999_999_999, first)?.contains("at least 1 GB") == true, "it stays until there is clearly more")
+    expect(words(12_000_000_000, first) == nil, "and goes once the space is back")
+    expect(words(5_000_000_000, first) == nil, "it does not come again during the same run")
+    expect(words(5_000_000_000, second) != nil, "but with the next start")
+    expect(words(5_000_000_000, nil) == nil && words(5_000_000_000, second) == nil, "and it goes when the device stops")
+}
+
+func testLowSpaceHoldsNothingUp() {
+    let box = Sandbox()
+    box.addInstance(1, name: "One")
+    box.file(".android/avd/gawport_1.avd/userdata-qemu.img")
+    box.env["GAWPORT_FREE_SPACE"] = "8000000000"
+    let low = box.ctl("boot", "One")
+    expect(low.ok && low.out.hasPrefix("started One") && low.combined.contains("This Mac has 8 GB of free space"), "it starts, and says what may happen: \(low.combined)")
+    box.ctl("stop", "One")
+    box.env["GAWPORT_FREE_SPACE"] = "10000000000"
+    let enough = box.ctl("boot", "One")
+    expect(enough.ok && !enough.combined.contains("free space"), "with enough there is nothing to say: \(enough.combined)")
+    box.ctl("stop", "One")
+}
+
+/// The main window keeps the words while they are true, and the window of the device says them once.
+@MainActor
+func testLowSpaceInTheWindows() async {
+    defer { setenv("GAWPORT_FREE_SPACE", String(1 << 40), 1) }
+    let desk = Desk()
+    desk.box.addInstance(1, name: "One")
+    desk.box.file(".android/avd/gawport_1.avd/userdata-qemu.img")
+    setenv("GAWPORT_FREE_SPACE", "8000000000", 1)
+    let model = desk.open()
+    guard let device = model.instances.first else { return expect(false, "the device is listed") }
+    func notes() -> Int {
+        func texts(_ view: NSView) -> [String] { ((view as? NSTextField).map { [$0.stringValue] } ?? []) + view.subviews.flatMap(texts) }
+        return model.players[device.id].map { texts($0.view).filter { $0.contains("of free space") }.count } ?? 0
+    }
+    func isOnStage() -> Bool {
+        spoken(InstanceDetail(instance: device, state: model.state(of: device)).environmentObject(model)).contains { $0.contains("This Mac has 8 GB of free space") }
+    }
+    expect(model.state(of: device).space.words == nil, "a device that is off needs no room")
+    model.start(device)
+    let isTold = await desk.wait(60) { notes() == 1 }
+    expect(isTold && isOnStage(), "both windows say it")
+    model.players[device.id]?.view.say(nil)
+    _ = await desk.wait(2.5) { false }
+    expect(notes() == 0 && isOnStage(), "the window of the device does not say it again")
+    setenv("GAWPORT_FREE_SPACE", "20000000000", 1)
+    let isGone = await desk.wait(60) { model.state(of: device).space.words == nil }
+    expect(isGone && !isOnStage(), "with the space back, the words go")
+    await desk.leave(model)
+}

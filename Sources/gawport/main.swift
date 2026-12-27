@@ -259,6 +259,9 @@ func run(_ command: String, _ args: inout Arguments) async throws {
         try args.finish()
         let pid = try Engine.boot(instance, headless: !windowed, cold: cold, snapshot: snapshot, monitored: false)
         try spawnMonitor(of: instance, engine: pid)
+        var space = LowSpace()
+        space.look(run: Date())
+        if let words = space.words { FileHandle.standardError.write(Data("\(words)\n".utf8)) }
         let started = "started \(instance.name): pid \(pid), \(instance.serial)"
         guard wait else { return print(started) }
         // Said at once, it stood next to the reason why the start had failed.

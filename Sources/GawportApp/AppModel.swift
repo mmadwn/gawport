@@ -23,6 +23,8 @@ final class AppModel: ObservableObject {
         var snapshots: [Engine.SnapshotInfo] = []
         /// The screen as it is now, or as it was before the stop.
         var picture: ScreenPicture?
+        /// The disk is nearly full, which this start was told about.
+        var space = LowSpace()
 
         /// A new device gets our wallpaper and our home screen right after its first start.
         var isNew = false
@@ -126,6 +128,8 @@ final class AppModel: ObservableObject {
     /// The apps on each device that Android draws the other way.
     private var otherGraphics: [String: Set<String>] = [:]
     private var listed = Set<String>(), listing = Set<String>()
+    /// The starts whose windows have said that the disk is nearly full.
+    private var warned: [String: Date] = [:]
     /// Instances that were told to give way.
     private var slowed = Set<String>()
     private let relay = NotificationRelay()
@@ -264,6 +268,7 @@ final class AppModel: ObservableObject {
             // Publishing redraws the window, so only do it for news.
             if let seen, seen != live { live = seen }
             grantWishes()
+            warnInWindows()
             for instance in instances {
                 guard live[instance.id]?.isReady == true else { listed.remove(instance.id); continue }
                 if instance.id == selected, turn % 15 == 0 || turn % 3 == 0 && !listed.contains(instance.id) { listApps(of: instance) }
@@ -285,6 +290,15 @@ final class AppModel: ObservableObject {
             guard life.phase == .stopping else { continue }
             if life != state.life { live[instance.id]?.life = life }
             players[instance.id]?.stopping(state.picture?.image)
+        }
+    }
+
+    /// Whoever plays does not see the main window.
+    private func warnInWindows() {
+        for (id, player) in players {
+            guard let state = live[id], state.isReady, let words = state.space.words, warned[id] != state.space.told else { continue }
+            warned[id] = state.space.told
+            player.view.say(words)
         }
     }
 
@@ -332,6 +346,7 @@ final class AppModel: ObservableObject {
             Engine.observe(instance, booted: false)
             now.life = LifecycleStore.shared.snapshot(instance.avdName)
         }
+        now.space.look(run: now.isRunning || now.life.phase == .spawning ? now.life.milestones.spawnedAt ?? .distantPast : nil)
         // Switched off from inside, nobody else keeps it.
         if before?.isRunning == true, !now.isRunning, let picture = now.picture { LastPicture.keep(picture.png, of: instance) }
         return now

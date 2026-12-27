@@ -95,6 +95,8 @@ private let small = CGSize(width: 760, height: 480)
         state.life.lostState = true
         return three(Samples.pixel, state)
     },
+    main("running-low-space") { three(Samples.pixel, Samples.lowOnSpace(Samples.running(Samples.pixel, Samples.home720))) },
+    main("running-low-space-small", small) { three(Samples.racing, Samples.lowOnSpace(Samples.running(Samples.racing, Samples.game))) },
     main("starting-first") { fresh(Samples.pixel, .init(isRunning: true, life: Samples.life(.booting, spawned: 75, adbReady: nil, usual: nil))) },
     main("stopping") {
         three(Samples.pixel, Samples.running(Samples.pixel, Samples.home720), operations: [

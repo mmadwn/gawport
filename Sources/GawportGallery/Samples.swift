@@ -98,6 +98,12 @@ enum Samples {
         return .init(life: life(.failed, failure: LaunchFailure(.toCreate(storageGB: 32))))
     }
 
+    static func lowOnSpace(_ state: AppModel.Live) -> AppModel.Live {
+        var state = state
+        state.space.look(run: Date(), free: 8_400_000_000)
+        return state
+    }
+
     private static func shot(_ picture: NSImage?) -> ScreenPicture? { picture?.tiffRepresentation.flatMap(ScreenPicture.init) }
 
     // MARK: Disk

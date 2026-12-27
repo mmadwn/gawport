@@ -133,6 +133,10 @@ struct InstanceDetail: View {
                     if failure == nil { buttons.fixedSize() }
                 }
             }
+            if failure == nil, let words = state.space.words {
+                Label { Text(words).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "externaldrive").accessibilityHidden(true) }
+                    .font(.callout).foregroundStyle(.quiet)
+            }
             if let failure { FailureNote(instance: instance, failure: failure, isRunning: state.isRunning) }
         }
     }

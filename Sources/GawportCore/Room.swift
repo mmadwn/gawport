@@ -38,7 +38,7 @@ public struct Room: Codable, Equatable, Sendable {
     /// What a new device gets unless somebody chooses: 16 GB, or less if only that starts.
     public static var usualStorage: Int { Engine.storageSizes.last { $0 <= 16 && toCreate(storageGB: $0).isEnough } ?? Engine.storageSizes[0] }
 
-    static var free: Int64 {
+    public static var free: Int64 {
         // For the tests and the gallery.
         if let given = ProcessInfo.processInfo.environment["GAWPORT_FREE_SPACE"].flatMap(Int64.init) { return given }
         var volume = statvfs()
@@ -51,7 +51,7 @@ public struct Room: Codable, Equatable, Sendable {
     /// Never less than it takes, and never more than there is.
     public var neededGB: Int { Self.roundedUp(needed) }
     public var freeGB: Int { Int(free / 1_000_000_000) }
-    private static func roundedUp(_ bytes: Int64) -> Int { Int((bytes + 999_999_999) / 1_000_000_000) }
+    fileprivate static func roundedUp(_ bytes: Int64) -> Int { Int((bytes + 999_999_999) / 1_000_000_000) }
 
     /// Why it does not start, and what to do.
     public var words: String {
@@ -63,4 +63,30 @@ public struct Room: Codable, Equatable, Sendable {
     }
 
     func check() throws { if !isEnough { throw GawportError.failed(words) } }
+}
+
+/// Little room, but enough to start. A device that runs makes macOS move up to 5 GB of memory to the disk, and saving
+/// its state takes about 4 GB. Nothing is held up for that: people are told, once for each start.
+public struct LowSpace: Equatable, Sendable {
+    /// It is said below the first and over from the second. Memory comes and goes on the disk by the gigabyte, and
+    /// must not use up the one time that it is said.
+    private static let little: Int64 = 10_000_000_000, enough: Int64 = 12_000_000_000
+
+    /// The start that people were last told about.
+    public private(set) var told: Date?
+    private var freeGB: Int?, missingGB = 0
+
+    public init() {}
+
+    /// `run`: when the device was started. Nil while it is off.
+    public mutating func look(run: Date?, free: Int64 = Room.free) {
+        let isShown = freeGB != nil && told == run
+        guard let run, isShown || told != run, free < (isShown ? Self.enough : Self.little) else { return freeGB = nil }
+        (told, freeGB, missingGB) = (run, Int(max(0, free) / 1_000_000_000), Room.roundedUp(Self.enough - free))
+    }
+
+    /// Nil when there is nothing to say.
+    public var words: String? {
+        freeGB.map { tr("This Mac has \($0) GB of free space, and a running device may need about 9 GB more. If the space runs out, the device may end unexpectedly or lose its last state. Free up at least \(missingGB) GB.") }
+    }
 }
